@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { categories, games, getGame, type Category, type GameInfo } from "../games/registry";
+import { categories, games, getGame, thumbUrl, type Category, type GameInfo } from "../games/registry";
 
 export const RENDER_MODE = "ssg";
 
@@ -10,7 +10,7 @@ function Card({ g, i }: { g: GameInfo; i: number }) {
     <li style={{ "--a": g.colors[0], "--b": g.colors[1], "--i": i }}>
       <a href={`/play/${g.slug}`} class="card">
         <span class="art">
-          <span class="emoji">{g.emoji}</span>
+          {thumbUrl(g.slug) ? <img class="shot" src={thumbUrl(g.slug)!} alt="" loading={i < 6 ? "eager" : "lazy"} /> : <span class="emoji">{g.emoji}</span>}
           {g.isNew && <span class="tag">NEW</span>}
         </span>
         <span class="name">{g.name}</span>
@@ -48,7 +48,7 @@ export function Component() {
           <span class="feature-blurb">{featured.blurb}</span>
           <span class="feature-cta">Play now</span>
         </div>
-        <span class="feature-emoji">{featured.emoji}</span>
+        {thumbUrl(featured.slug) ? <img class="feature-shot" src={thumbUrl(featured.slug)!} alt="" /> : <span class="feature-emoji">{featured.emoji}</span>}
       </a>
 
       {recent.length > 0 && (
@@ -58,7 +58,7 @@ export function Component() {
             {recent.map((g) => (
               <li key={g.slug} style={{ "--a": g.colors[0], "--b": g.colors[1] }}>
                 <a href={`/play/${g.slug}`} class="mini">
-                  <span class="mini-art">{g.emoji}</span>
+                  <span class="mini-art">{thumbUrl(g.slug) ? <img src={thumbUrl(g.slug)!} alt="" /> : g.emoji}</span>
                   <span class="mini-name">{g.name}</span>
                 </a>
               </li>

@@ -132,3 +132,14 @@ a { color: inherit; text-decoration: none; }
 .filters .chip { flex: none; display: inline-flex; align-items: center; gap: 6px; }
 .filters .count { font-size: .75rem; opacity: .6; }
 .tag { position: absolute; top: 8px; right: 8px; padding: 3px 8px; border-radius: 999px; background: #0d0f1a; color: #fff; font-size: .62rem; font-weight: 900; letter-spacing: .08em; }
+
+/* ---------- Gameplay thumbnails ---------- */
+.art:has(.shot) { height: auto; aspect-ratio: 4 / 5; padding: 0; }
+.art .shot { position: relative; display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .3s; }
+.art:has(.shot)::before { z-index: 1; background: linear-gradient(transparent 55%, #0d0f1a99), linear-gradient(135deg, color-mix(in srgb, var(--a) 25%, transparent), transparent 50%); }
+.art:has(.shot)::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--a) 55%, transparent); z-index: 1; }
+.tag { z-index: 2; }
+@media (hover: hover) { .card:hover .shot { transform: scale(1.04); } }
+.feature-shot { position: relative; width: 104px; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 14px; transform: rotate(4deg); box-shadow: 0 10px 24px #0007, 0 0 0 2px #ffffff55; }
+.mini-art { overflow: hidden; }
+.mini-art img { width: 100%; height: 100%; object-fit: cover; }

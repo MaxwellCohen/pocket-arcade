@@ -43,12 +43,19 @@ export const games: GameInfo[] = [
   { slug: "hop", name: "Frog to the Moon", emoji: "🐸", blurb: "Bounce up platforms, tilt or drag to steer.", colors: ["#96fbc4", "#3ec9f5"], category: "quick" },
   { slug: "gulp", name: "Glutton Glow", emoji: "🟣", blurb: "Absorb smaller energy blobs, flee bigger ones.", colors: ["#c471f5", "#12c2e9"], category: "action", isNew: true },
   { slug: "strike", name: "Starblaze Squadron", emoji: "🚀", blurb: "Fly up through enemy squadrons and bosses.", colors: ["#ff512f", "#6a5cff"], category: "action", isNew: true },
-  { slug: "whisker", name: "Whisker Plots", emoji: "🐈", blurb: "One cat per colored patch. No cats may touch.", colors: ["#ffb88c", "#de6fa1"], category: "puzzle", isNew: true },
+  { slug: "bloom", name: "Bloom Plots", emoji: "🌸", blurb: "One flower per garden plot. No two may touch.", colors: ["#ffb88c", "#de6fa1"], category: "puzzle", isNew: true },
 ];
 
 const modules = import.meta.glob<{ default: StartGame; meta?: GameMeta }>("./g/*.ts");
 
 const fallbackMeta: GameMeta = { modes: [{ id: "classic", name: "Classic", desc: "" }], howTo: [] };
+
+/** Gameplay screenshots in public/thumbs, captured from the real games. */
+const thumbs = new Set(["bop", "bricks", "catch", "flap", "gobble", "gulp", "hop", "invaders", "jewels", "lights", "memory", "merge", "mines", "paddle", "pop", "rocks", "runner", "simon", "slide", "stack", "strike", "tictac"]);
+
+export function thumbUrl(slug: string) {
+  return thumbs.has(slug) ? `/thumbs/${slug}.jpg` : null;
+}
 
 export function getGame(slug: string) {
   return games.find((g) => g.slug === slug);

@@ -20,6 +20,25 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
   let frame = 0, last = performance.now(), time = 0, shake = 0, flash = 0;
   const rand = Math.random;
   const tau = Math.PI * 2;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let stop = 0, slowMo = 0, pulse = 0, kick = 0, fever = 0;
+  let message = "", tint = "#ffffff", notice = 0;
+
+  function announce(name: string, color: string, px: number, py: number) {
+    message = name + "!";
+    tint = color;
+    notice = 1.05;
+    flash = .12;
+    burst(px, py, color, 22);
+  }
+
+  function impact(px: number, big = false) {
+    shake = big ? 8 : 5;
+    kick = (180 - px) / 45;
+    stop = big ? .07 : .045;
+    if (big) slowMo = .23;
+    pulse = 1;
+  }
 
   function label(text: string, x: number, y: number, size: number, color = "#f8faff") {
     ctx.font = "800 " + size + "px system-ui";
@@ -49,13 +68,60 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     g.addColorStop(1, color);
     return g;
   });
+  const boosts = {
+    hat: ["Propeller hat", "✤", "#ff93e2", 3.4],
+    rocket: ["Rocket", "🚀", "#ff815c", 2.4],
+    shoes: ["Spring shoes", "↟", "#b5ff67", 6],
+    shield: ["Shield bubble", "◈", "#67ddff", 1],
+    magnet: ["Coin magnet", "🧲", "#ce97ff", 8],
+    jet: ["Jetpack", "⚡", "#ffe67e", 1.28],
+    fever: ["Fever ×2", "×2", "#ffda57", 5]
+  } as const;
+  type Boost = keyof typeof boosts;
+  const types = Object.keys(boosts) as Boost[];
+  const active = Object.fromEntries(types.map(k => [k, 0])) as Record<Boost, number>;
+  const danger = ctx.createRadialGradient(180, mid, 90, 180, mid, mid * 1.13);
+  danger.addColorStop(0, "#ff274000");
+  danger.addColorStop(1, "#ff274081");
+
+  function power(k: Boost, px: number, py: number) {
+    const [name, , color, duration] = boosts[k];
+    active[k] = duration;
+    if (k === "fever") fever = duration;
+    announce(name, color, px, py);
+    impact(px, k === "fever");
+  }
+
+  function meters() {
+    let count = 0;
+    for (const k of types) if (active[k]) count++;
+    let x = 180 - count * 21;
+    for (const k of types) {
+      if (!active[k]) continue;
+      const [, icon, color, duration] = boosts[k];
+      box(x + 2, 53, 38, 24, 9, "#0b1026db");
+      label(icon, x + 21, 63, 15, color);
+      box(x + 5, 72, 32 * active[k] / duration, 3, 1.5, color);
+      x += 42;
+    }
+  }
+
+  function aura(x: number, y: number, color: string, r: number) {
+    ctx.globalCompositeOperation = "lighter";
+    dot(x, y, r + 6 + 2 * Math.sin(time * 6), color + "22");
+    dot(x, y, r + 2, color + "44");
+    ctx.globalCompositeOperation = "source-over";
+  }
+
   type Kind = "normal" | "moving" | "spring" | "cracked";
   type Platform = { x: number; y: number; width: number; phase: number; kind: Kind;
-    jet: boolean; broken: boolean; bounce: number };
+    pickup?: Boost; coin?: boolean; broken: boolean; bounce: number };
   const platforms: Platform[] = [{ x: 180, y: 0, width: 120, phase: 0,
-    kind: "normal", jet: false, broken: false, bounce: 0 }];
+    kind: "normal", broken: false, bounce: 0 }];
   let x = 180, y = 0, vy = 620, camera = 0, best = 0, bonus = 0, combo = 0;
-  let squash = 0, jet = 0, highestLanding = 0, count = 0;
+  let squash = 0, highestLanding = 0, count = 0, chain = 0, nextPower = 2, powerIndex = Math.floor(rand() * 5);
+  const trail = Array.from({ length: 5 }, () => ({ x: 0, y: 0, life: 0 }));
+  let exhaust = 0, tail = 0;
   const wrap = (n: number) => (n + 360) % 360;
   const screenY = (altitude: number) => height - 65 + camera - altitude;
   const platformX = (p: Platform) =>
@@ -69,9 +135,16 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     ctx.fillStyle = skies[(stage + 1) % skies.length];
     ctx.fillRect(0, 0, 360, height);
     ctx.globalAlpha = 1;
+    ctx.fillStyle = fever ? "#ff568e24" : "#65fff218";
+    ctx.globalAlpha = .45 + pulse * .55;
+    ctx.fillRect(0, 0, 360, height);
+    ctx.globalAlpha = 1;
     for (let i = 0; i < 68; i++) {
       const layer = 1 + i % 3;
       const py = (73 * i + camera * layer * .12 + time * layer * 1.5) % height;
+      if (!reduced && (stage || active.rocket || active.jet)) {
+        box((i * 137) % 360, py, 1, layer * (active.rocket ? 14 : 2 + Math.min(5, stage)), .5, "#a2e8ff40");
+      }
       dot((i * 137) % 360, py, .6 * layer, layer === 3 ? "#c0efff99" : "#869aff80");
     }
     for (let i = 0; i < 6; i++) {
@@ -82,17 +155,30 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     }
     shake = Math.max(0, shake - dt * 30);
     ctx.save();
-    if (shake) ctx.translate((rand() - .5) * shake, (rand() - .5) * shake);
+    if (shake && !reduced) {
+      ctx.translate(180 + (rand() - .5) * shake + kick * pulse, mid + (rand() - .5) * shake);
+      ctx.scale(1 + shake * .002, 1 + shake * .002);
+      ctx.translate(-180, -mid);
+    }
   }
 
-  const sparks: { x: number; y: number; vx: number; vy: number; life: number; color: string }[] = [];
+  const sparks = Array.from({ length: 220 }, () => ({
+    x: 0, y: 0, vx: 0, vy: 0, life: 0, color: "", kind: 0
+  }));
+  let live = 0;
   const labels: { text: string; x: number; y: number; life: number; color: string }[] = [];
 
-  function burst(x: number, y: number, color: string, count: number) {
-    for (let i = 0; i < count && sparks.length < 180; i++) {
+  function burst(x: number, y: number, color: string, count: number, smoke = false) {
+    for (let i = 0; i < count && live < sparks.length; i++) {
       const a = rand() * tau, v = 35 + rand() * 170;
-      sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 55,
-        life: .35 + rand() * .4, color: i % 4 ? color : "#ffffff" });
+      const s = sparks[live++];
+      s.x = x;
+      s.y = y;
+      s.vx = Math.cos(a) * v;
+      s.vy = Math.sin(a) * v - 55;
+      s.life = .35 + rand() * .4;
+      s.color = i % 4 ? color : "#ffffff";
+      s.kind = smoke ? 3 : i % 3;
     }
   }
 
@@ -101,26 +187,56 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
   }
 
   function effects(dt: number) {
-    for (let i = sparks.length - 1; i >= 0; i--) {
+    for (let i = live - 1; i >= 0; i--) {
       const s = sparks[i];
-      if ((s.life -= dt) <= 0) { sparks.splice(i, 1); continue; }
+      if ((s.life -= dt) <= 0) {
+        sparks[i] = sparks[--live];
+        sparks[live] = s;
+        continue;
+      }
+      if (s.kind === 3) {
+        s.x += s.vx * dt * .35;
+        s.y += (active.jet || active.rocket ? 210 : 22) * dt;
+        ctx.globalAlpha = s.life * .35;
+        dot(s.x, s.y, 16 - s.life * 15, s.color);
+        continue;
+      }
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       s.vy += 430 * dt;
       ctx.globalAlpha = Math.min(1, s.life * 3);
-      dot(s.x, s.y, 1 + s.life * 4, s.color);
+      if (!s.kind) {
+        ctx.beginPath();
+        ctx.moveTo(s.x, s.y);
+        ctx.lineTo(s.x - s.vx * .045, s.y - s.vy * .045);
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      } else dot(s.x, s.y, 1 + s.life * 4, s.color);
     }
     for (let i = labels.length - 1; i >= 0; i--) {
       const p = labels[i];
       if ((p.life -= dt) <= 0) { labels.splice(i, 1); continue; }
       p.y -= 48 * dt;
       ctx.globalAlpha = Math.min(1, p.life * 4);
-      label(p.text, p.x, p.y + 2, 18, "#0d0f1a");
-      label(p.text, p.x, p.y, 18, p.color);
+      const punch = reduced ? 0 : Math.max(0, 1 - Math.abs(p.life - .68) * 8);
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(-.09 * punch);
+      const size = 17 + 6 * punch + Math.min(combo, 6);
+      label(p.text, 0, 2, size, "#0d0f1a");
+      label(p.text, 0, 0, size, fever && p.text.startsWith("+") ? "#ffe257" : p.color);
+      ctx.restore();
     }
-    if (flash > 0) {
+    if (notice > 0) {
+      ctx.globalAlpha = Math.min(1, notice * 5);
+      box(79, 79, 202, 26, 11, "#0c112bdd");
+      label(message, 180, 92, 14, tint);
+      notice -= dt;
+    }
+    if (flash > 0 && !reduced) {
       ctx.globalAlpha = flash;
-      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = notice > 0 ? tint : "#ffffff";
       ctx.fillRect(0, 0, 360, height);
       flash = Math.max(0, flash - dt * 1.5);
     }
@@ -132,8 +248,8 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
   function finish(message: string, x: number, y: number) {
     ending = message;
     delay = .85;
-    shake = 12;
-    flash = .32;
+    impact(x, true);
+    flash = .18;
     burst(x, y, "#ff6187", 70);
     burst(x, y, accent, 36);
   }
@@ -150,17 +266,36 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
   }
 
   function tick(now: number) {
-    const dt = Math.min(.05, (now - last) / 1000);
+    const real = Math.min(.05, (now - last) / 1000);
     last = now;
+    if (stop > 0 && !reduced) {
+      stop -= real;
+      frame = requestAnimationFrame(tick);
+      return;
+    }
+    const dt = slowMo > 0 && !reduced ? real * .5 : real;
+    slowMo -= real;
+    pulse = Math.max(0, pulse - dt * 2);
+    fever = Math.max(0, fever - dt);
     time += dt;
-    if (running && !ending) update(dt);
+    if (running && !ending) {
+      for (const k of types) if (k !== "shield") active[k] = Math.max(0, active[k] - dt);
+      update(dt);
+    }
     background(dt);
+    if (running && vy < 0 && screenY(y) > height - 110) {
+      ctx.globalAlpha = reduced ? .24 : .34 + .18 * Math.sin(time * 7);
+      ctx.fillStyle = danger;
+      ctx.fillRect(0, 0, 360, height);
+      ctx.globalAlpha = 1;
+    }
     draw();
-    if (banner > 0 && !ending) {
+    if (running) meters();
+    if (banner > 0 && !ending && notice <= 0) {
       banner = Math.max(0, banner - dt);
       ctx.globalAlpha = Math.min(1, banner * 3);
-      box(117, 65, 126, 35, 17, "#090e24db");
-      label((wave - 1) * 1000 + " m!", 180, 83, 18, accent);
+      box(117, 78, 126, 28, 14, "#090e24db");
+      label((wave - 1) * 1000 + " m!", 180, 92, 16, accent);
       ctx.globalAlpha = 1;
     }
     effects(ending ? dt * .6 : dt);
@@ -181,12 +316,17 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
       const roll = rand();
       count++;
       const hasJet = count % 15 === 10;
-      const kind = hasJet || count < 3 ? "normal" : count % 8 === 4 ? "spring"
+      let pickup: Boost | undefined = hasJet ? "jet" : undefined;
+      if (!hasJet && count >= nextPower) {
+        pickup = types[powerIndex++ % 5];
+        nextPower = count + 17;
+      }
+      const kind = pickup || count < 3 ? "normal" : count % 8 === 4 ? "spring"
         : roll < .22 + difficulty * .2 && p.kind !== "moving" ? "moving"
         : roll > .84 - difficulty * .13 && p.kind !== "cracked" ? "cracked" : "normal";
       p = { x: Math.max(70, Math.min(290, p.x + sign * offset)),
         y: p.y + 82 + rand() * 23 + difficulty * 18, width: 96 - difficulty * 30,
-        phase: rand() * tau, kind, jet: hasJet, broken: false, bounce: 0 };
+        phase: rand() * tau, kind, pickup, coin: !pickup && count % 3 !== 0, broken: false, bounce: 0 };
       platforms.push(p);
     }
   }
@@ -195,16 +335,20 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     const spring = p.kind === "spring";
     const px = platformX(p), py = screenY(p.y);
     y = p.y;
-    vy = spring ? 982 : 620;
+    vy = spring ? 982 : active.shoes ? 815 : 620;
+    burst(px, py, "#daf6ff", 7, true);
     squash = p.bounce = 1;
     if (p.y > highestLanding) {
       highestLanding = p.y;
       combo = Math.min(5, combo + 1);
-      bonus += combo * 5;
-      float("+" + combo * 5, px, py - 40, accent);
-    } else combo = 0;
+      if (++chain % 6 === 0) power("fever", px, py);
+      const reward = combo * (fever ? 10 : 5);
+      bonus += reward;
+      pulse = 1;
+      float("+" + reward, px, py - 40, accent);
+    } else chain = combo = 0;
     if (spring) {
-      shake = 6;
+      impact(px);
       flash = .12;
       float("Boost!", px, py - 67, "#ffdb68");
     }
@@ -219,11 +363,19 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     squash = Math.max(0, squash - dt * 5);
     x = wrap(x + direction * dt * 300);
     const previous = y;
-    if (jet > 0) {
-      jet = Math.max(0, jet - dt);
-      vy = jet ? 560 : 420;
-      y += 560 * dt;
-      burst(x, screenY(y) - 2, "#ffb547", 2);
+    for (const t of trail) t.life -= dt;
+    if (active.rocket || active.jet || active.hat) {
+      vy = active.rocket ? 805 : active.jet ? 560 : 220;
+      y += vy * dt;
+      if (vy > 500 && (exhaust -= dt) <= 0) {
+        exhaust = .045;
+        const t = trail[tail++ % trail.length];
+        t.x = x;
+        t.y = y;
+        t.life = .2;
+        burst(x, screenY(y), "#ffb547", 3);
+        burst(x, screenY(y), "#fff4e2", 3, true);
+      }
     } else {
       y += vy * dt - 650 * dt * dt;
       vy -= 1300 * dt;
@@ -233,20 +385,26 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
       p.bounce = Math.max(0, p.bounce - dt * 5);
       if (p.broken) continue;
       const dx = Math.abs(x - platformX(p)), distance = Math.min(dx, 360 - dx);
-      if (p.jet && distance < 31 && Math.abs(y - p.y - 15) < 28) {
-        p.jet = false;
-        jet = 1.28;
-        vy = 560;
-        shake = 6;
-        flash = .14;
-        burst(x, screenY(y), "#ffe67e", 24);
-        float("Jetpack!", x, screenY(y) - 50, "#ffe67e");
+      const dy = Math.abs(y - p.y - 15);
+      if (p.coin && Math.hypot(distance, dy) < (active.magnet ? 190 : 31)) {
+        p.coin = false;
+        const value = fever ? 50 : 25;
+        bonus += value;
+        const px = platformX(p), py = screenY(p.y) - 32;
+        burst(px, py, "#ffe56a", 9);
+        float("+" + value, px, py, "#ffe56a");
+      }
+      if (p.pickup && distance < 36 && dy < 31) {
+        power(p.pickup, x, screenY(y));
+        if (p.pickup === "jet" || p.pickup === "rocket" || p.pickup === "hat") vy = 420;
+        p.pickup = undefined;
       }
       if (vy < 0 && previous >= p.y && y <= p.y && distance <= p.width / 2 + 12) {
         land(p);
         break;
       }
     }
+    if (fever) bonus += Math.max(0, Math.floor(y) - best);
     best = Math.max(best, Math.floor(y));
     if (score !== best + bonus) setScore(score = best + bonus);
     if (best >= wave * 1000) {
@@ -258,7 +416,12 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     camera = Math.max(camera, y - height * .5 + 65);
     while (platforms.length > 1 && screenY(platforms[0].y) > height + 10) platforms.shift();
     generate();
-    if (screenY(y) > height + 16) finish("Missed the landing!", x, height - 28);
+    if (active.shield && screenY(y) > height - 15 && vy < 0) {
+      active.shield = 0;
+      vy = Math.sqrt(2600 * (height * .5 + 65));
+      impact(x, true);
+      announce("Saved", boosts.shield[2], x, height - 22);
+    } else if (screenY(y) > height + 16) finish("Missed the landing!", x, height - 28);
   }
 
   function ledge(p: Platform) {
@@ -275,10 +438,16 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
       box(px - 16, py - 9, 32, 10, 4, "#ff9941");
       label("⌃⌃", px, py - 1, 14, "#542b3b");
     }
-    if (p.jet) {
-      const y = py - 34 + Math.sin(time * 4) * 4;
-      dot(px, y, 21, "#ffd87333");
-      label("🚀", px, y, 25);
+    const itemY = py - 34 + Math.sin(time * 4) * 4;
+    if (p.pickup) {
+      const [, icon, color] = boosts[p.pickup];
+      aura(px, itemY, color, 17);
+      dot(px, itemY, 16, "#121939");
+      label(icon, px, itemY, 22, color);
+    } else if (p.coin) {
+      dot(px, itemY, 9, "#f29d32");
+      dot(px, itemY - 1, 7, "#ffe254");
+      label("✦", px, itemY - 1, 11, "#fffce2");
     }
   }
 
@@ -287,7 +456,26 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     ctx.translate(px, py);
     const bend = Math.sin(squash * Math.PI);
     ctx.scale(size * (1 + bend * .2), size * (1 - bend * .25));
-    if (jet) {
+    if (active.shield || active.magnet) {
+      ctx.beginPath();
+      ctx.arc(0, -18, active.shield ? 32 : 52 + Math.sin(time * 7) * 5, 0, tau);
+      ctx.strokeStyle = active.shield ? boosts.shield[2] : boosts.magnet[2];
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      if (active.shield) dot(0, -18, 31, "#53eaff30");
+      if (active.magnet) label("🧲", 20, -35, 16);
+    }
+    if (active.hat) {
+      box(-10, -41, 20, 8, 4, boosts.hat[2]);
+      box(-2, -49, 4, 10, 2, "#efeaff");
+      const blade = 4 + 22 * Math.abs(Math.sin(time * 27));
+      box(-blade, -50, 2 * blade, 4, 2, boosts.hat[2]);
+    }
+    if (active.jet || active.rocket) {
+      if (active.rocket) {
+        box(-9, -6, 18, 34 + 6 * Math.sin(time * 33), 9, "#ff713d");
+        box(-5, -6, 10, 24, 5, "#fff5a1");
+      }
       box(-24, -26, 48, 23, 8, "#f89c51");
       dot(-19, 0, 6, "#ffe169");
       dot(19, 0, 6, "#ffe169");
@@ -299,7 +487,8 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
       dot(side * 10, -28, 6, "#fff");
       dot(side * 10 + direction * 2, -28, 3.5, "#131b39");
       dot(side * 12, -18, 2.5, "#ff98a1");
-      box(side * 13 - 7, -6, 14, 7, 3, "#51d6a4");
+      box(side * 13 - 7, -6, 14, 7, 3, active.shoes ? boosts.shoes[2] : "#51d6a4");
+      if (active.shoes) label("≋", side * 13, 3, 15, "#faff91");
     }
     ctx.strokeStyle = "#17354a";
     ctx.lineWidth = 1.8;
@@ -319,6 +508,12 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     }
     for (const p of platforms) ledge(p);
     if (!ending) {
+      if (!reduced) for (const t of trail) {
+        if (t.life <= 0) continue;
+        ctx.globalAlpha = t.life;
+        frog(t.x, screenY(t.y), .88);
+      }
+      ctx.globalAlpha = 1;
       frog(x, screenY(y), 1);
       if (x < 25) frog(x + 360, screenY(y), 1);
       if (x > 335) frog(x - 360, screenY(y), 1);
@@ -326,7 +521,7 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     box(10, 10, 340, 42, 20, "#0b1026eb");
     label("Level " + wave, 58, 31, 15, accent);
     label(best + " m", 180, 31, 19);
-    label(jet ? "Jet!" : "×" + Math.max(1, combo), 301, 31, 18, "#ffe379");
+    label(active.jet ? "Jet!" : "×" + Math.max(1, combo), 301, 31, 18, "#ffe379");
   }
 
   function begin() {

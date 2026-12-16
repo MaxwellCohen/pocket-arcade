@@ -31,6 +31,7 @@ export const games: GameInfo[] = [
   { slug: "slide", name: "Slide 15", emoji: "🧩", blurb: "Slide tiles into order.", colors: ["#667eea", "#764ba2"] },
   { slug: "hop", name: "Sky Hop", emoji: "🐸", blurb: "Bounce up platforms, tilt or drag to steer.", colors: ["#96fbc4", "#3ec9f5"] },
   { slug: "gulp", name: "Glow Gulp", emoji: "🟣", blurb: "Absorb smaller energy blobs, flee bigger ones.", colors: ["#c471f5", "#12c2e9"] },
+  { slug: "strike", name: "Nova Strike", emoji: "🚀", blurb: "Fly up through enemy squadrons and bosses.", colors: ["#ff512f", "#6a5cff"] },
 ];
 
 const modules = import.meta.glob<{ default: StartGame }>("./g/*.ts");

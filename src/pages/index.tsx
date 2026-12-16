@@ -8,7 +8,7 @@ export function Component() {
       <div class="sky" aria-hidden="true" />
       <header class="hero">
         <h1>Pocket<span>Arcade</span></h1>
-        <p>20 games · tap to play</p>
+        <p>{games.length} games · tap to play</p>
       </header>
       <ul class="grid">
         {games.map((g, i) => (

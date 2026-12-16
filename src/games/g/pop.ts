@@ -299,7 +299,7 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
       balloon(121, mid - 111 + 6 * Math.sin(time * 2), 36, 0, time * 2);
       balloon(239, mid - 105 + 5 * Math.cos(time * 2), 34, 2, time * 2 + 1);
       balloon(180, mid - 144 + 7 * Math.sin(time * 2 + 1), 38, 5, time * 2 + 2);
-      title("Balloon Pop", "Pop fast for combos • Small ones score 2×");
+      title("Pop Rocket", "Pop fast for combos • Small ones score 2×");
     }
   }
 

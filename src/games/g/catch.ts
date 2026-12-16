@@ -306,7 +306,7 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
       item("fruit", 42, Math.cos(time * 3) * 4, 4);
       item("gold", 0, -13 + Math.sin(time * 3 + 1) * 5, 0);
       ctx.restore();
-      title("Fruit Catch", "Drag to catch fruit and dodge bombs");
+      title("Basket Bonanza", "Drag to catch fruit and dodge bombs");
     }
   }
 

@@ -599,7 +599,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     const barWidth = wide ? 158 : size;
     const barY = wide ? 146 : -22;
     if (!started) {
-      label("Jewel Swap", wide ? mid : 99, (wide ? 65 : -48) - pulse * 3, wide ? 25 : 28);
+      label("Gemquake", wide ? mid : 99, (wide ? 65 : -48) - pulse * 3, wide ? 25 : 28);
       label("60 seconds", wide ? mid : 276, wide ? 118 : -49, wide ? 20 : 17, ink);
     } else {
       label("Level " + level, wide ? mid : 37, wide ? 44 : -48, 18, "#d9c8ff");

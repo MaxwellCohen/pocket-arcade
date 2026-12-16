@@ -313,7 +313,7 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     if (!running) {
       box(110, mid - 67, 140, 14, 7, accent);
       frog(180, mid - 67 - 19 * Math.abs(Math.sin(time * 2.4)), 2.35);
-      title("Sky Hop", "Hold left or right to steer");
+      title("Frog to the Moon", "Hold left or right to steer");
       label("Gold boosts  •  Pink breaks", 180, mid + 159, 14, "#d4ddfe");
       return;
     }

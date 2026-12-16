@@ -71,10 +71,29 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   const x = (i: number) => left + (i % cols + .5) * cell;
   const y = (i: number) => top + (Math.floor(i / cols) + .5) * cell;
 
+  /** Largest grid that keeps cards near 40px. Short landscape used to crush a 6-row board. */
+  function grid(count: number) {
+    const maxW = w - 16;
+    const maxH = Math.max(40, h - 184);
+    let colsN = 4, rowsN = count / 4, cellN = -1, aspect = 0;
+    for (let c = 2; c <= count; c++) {
+      if (count % c) continue;
+      const r = count / c;
+      const size = Math.min(maxW / c, maxH / r);
+      const shape = Math.min(c, r) / Math.max(c, r);
+      const fits = size >= 40;
+      const bestFits = cellN >= 40;
+      const better = fits
+        ? !bestFits || size > cellN + 4 || (Math.abs(size - cellN) <= 4 && shape > aspect)
+        : !bestFits && size > cellN;
+      if (better) { colsN = c; rowsN = r; cellN = size; aspect = shape; }
+    }
+    return { cols: colsN, rows: rowsN };
+  }
   function deal() {
     level++;
-    cols = level === 3 ? 5 : 4;
-    rows = level + 3;
+    const count = (level + 3) * (level === 3 ? 5 : 4);
+    ({ cols, rows } = grid(count));
     cell = Math.min((w - 16) / cols, (h - 92 - 8 - 84) / rows);
     const block = rows * cell + 12 + 50 + 22;
     top = 92 + Math.max(0, (h - 92 - 8 - block) / 2);

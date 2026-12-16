@@ -104,7 +104,13 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   }
 
   function plant(first: number) {
-    const pool = neighbors.map((_, i) => i).filter(i => i !== first && (!cfg.safe || !neighbors[first].includes(i)));
+    const safe = new Set([first]);
+    if (cfg.safe) for (const n of neighbors[first]) safe.add(n);
+    const pool: number[] = [];
+    for (let i = 0; i < side * side; i++) if (!safe.has(i)) pool.push(i);
+    // Never mine the tapped cell. If the safe zone ate the pool, plant fewer mines
+    // rather than looping forever or dropping a mine on the first tap.
+    total = Math.min(total, pool.length);
     while (mines.size < total) {
       const i = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
       mines.add(i);

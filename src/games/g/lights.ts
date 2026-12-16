@@ -156,7 +156,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       frame = requestAnimationFrame(tick);
       return;
     }
-    const real = Math.min(.05, (now - last) / 1000);
+    const real = Math.max(0, Math.min(.05, (now - last) / 1000));
     last = now;
     const dt = fx.step(real);
     if (ready > 0) {
@@ -277,6 +277,11 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       }
       par = rows.some(Boolean) ? solve().length : 0;
     } while (par < goal && ++tries < 80);
+    if (rows.some(Boolean) && !solve().length) {
+      rows.fill(0);
+      for (let j = 0; j < Math.min(goal, n); j++) toggle(rows, 0, 1 << j);
+      par = solve().length;
+    }
   }
 
   function draw(dt: number) {
@@ -418,7 +423,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
 
   function tap(e: PointerEvent) {
     e.preventDefault();
-    if (isPaused() || won || ready > 0 || over || ending) return;
+    if (!e.isPrimary || isPaused() || won || ready > 0 || over || ending) return;
     const rect = canvas.getBoundingClientRect();
     const x = (e.clientX - rect.left - left) / scale;
     const ly = (e.clientY - rect.top - top) / scale;

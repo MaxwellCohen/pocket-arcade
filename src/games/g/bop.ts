@@ -113,7 +113,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
 
   function tap(e: PointerEvent) {
     e.preventDefault();
-    if (isPaused() || finish || !playing) return;
+    if (!e.isPrimary || isPaused() || finish || !playing) return;
     const gx = ((e.offsetX - ox) / scale - BX) / 100, gy = ((e.offsetY - oy) / scale - BY) / 100;
     const col = Math.floor(gx), row = Math.floor(gy);
     if (col < 0 || col >= 3 || row < 0 || row >= 3) return;

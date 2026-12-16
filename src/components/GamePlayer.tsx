@@ -100,6 +100,8 @@ export function GamePlayer({
     setPause(false);
     setBest(readBest(slug, settings));
     const canvas = document.createElement("canvas");
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", name);
     const w = el.clientWidth;
     const h = el.clientHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -177,6 +179,7 @@ export function GamePlayer({
   }, [playing]);
 
   const toMenu = () => {
+    setPause(false);
     setPlaying(false);
     setOver(null);
     setScore(0);
@@ -189,7 +192,7 @@ export function GamePlayer({
   return (
     <div class="player" style={{ "--a": colors[0], "--b": colors[1] }}>
       <div class="bar">
-        <a href="/" class="btn" aria-label="Back">←</a>
+        <a href="/" class="btn" aria-label="Back to all games">←</a>
         <span class="title">{name}</span>
         <span class="score" key={score}>{score}</span>
         {playing && !over && (
@@ -215,7 +218,7 @@ export function GamePlayer({
                   <p class="label">Mode</p>
                   <div class="chips">
                     {game.meta.modes.map((m) => (
-                      <button key={m.id} class={`chip ${m.id === settings.mode ? "on" : ""}`} onClick={() => setSettings({ ...settings, mode: m.id })}>
+                      <button key={m.id} aria-pressed={m.id === settings.mode} class={`chip ${m.id === settings.mode ? "on" : ""}`} onClick={() => setSettings({ ...settings, mode: m.id })}>
                         {m.name}
                       </button>
                     ))}
@@ -226,7 +229,7 @@ export function GamePlayer({
               <p class="label">Difficulty</p>
               <div class="seg">
                 {DIFFICULTIES.map((d) => (
-                  <button key={d.id} class={d.id === settings.difficulty ? "on" : ""} onClick={() => setSettings({ ...settings, difficulty: d.id })}>
+                  <button key={d.id} aria-pressed={d.id === settings.difficulty} class={d.id === settings.difficulty ? "on" : ""} onClick={() => setSettings({ ...settings, difficulty: d.id })}>
                     {d.name}
                   </button>
                 ))}

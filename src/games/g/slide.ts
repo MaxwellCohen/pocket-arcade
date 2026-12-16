@@ -148,7 +148,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       frame = requestAnimationFrame(tick);
       return;
     }
-    const real = Math.min(.05, (now - last) / 1000);
+    const real = Math.max(0, Math.min(.05, (now - last) / 1000));
     last = now;
     const dt = fx.step(real);
     pulse = Math.max(0, pulse - dt * 2);
@@ -394,7 +394,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
 
   function tap(e: PointerEvent) {
     e.preventDefault();
-    if (isPaused()) return;
+    if (!e.isPrimary || isPaused()) return;
     const rect = canvas.getBoundingClientRect();
     const ax = (e.clientX - rect.left - left) / scale;
     const ay = (e.clientY - rect.top - top) / scale;

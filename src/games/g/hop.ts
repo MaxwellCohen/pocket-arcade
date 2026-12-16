@@ -172,7 +172,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
       frame = requestAnimationFrame(tick);
       return;
     }
-    const real = Math.min(.05, (now - last) / 1000);
+    const real = Math.max(0, Math.min(.05, (now - last) / 1000));
     last = now;
     const dt = fx.step(real);
     pulse = Math.max(0, pulse - dt * 2);

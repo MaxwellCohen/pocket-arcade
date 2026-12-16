@@ -133,7 +133,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       frame = requestAnimationFrame(tick);
       return;
     }
-    const real = Math.min(.05, (now - last) / 1000);
+    const real = Math.max(0, Math.min(.05, (now - last) / 1000));
     last = now;
     const dt = fx.step(real);
     pulse = Math.max(0, pulse - dt * 2);
@@ -226,7 +226,14 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
         buzz("hit");
         return fx.popup(d.x, rim - 40, "−5s", C.bad, true);
       }
-      return finish("Caught a bomb!", d.x, rim);
+      combo = 0;
+      multiplier = 1;
+      fx.shake(8);
+      fx.flash(C.bad);
+      fx.popup(d.x, rim - 40, "BOMB", C.bad, true);
+      buzz("hit");
+      if (--lives === 0) return finish("Caught a bomb!", d.x, rim);
+      return;
     }
     if (d.kind !== "fruit" && d.kind !== "gold") return power(d.kind, d.x, rim);
     const golden = d.kind === "gold";

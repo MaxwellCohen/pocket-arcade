@@ -83,10 +83,21 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   }
 
   function checkEnd() {
-    const blocked = board.every((n, i) => n && (i % N === N - 1 || board[i + 1] !== n) && board[i + N] !== n);
-    if (board.includes(2048)) finish = "2048!";
+    const blocked = board.every((n, i) => n && (i % N === N - 1 || board[i + 1] !== n) && (i + N >= N * N || board[i + N] !== n));
+    // Classic ends at 2048. Big and Blitz keep going: Blitz is a timed score run,
+    // and a bigger board is not over just because a 2048 tile exists.
+    if (mode === "classic" && board.includes(2048)) finish = "2048!";
     else if (blocked) {
-      if (powers[0].count || powers[1].count || (powers[3].count && board.includes(2))) warn = "Board full · Use a power";
+      const seen = new Set<number>();
+      let pair = false;
+      for (const n of board) {
+        if (!n) continue;
+        if (seen.has(n)) pair = true;
+        else seen.add(n);
+      }
+      // Swap only helps when two equal tiles exist somewhere. Double cannot merge a stuck board.
+      const escape = powers[0].count || (powers[1].count && pair) || (powers[3].count && board.includes(2));
+      if (escape) warn = "Board full · Use a power";
       else finish = "No moves";
     }
     if (finish) queued = undefined;
@@ -150,8 +161,10 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     consume();
   }
 
+  const tint = (n: number) => colors[Math.min(colors.length - 1, Math.log2(n))] || "#fff";
   function spawn() {
     const empty = board.flatMap((n, i) => n ? [] : [i]);
+    if (!empty.length) return;
     const i = empty[Math.floor(Math.random() * empty.length)];
     board[i] = Math.random() < 1 - cfg.p4 ? 2 : 4;
     spawned.push(i);
@@ -242,16 +255,16 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     for (const i of merged) {
       const v = board[i] * multiplier * (i === doubled ? 2 : 1);
       fx.popup(x(i), y(i) - 18, `+${v}`, v >= 64 ? C.pink : C.warn, v >= 64);
-      fx.ring(x(i), y(i), colors[Math.log2(board[i])], 62);
+      fx.ring(x(i), y(i), tint(board[i]), 62);
     }
-    for (const i of finish ? board.map((_, i) => i) : merged) {
-      fx.burst(x(i), y(i), colors[Math.log2(board[i])] || "#ffffff", 10);
+    for (const i of finish ? board.flatMap((n, j) => n ? [j] : []) : merged) {
+      fx.burst(x(i), y(i), tint(board[i]), 10);
     }
   }
 
   function tile(n: number, cx: number, cy: number, size: number) {
     if (size <= 0) return;
-    const rank = Math.log2(n);
+    const rank = Math.min(colors.length - 1, Math.log2(n));
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(size * cs, size * cs);

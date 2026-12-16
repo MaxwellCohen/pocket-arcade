@@ -149,6 +149,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         }
       }
     }
+    if (!choices.length) {
+      setPhase(empty().length ? "player" : "result");
+      return;
+    }
     play(choices[Math.floor(Math.random() * choices.length)], -1);
   }
 
@@ -371,7 +375,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   function tap(e: PointerEvent) {
     e.preventDefault();
-    if (isPaused()) return;
+    if (!e.isPrimary || isPaused()) return;
     const lx = (e.offsetX - left) / scale, ly = (e.offsetY - top) / scale;
     if (ly >= TRAY_Y - 6) {
       trayRects.forEach((r, i) => { if (hit(r, lx, ly)) select(i); });

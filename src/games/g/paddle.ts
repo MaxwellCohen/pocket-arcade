@@ -324,7 +324,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       frame = requestAnimationFrame(tick);
       return;
     }
-    const elapsed = Math.min(.033, (now - last) / 1000);
+    const elapsed = Math.max(0, Math.min(.033, (now - last) / 1000));
     last = now;
     const dt = fx.step(elapsed);
     time += dt;
@@ -369,6 +369,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     e.preventDefault();
     if (isPaused() && (e.type === "pointerdown" || e.type === "pointermove")) return;
     if (e.type === "pointerdown") {
+      if (pointer !== -1) return;
       pointer = e.pointerId;
       canvas.setPointerCapture(pointer);
     }

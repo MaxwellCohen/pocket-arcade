@@ -236,6 +236,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   function tick(now: number) {
     if (isPaused()) {
       last = now;
+      draw(0);
       frame = requestAnimationFrame(tick);
       return;
     }
@@ -274,6 +275,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
   function tap(e: PointerEvent) {
     e.preventDefault();
+    if (!e.isPrimary) return;
     drop();
   }
   function key(e: KeyboardEvent) {

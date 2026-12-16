@@ -9,7 +9,7 @@ export function head() {
   return {
     lang: "en",
     meta: [
-      { content: "width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no", name: "viewport" },
+      { content: "width=device-width, initial-scale=1, viewport-fit=cover", name: "viewport" },
       { content: "#0d0f1a", name: "theme-color" },
       { content: "yes", name: "mobile-web-app-capable" },
       { content: "yes", name: "apple-mobile-web-app-capable" },

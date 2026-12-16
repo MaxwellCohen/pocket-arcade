@@ -24,6 +24,20 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const width = Math.min(820, w / scale), height = Math.min(700, h / scale);
   const ground = height - Math.min(125, height * .21);
   const fx = new Fx();
+  const nightShade = document.createElement("canvas");
+  if (night) {
+    const pad = Math.ceil(D.lamp);
+    nightShade.width = Math.ceil(width + pad * 2);
+    nightShade.height = Math.ceil(height + pad * 2);
+    const g = nightShade.getContext("2d")!;
+    const cx = nightShade.width / 2, cy = nightShade.height / 2;
+    const rg = g.createRadialGradient(cx, cy, D.lamp * .15, cx, cy, D.lamp);
+    rg.addColorStop(0, "rgba(4,5,12,0)");
+    rg.addColorStop(.7, "rgba(4,5,12,.55)");
+    rg.addColorStop(1, "rgba(4,5,12,.95)");
+    g.fillStyle = rg;
+    g.fillRect(0, 0, nightShade.width, nightShade.height);
+  }
   const combo = new Combo(99, 1e9, 5);
   const mint = C.good, pink = C.bad, gold = C.gold;
   const sun = c.createLinearGradient(0, ground - 216, 0, ground - 70);
@@ -391,12 +405,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (night) {
       const R = D.lamp * (1 + Math.sin(time * 9) * .02);
       const cy = ground - altitude - 22;
-      const g = c.createRadialGradient(75 + R * .3, cy, R * .15, 75 + R * .3, cy, R);
-      g.addColorStop(0, "rgba(4,5,12,0)");
-      g.addColorStop(.7, "rgba(4,5,12,.55)");
-      g.addColorStop(1, "rgba(4,5,12,.95)");
-      c.fillStyle = g;
-      c.fillRect(-10, -10, width + 20, height + 20);
+      const cx = 75 + R * .3;
+      const dw = nightShade.width * (R / D.lamp);
+      const dh = nightShade.height * (R / D.lamp);
+      c.drawImage(nightShade, cx - dw / 2, cy - dh / 2, dw, dh);
       drawItems();
       for (const b of obstacles) {
         const blink = .55 + .45 * Math.sin(time * 8 + b.x * .05);
@@ -437,7 +449,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       frame = requestAnimationFrame(tick);
       return;
     }
-    const elapsed = Math.min(.035, (now - last) / 1000);
+    const elapsed = Math.max(0, Math.min(.035, (now - last) / 1000));
     last = now;
     const dt = fx.step(elapsed);
     time += dt;

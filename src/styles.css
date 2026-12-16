@@ -89,7 +89,7 @@ a { color: inherit; text-decoration: none; }
 .sheet-title { margin: 6px 0 4px; font-size: 2.1rem; font-weight: 900; line-height: 1.05;
   background: linear-gradient(90deg, var(--a), var(--b)); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 0 14px color-mix(in srgb, var(--a) 45%, transparent)); }
 .howto { list-style: none; margin: 6px 0 4px; padding: 0; color: #a9adc8; font-size: .92rem; line-height: 1.5; }
-.label { margin: 16px 0 8px; font-size: .72rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: #6b7093; }
+.label { margin: 16px 0 8px; font-size: .72rem; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: #a9adc8; }
 .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .chip { padding: 10px 16px; border-radius: 999px; border: 1px solid #ffffff1c; background: #1a1e36; color: #eef; font: inherit; font-weight: 800; font-size: .95rem; }
 .chip.on { color: #0d0f1a; border-color: transparent; background: linear-gradient(135deg, var(--a), var(--b)); box-shadow: 0 0 16px color-mix(in srgb, var(--a) 45%, transparent); }
@@ -105,18 +105,18 @@ a { color: inherit; text-decoration: none; }
 /* ---------- Home: feature, recent, filters ---------- */
 .home { --a: #7b5cff; --b: #ff4fd8; }
 .feature { position: relative; display: flex; align-items: center; gap: 12px; margin: 0 0 22px; padding: 20px; min-height: 150px; border-radius: 22px; overflow: hidden;
-  background: radial-gradient(circle at 85% 50%, #ffffff30, transparent 45%), linear-gradient(135deg, var(--a), var(--b));
+  background: radial-gradient(circle at 85% 50%, #ffffff30, transparent 45%), var(--bright);
   box-shadow: 0 14px 40px color-mix(in srgb, var(--b) 35%, transparent), inset 0 1px 0 #ffffff40; animation: rise .5s both cubic-bezier(.2, .9, .3, 1.3); }
 .feature::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(-45deg, #ffffff12 0 10px, transparent 10px 22px); }
 .feature:active { transform: scale(.98); }
 .feature-text { position: relative; flex: 1; display: flex; flex-direction: column; gap: 4px; color: #0d0f1a; }
-.kicker { font-size: .7rem; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; opacity: .75; }
+.kicker { font-size: .7rem; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; opacity: 1; }
 .feature-name { font-size: 1.6rem; font-weight: 900; line-height: 1.05; }
-.feature-blurb { font-size: .9rem; font-weight: 700; opacity: .8; }
+.feature-blurb { font-size: .9rem; font-weight: 700; }
 .feature-cta { align-self: flex-start; margin-top: 8px; padding: 9px 18px; border-radius: 999px; background: #0d0f1a; color: #fff; font-weight: 900; font-size: .9rem; }
 .feature-emoji { position: relative; font-size: 4.6rem; filter: drop-shadow(0 8px 14px #0006); animation: bob 2.6s ease-in-out infinite; }
 
-.section { margin: 0 0 10px; font-size: .75rem; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; color: #6b7093; }
+.section { margin: 0 0 10px; font-size: .75rem; font-weight: 900; letter-spacing: .14em; text-transform: uppercase; color: #a9adc8; }
 .recent { list-style: none; margin: 0 -14px 22px; padding: 0 14px 4px; display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .recent::-webkit-scrollbar { display: none; }
 .recent li { scroll-snap-align: start; }
@@ -130,7 +130,7 @@ a { color: inherit; text-decoration: none; }
   background: linear-gradient(#0d0f1af2 70%, #0d0f1a00); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .filters::-webkit-scrollbar { display: none; }
 .filters .chip { flex: none; display: inline-flex; align-items: center; gap: 6px; }
-.filters .count { font-size: .75rem; opacity: .6; }
+.filters .count { font-size: .75rem; }
 .tag { position: absolute; top: 8px; right: 8px; padding: 3px 8px; border-radius: 999px; background: #0d0f1a; color: #fff; font-size: .62rem; font-weight: 900; letter-spacing: .08em; }
 
 /* ---------- Gameplay thumbnails ---------- */
@@ -149,3 +149,12 @@ a { color: inherit; text-decoration: none; }
 .new-best { margin: 0 0 2px; font-weight: 900; font-size: 1rem; color: #ffd84d; text-shadow: 0 0 12px #ffd84d88; animation: pulse 1s ease-in-out infinite; }
 .panel-links { display: flex; gap: 18px; }
 .best-badge { position: absolute; left: 8px; bottom: 8px; z-index: 2; padding: 3px 8px; border-radius: 999px; background: #0d0f1acc; color: #ffd84d; font-size: .66rem; font-weight: 900; }
+
+body { touch-action: manipulation; }
+:focus-visible { outline: 3px solid white; outline-offset: 3px; box-shadow: 0 0 0 6px #0d0f1a !important; }
+.home footer { margin-top: 32px; text-align: center; color: #bcc1df; font-size: .85rem; }
+.home footer p { margin: 6px 0; }
+.lost { min-height: 100dvh; display: grid; place-content: center; justify-items: center; }
+.lost .sheet-emoji { margin-bottom: 20px; }
+.player, .home, .feature { --bright: linear-gradient(135deg, color-mix(in srgb, var(--a) 70%, white), color-mix(in srgb, var(--b) 70%, white)); }
+.bar .score, .play-again, .chip.on, .seg button.on, .sheet-title, .panel .final { background-image: var(--bright); }

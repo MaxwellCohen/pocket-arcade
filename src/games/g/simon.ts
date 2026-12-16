@@ -256,6 +256,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   function tick(now: number) {
     if (isPaused()) {
       last = now;
+      draw();
       frame = requestAnimationFrame(tick);
       return;
     }
@@ -294,7 +295,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   function tap(e: PointerEvent) {
     e.preventDefault();
-    if (isPaused()) return;
+    if (!e.isPrimary || isPaused()) return;
     const lx = (e.offsetX - left) / scale, ly = (e.offsetY - top) / scale;
     if (ly >= 470) {
       trayRects.forEach((r, i) => { if (hit(r, lx, ly)) use(i); });

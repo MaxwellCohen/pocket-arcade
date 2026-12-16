@@ -173,7 +173,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       frame = requestAnimationFrame(tick);
       return;
     }
-    const real = Math.min(.05, (now - last) / 1000);
+    const real = Math.max(0, Math.min(.05, (now - last) / 1000));
     last = now;
     const dt = fx.step(real);
     pulse = Math.max(0, pulse - dt * 2);
@@ -244,7 +244,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       color = 9 + powerIndex++ % 4;
       nextPower = D.power + rand() * 4;
     }
-    const r = color < 5 && rand() < .32 ? 21 : 29;
+    const r = color < 5 && rand() < .32 ? 24 : 29;
     balloons.push({ x: column * 72 + 36, y: height + r, lane: column, r, color, phase: rand() * tau,
       speed: height * (.145 + rand() * .065 + Math.min(.2, wave * .021)) * D.speed });
     next = Math.max(.32, 1.03 - wave * .085 - elapsed * .004) * D.spawn;
@@ -387,19 +387,32 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   function tap(e: PointerEvent) {
     e.preventDefault();
     if (isPaused()) {
-      if (e.type === "pointerup" || e.type === "pointercancel") pointer = -1;
+      if ((e.type === "pointerup" || e.type === "pointercancel") && e.pointerId === pointer) pointer = -1;
       return;
     }
     if (ending || ready > 0) return;
     keyboard = false;
+    const rect = canvas.getBoundingClientRect();
+    const x = (e.clientX - rect.left - left) / scale;
+    const y = (e.clientY - rect.top - top) / scale;
     if (e.type === "pointerdown") {
+      if (pointer !== -1) {
+        strike(x, y, false);
+        return;
+      }
       pointer = e.pointerId;
       canvas.setPointerCapture(pointer);
-    } else if (e.pointerId !== pointer) return;
-    else if (e.type !== "pointermove") { pointer = -1; return; }
-    else if (!active.laser) return;
-    const rect = canvas.getBoundingClientRect();
-    strike((e.clientX - rect.left - left) / scale, (e.clientY - rect.top - top) / scale, e.type === "pointermove");
+      lastX = x;
+      lastY = y;
+      strike(x, y, false);
+      return;
+    }
+    if (e.pointerId !== pointer) return;
+    if (e.type !== "pointermove") {
+      pointer = -1;
+      return;
+    }
+    if (active.laser) strike(x, y, true);
   }
 
   function key(e: KeyboardEvent) {

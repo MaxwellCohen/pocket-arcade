@@ -156,7 +156,8 @@ function repair(n: number, reg: Uint8Array, sol: Int8Array, rng: Rng) {
       continue;
     }
     const k = countSolutions(n, reg, 40);
-    if (k <= cur) cur = k;
+    // k === 0 would delete the planted solution and leave an unwinnable garden.
+    if (k > 0 && k <= cur) cur = k;
     else reg[x] = g;
   }
   return cur === 1;
@@ -702,6 +703,7 @@ const start: StartGame = (api) => {
   // ---------- input ----------
 
   interface Press {
+    id: number;
     cell: number;
     t0: number;
     painting: boolean;
@@ -722,7 +724,7 @@ const start: StartGame = (api) => {
 
   function onDown(e: PointerEvent) {
     e.preventDefault();
-    if (api.isPaused()) return;
+    if (!e.isPrimary || api.isPaused()) return;
     const p = pos(e);
     try {
       canvas.setPointerCapture(e.pointerId);
@@ -739,13 +741,12 @@ const start: StartGame = (api) => {
     }
     const i = cellAt(p.x, p.y);
     if (i < 0) return;
-    press = { cell: i, t0: performance.now(), painting: false, paintTo: -1, long: false, last: i };
+    press = { id: e.pointerId, cell: i, t0: performance.now(), painting: false, paintTo: -1, long: false, last: i };
     hover = i;
   }
   function onMove(e: PointerEvent) {
-    if (api.isPaused()) return;
+    if (api.isPaused() || !press || e.pointerId !== press.id) return;
     const p = pos(e);
-    if (!press) return;
     const i = cellAt(p.x, p.y);
     hover = i;
     if (i < 0 || press.long || tool !== "mark") return;
@@ -764,7 +765,7 @@ const start: StartGame = (api) => {
   }
   function onUp(e: PointerEvent) {
     e.preventDefault();
-    if (!press) return;
+    if (!press || e.pointerId !== press.id) return;
     const pr = press;
     press = null;
     hover = -1;
@@ -777,7 +778,8 @@ const start: StartGame = (api) => {
       endAct();
     } else if (!pr.long && phase === "play") tap(pr.cell, false);
   }
-  function onCancel() {
+  function onCancel(e: PointerEvent) {
+    if (press && e.pointerId !== press.id) return;
     press = null;
     hover = -1;
     endAct();

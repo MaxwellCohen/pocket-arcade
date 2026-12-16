@@ -158,9 +158,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     grow(me, -Math.max(1, Math.round(me.mass * 0.03)));
   }
   function down(e: PointerEvent) {
-    if (isPaused() || stick || death || e.button !== 0) return;
+    if (isPaused() || death || e.button !== 0) return;
     const x = e.offsetX, y = e.offsetY;
     if (dashRect && hit(dashRect, x, y)) { burst(); return; }
+    if (stick) return;
     stick = { id: e.pointerId, x, y, dx: 0, dy: 0 };
     canvas.setPointerCapture(e.pointerId);
     downAt = performance.now();
@@ -484,12 +485,37 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     c.arc(x, y, r, -Math.PI / 2, tau * amount - Math.PI / 2);
     c.stroke();
   }
+  const glowSprites = new Map<string, HTMLCanvasElement>();
   function halo(x: number, y: number, r: number, color: string) {
-    const glow = c.createRadialGradient(x, y, 0, x, y, r);
-    glow.addColorStop(0, color);
-    glow.addColorStop(1, color.slice(0, 7) + "00");
-    c.fillStyle = glow;
-    c.fillRect(x - r, y - r, r * 2, r * 2);
+    let sprite = glowSprites.get(color);
+    if (!sprite) {
+      sprite = document.createElement("canvas");
+      sprite.width = sprite.height = 64;
+      const g = sprite.getContext("2d")!;
+      const glow = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      glow.addColorStop(0, color);
+      glow.addColorStop(1, color.slice(0, 7) + "00");
+      g.fillStyle = glow;
+      g.fillRect(0, 0, 64, 64);
+      glowSprites.set(color, sprite);
+    }
+    c.drawImage(sprite, x - r, y - r, r * 2, r * 2);
+  }
+  const fillSprites = new Map<string, HTMLCanvasElement>();
+  function blobFill(key: string, stops: [number, string][]) {
+    let sprite = fillSprites.get(key);
+    if (sprite) return sprite;
+    sprite = document.createElement("canvas");
+    sprite.width = sprite.height = 128;
+    const g = sprite.getContext("2d")!;
+    const fill = g.createRadialGradient(43, 35, 0, 64, 64, 68);
+    for (const [t, color] of stops) fill.addColorStop(t, color);
+    g.fillStyle = fill;
+    g.beginPath();
+    g.arc(64, 64, 64, 0, tau);
+    g.fill();
+    fillSprites.set(key, sprite);
+    return sprite;
   }
   function arena() {
     c.fillStyle = combo.fever > 0 ? "#ff74592a" : "#05061466";
@@ -528,6 +554,15 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
       c.restore();
     }
   }
+  function blobPath(r: number, phase: number) {
+    c.beginPath();
+    for (let i = 0; i < 48; i++) {
+      const a = tau * i / 48;
+      const edge = r * (1 + 0.038 * Math.sin(a * 3 + time * 3 + phase) + 0.023 * Math.cos(a * 5 - time * 2));
+      c.lineTo(edge * Math.cos(a), edge * Math.sin(a));
+    }
+    c.closePath();
+  }
   function body(b: Orb, x: number, y: number, r: number, hero = false) {
     const player = b === me, threat = !player && bigger(b, me), prey = !player && bigger(me, b);
     const beat = Math.sin(time * 4 + b.phase);
@@ -536,20 +571,15 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     c.translate(x, y);
     halo(0, 0, r * 1.95, rim + (player ? "aa" : "73"));
     if (threat) ring(0, 0, r + 6 + beat * 2, red + "b0", 2.5);
-    const fill = c.createRadialGradient(-r * 0.33, -r * 0.45, 0, 0, 0, r * 1.06);
-    fill.addColorStop(0, player ? "#e1ffff" : "#ffffff");
-    fill.addColorStop(0.35, b.color);
-    fill.addColorStop(0.78, player ? "#3271fd" : b.color + "ab");
-    fill.addColorStop(1, player ? "#9955ff" : "#221252");
-    c.beginPath();
-    for (let i = 0; i < 48; i++) {
-      const a = tau * i / 48;
-      const edge = r * (1 + 0.038 * Math.sin(a * 3 + time * 3 + b.phase) + 0.023 * Math.cos(a * 5 - time * 2));
-      c.lineTo(edge * Math.cos(a), edge * Math.sin(a));
-    }
-    c.closePath();
-    c.fillStyle = fill;
-    c.fill();
+    const sprite = blobFill(player ? "you" : b.color, player
+      ? [[0, "#e1ffff"], [0.35, b.color], [0.78, "#3271fd"], [1, "#9955ff"]]
+      : [[0, "#ffffff"], [0.35, b.color], [0.78, b.color + "ab"], [1, "#221252"]]);
+    blobPath(r, b.phase);
+    c.save();
+    c.clip();
+    c.drawImage(sprite, -r * 1.06, -r * 1.06, r * 2.12, r * 2.12);
+    c.restore();
+    blobPath(r, b.phase);
     c.lineWidth = Math.max(2, r * 0.055);
     c.strokeStyle = rim;
     c.stroke();

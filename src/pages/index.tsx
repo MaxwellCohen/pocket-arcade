@@ -1,7 +1,14 @@
+import { pageHead } from "./_seo";
 import { useEffect, useState } from "preact/hooks";
 import { categories, games, getGame, thumbUrl, type Category, type GameInfo } from "../games/registry";
 
 export const RENDER_MODE = "ssg";
+
+export function head() {
+  return pageHead("Pocket Arcade · Free games for your phone",
+    `Play ${games.length} free action, puzzle and quick-play games in your browser. Tap to start, beat your best score and play offline.`,
+    "/", "/og.png");
+}
 
 const featured = getGame("strike")!;
 
@@ -77,9 +84,9 @@ export function Component() {
         </section>
       )}
 
-      <div class="filters" role="tablist">
+      <div class="filters" role="group" aria-label="Filter games">
         {[{ id: "all" as const, name: "All" }, ...categories].map((c) => (
-          <button key={c.id} role="tab" aria-selected={filter === c.id} class={`chip ${filter === c.id ? "on" : ""}`} onClick={() => setFilter(c.id)}>
+          <button key={c.id} aria-pressed={filter === c.id} class={`chip ${filter === c.id ? "on" : ""}`} onClick={() => setFilter(c.id)}>
             {c.name}
             <span class="count">{c.id === "all" ? games.length : games.filter((g) => g.category === c.id).length}</span>
           </button>
@@ -89,6 +96,11 @@ export function Component() {
       <ul class="grid" key={filter}>
         {shown.map((g, i) => <Card key={g.slug} g={g} i={i} best={bests[g.slug]} />)}
       </ul>
+      <footer>
+        <p>Play offline — add to Home Screen</p>
+        <p>No tracking. Scores stay on this device.</p>
+        <p>© {new Date().getFullYear()} Pocket Arcade</p>
+      </footer>
     </div>
   );
 }

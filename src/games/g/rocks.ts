@@ -20,10 +20,11 @@ const CFG = {
 const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused }) => {
   const cfg = CFG[difficulty];
   const maxLives = mode === "onehit" ? 1 : cfg.lives;
-  const scale = Math.min(w / 360, h / 600);
+  const HUD_BOTTOM = 96;
+  const scale = Math.min(w / 360, (h - HUD_BOTTOM) / 600);
   const left = (w - 360 * scale) / 2;
-  const top = (h - 600 * scale) / 2;
-  const minY = Math.max(67, (100 - top) / scale);
+  const top = HUD_BOTTOM + Math.max(0, (h - HUD_BOTTOM - 600 * scale) / 2);
+  const minY = 48;
   const controls = new AbortController();
   const fx = new Fx();
   const cb = new Combo(4, 8, 5);

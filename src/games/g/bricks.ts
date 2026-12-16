@@ -224,8 +224,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (!e.isPrimary || e.type === "pointercancel") return;
     if (e.type === "pointerdown") canvas.setPointerCapture(e.pointerId);
     if (e.type === "pointermove" && !e.buttons) return;
-    if (!caught || e.type !== "pointerdown") move((e.offsetX - left) / scale);
-    if (e.type === "pointerdown") launch();
+    move((e.offsetX - left) / scale);
+    // Sticky ball: drag aims, release fires. A down-press must not launch it.
+    if (e.type === "pointerup") {
+      if (caught) release();
+    } else if (e.type === "pointerdown" && !caught) launch();
   }
 
   function key(e: KeyboardEvent) {

@@ -444,10 +444,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
         fx.banner("WAVE " + stage);
       }
     }
-    if ((cooldown -= dt) <= 0) {
-      if (pointer !== -1 || keys.has("Space")) fire();
-      else cooldown = 0;
-    }
+    if ((cooldown -= dt) <= 0) fire();
     deploy(dt);
     for (let i = enemies.length - 1; i >= 0 && mode === "flight"; i--) {
       const e = enemies[i];
@@ -463,7 +460,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
         for (const e of enemies) {
           if (e.age < 0 || e.y < 0 || e.y >= s.y) continue;
           const dist = hypot(e.x - s.x, e.y - s.y);
-          if (dist < nearest) {
+          if (dist < nearest && dist > 1) {
             nearest = dist;
             const v = H * .74 / dist;
             s.vx = (e.x - s.x) * v; s.vy = (e.y - s.y) * v;
@@ -480,6 +477,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
 
   const sky = document.createElement("canvas");
   sky.width = W; sky.height = 850;
+  const planet = document.createElement("canvas");
+  planet.width = planet.height = 320;
   const stars = Array.from({ length: 155 }, (_, i) => ({
     x: random() * W, y: random() * H, layer: i % 3, phase: random() * tau,
   }));
@@ -500,6 +499,32 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
       }
     }
     g.globalCompositeOperation = "source-over";
+    paintPlanet();
+  }
+  function paintPlanet() {
+    const g = planet.getContext("2d")!;
+    const palette = palettes[(stage - 1) % palettes.length];
+    g.clearRect(0, 0, 320, 320);
+    g.save();
+    g.translate(160, 160);
+    g.rotate(-.39);
+    g.globalAlpha = .54;
+    const globe = g.createRadialGradient(37, -45, 2, 15, -18, 93);
+    globe.addColorStop(0, palette[2]);
+    globe.addColorStop(.46, palette[1]);
+    globe.addColorStop(.76, "#1b165a");
+    globe.addColorStop(1, "#0b0b29");
+    const orbit = () => {
+      g.beginPath(); g.ellipse(0, 0, 120, 18, 0, 0, Math.PI);
+      g.strokeStyle = palette[2] + "83"; g.lineWidth = 6; g.stroke();
+      g.beginPath(); g.ellipse(0, 0, 130, 21, 0, 0, Math.PI);
+      g.lineWidth = 1.4; g.stroke();
+    };
+    g.rotate(Math.PI); orbit(); g.rotate(Math.PI);
+    g.beginPath(); g.arc(0, 0, 68, 0, tau); g.fillStyle = globe; g.fill();
+    g.beginPath(); g.arc(0, 0, 68, -2.5, .12); g.strokeStyle = palette[2]; g.lineWidth = 1.8; g.stroke();
+    orbit();
+    g.restore();
   }
 
   type Paint = string | CanvasGradient;
@@ -540,20 +565,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     c.globalAlpha = 1;
     const cycle = time * 26 / (H + 380);
     const y = (cycle + .31) % 1 * (H + 380) - 190;
-    c.save(); c.translate(Math.floor(cycle + .31) % 2 ? 322 : 37, y); c.rotate(-.39);
-    c.globalAlpha = .54;
-    const globe = c.createRadialGradient(37, -45, 2, 15, -18, 93);
-    globe.addColorStop(0, palette[2]); globe.addColorStop(.46, palette[1]); globe.addColorStop(.76, "#1b165a"); globe.addColorStop(1, "#0b0b29");
-    const orbit = () => {
-      c.beginPath(); c.ellipse(0, 0, 120, 18, 0, 0, Math.PI);
-      c.strokeStyle = palette[2] + "83"; c.lineWidth = 6; c.stroke();
-      c.beginPath(); c.ellipse(0, 0, 130, 21, 0, 0, Math.PI);
-      c.lineWidth = 1.4; c.stroke();
-    };
-    c.rotate(Math.PI); orbit(); c.rotate(Math.PI);
-    disc(0, 0, 68, globe);
-    ring(0, 0, 68, palette[2], 1.8, -2.5, .12);
-    orbit(); c.restore();
+    c.drawImage(planet, (Math.floor(cycle + .31) % 2 ? 322 : 37) - 160, y - 160);
   }
 
   const hull = new Path2D("M0 -23 L6 -5 L15 3 L17 -2 L19 13 L7 9 L4 14 L-4 14 L-7 9 L-19 13 L-17 -2 L-15 3 L-6 -5 Z");
@@ -764,7 +776,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
       frame = requestAnimationFrame(loop);
       return;
     }
-    const real = Math.min(.05, (now - last) / 1000);
+    const real = Math.max(0, Math.min(.05, (now - last) / 1000));
     last = now;
     let dt = fx.step(real);
     if (ready > 0) {

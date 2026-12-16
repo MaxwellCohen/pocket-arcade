@@ -8,6 +8,7 @@
   },
   "scripts": {
     "build": "pracht build",
+    "postbuild": "node scripts/postbuild.mjs",
     "dev": "pracht typegen && pracht dev",
     "typegen": "pracht typegen",
     "typecheck": "pracht typegen && tsrs --noEmit && tsrs --noEmit --project tsconfig.client.json",

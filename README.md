@@ -1,41 +1,39 @@
-# 2026-12-16-i-want-to-build-a-2150d6af
+# Pocket Arcade
 
-This pracht starter is configured for Static export.
+A mobile-first collection of 23 canvas games. Pracht and Preact generate static pages. Each game loads on demand. Scores, recent games and settings stay in local storage. There is no tracking or backend.
 
-## Commands
+- **Action** — Saucer Siege, Noodle Noms, Meteor Mambo, Wall Wrecker, Glutton Glow, Starblaze Squadron
+- **Quick Play** — Wing Wobble, Bonk-a-Burrow, Ping Showdown, Skyscraper Snap, Dash Pants, Basket Bonanza, Pop Rocket, Frog to the Moon
+- **Puzzle** — Gemquake, Number Smoosh, Flip Whiz, Kaboom Field, X Marks the Bot, Copycat Pads, Blackout Bulbs, Shuffle Shift, Bloom Plots
 
-- `npm install`
-- `npm run dev`
-- `npm run build`
-- `npm run typecheck`
-- `npm run preview`
+## Develop
 
-`pracht build` writes the whole site to `dist/client`. Upload that directory to any static host — there is no server to run. Configure the host to serve `index.html` for directory URLs and to use `404.html` as its error document.
+Use Node.js 22.18+ and npm.
 
-A static export runs no server, so API routes, middleware, and `ssr`/`isg` routes are build errors. Fetch live data from the browser instead, or switch to a serverful adapter.
+```sh
+npm ci
+npm run dev
+npm run typecheck
+npm run build
+npm run preview
+```
 
-## Files
+## Deploy
 
-- `src/pages/` contains your file-system routes.
-- `src/pages/_app.tsx` is the app shell.
-- `src/pages/index.tsx` is the home page.
-- `src/pages/404.tsx` is the not-found page; pracht wires it automatically.
+Set `VITE_SITE_URL` to the public HTTPS origin before building, for example `https://arcade.example.org`. It defaults to `https://pocket-arcade.example`. Rebuild after changing it so canonical URLs, social previews and the sitemap use the new origin.
 
-## Pages-router boundaries
+Serve **dist/client** at the domain root. Use `npm run build` so the postbuild step writes the sitemap, updates robots.txt and versions the service worker. Preserve directory indexes and the generated 404.html. Avoid a catch-all rewrite to the home page.
 
-**The pages router has no manifest.** Everything a manifest registers by name is registered by file instead: an `_app.tsx` per directory (the nearest one wraps that subtree), one root `_middleware.ts` applied to every page route, every module in `src/capabilities/`, and `agents` / `constraints` as named exports of `src/pages/_app.config.ts`. A `pages/404.tsx` file supplies the not-found page. Capability HTTP endpoints, WebMCP, remote MCP, typed clients, and `pracht eval` all work. What still needs a manifest: per-route middleware assignment, per-route shell overrides, `group({ pathPrefix })`, explicit route ids, and webhook ISG policies. Pure static exports have no request runtime, so `_middleware.ts` and capability endpoints do not apply there. To move over, eject with `generateRoutesFile` from `@pracht/vite-plugin/pages-router`, remove `pagesDir`, and customize the generated manifest.
+- **Netlify** — Import the repo, set the build command and publish directory above, and add the origin under environment variables.
+- **Vercel** — Select Other, override the build command and output directory as above, and set the origin for Production.
+- **Cloudflare Pages** — Connect the repo, choose no framework preset, and use the same build command, output directory and environment variable.
+- **GitHub Pages** — Use a user or organization site or a custom domain. Project subpaths are unsupported. Select GitHub Actions as the Pages source. Run npm ci and the build with the origin in the job environment, upload dist/client with actions/upload-pages-artifact and publish with actions/deploy-pages. Grant the job contents read, pages write and id-token write permissions.
 
-Pages-router ISG supports time revalidation only: pair `export const RENDER_MODE = "isg"` with a positive integer such as `export const REVALIDATE = 3600`. Missing or misplaced policies fail `pracht build`, `doctor`, and `verify`. Webhook revalidation and combined policies require an explicit manifest.
-- `tsconfig.json` — server-capable whole-project TypeScript checks.
-- `tsconfig.client.json` — browser-conditioned checks for routes, shells, islands, and their imports.
+Use HTTPS and let browsers revalidate /sw.js. Hashed assets can be cached indefinitely. Open games online before playing offline. A new build replaces the previous offline cache.
 
-## Navigating
+## Add a game
 
-Pracht navigates by route id, not by path: `<Link route="index">`, `href("index")`, `navigate({ route: "index" })`. Dynamic routes take their segments through `params`. The id survives a path change, and `pracht typegen` types both the id and its params — so `<Link href>` is a compile error. Use a plain `<a href>` for external and user-provided URLs.
-
-## Checks
-
-- The dev and typecheck scripts generate route, API, and capability types before running.
-- `pracht verify` validates routes.
-- `pracht plan --write` commits an app-graph snapshot to `.pracht/`; `pracht plan` diffs against it.
-- `pracht report` prints a PR-ready summary of both.
+1. Create `src/games/g/<slug>.ts` following `src/games/types.ts`. Export a named `meta: GameMeta` with at least one mode (first is default) and short howTo instructions. Default-export a `StartGame` function.
+2. Draw in CSS pixels using the supplied context and dimensions. Honor mode, difficulty and isPaused(), reset timing after pauses, report scores with setScore() and finish with gameOver(). Return cleanup that stops frames and removes listeners.
+3. Add a GameInfo entry in `src/games/registry.ts` with the matching slug, name, emoji, blurb, color pair and category. Add the slug to thumbs and save a 4∶5 screenshot at `public/thumbs/<slug>.jpg`.
+4. Run typecheck and build. Check the card, /play/<slug>, pause, restart and score persistence. Routes, sitemap and lazy imports are generated automatically.

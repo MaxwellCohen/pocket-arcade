@@ -133,7 +133,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const TOP = 56;
   const colW = mode === "zen" ? 180 : 150;
   const wideFit = Math.min((h - TOP - 8) / size, (w - 32 - colW) / size);
-  const stackFit = Math.min((w - 16) / size, (h - TOP - 34 - 66) / size);
+  // Use the full width in the stacked layout so an 8-wide board stays a 40px target on a 320px phone.
+  const stackFit = Math.min(w / size, (h - TOP - 34 - 66) / size);
   const wide = w > h * 1.1 && wideFit >= stackFit;
   const scale = Math.min(1.6, wide ? wideFit : stackFit);
   let left: number, top: number, prX: number, prY: number, trX: number, trY: number, noteX: number, noteY: number, noteW: number;
@@ -286,6 +287,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     const powers = board.map(gem => gem.power);
     deal();
     powers.forEach((power, i) => { board[i].power = power; });
+    // Powers glued back onto a fresh deal can recreate a match or erase the only move.
+    if (runs().length || !(hint = findMove())) deal();
   }
 
   function pop(i: number, count: number, tint?: string) {
@@ -1041,6 +1044,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (isPaused()) {
       idleSince += now - last;
       last = now;
+      draw();
       frame = requestAnimationFrame(tick);
       return;
     }

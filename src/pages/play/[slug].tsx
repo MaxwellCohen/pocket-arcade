@@ -1,3 +1,4 @@
+import { pageHead } from "../_seo";
 import type { LoaderArgs, RouteComponentProps } from "@pracht/core";
 import { GamePlayer } from "../../components/GamePlayer";
 import { games, getGame } from "../../games/registry";
@@ -10,11 +11,12 @@ export function getStaticPaths() {
 
 export async function loader({ params }: LoaderArgs) {
   const g = getGame(params.slug as string)!;
-  return { slug: g.slug, name: g.name, emoji: g.emoji, colors: g.colors };
+  return { slug: g.slug, blurb: g.blurb, name: g.name, emoji: g.emoji, colors: g.colors };
 }
 
-export function head({ data }: { data: { name: string } }) {
-  return { title: `${data.name} · Pocket Arcade` };
+export function head({ data }: { data: Awaited<ReturnType<typeof loader>> }) {
+  return pageHead(`${data.name} · Pocket Arcade`, `Play ${data.name} for free. ${data.blurb}`,
+    `/play/${data.slug}`, `/thumbs/${data.slug}.jpg`);
 }
 
 export function Component({ data }: RouteComponentProps<typeof loader>) {

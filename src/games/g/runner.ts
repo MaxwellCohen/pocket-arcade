@@ -17,7 +17,7 @@ const DIFF = {
 };
 const RUSH_TIME = 60;
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
   const D = DIFF[difficulty];
   const night = mode === "night", rush = mode === "coins";
   const scale = Math.min(w / 390, h / 315);
@@ -44,7 +44,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let altitude = 0, velocity = 0, jumps = 0, buffered = 0, slide = 0, squash = 0;
   let time = 0, last = performance.now(), frame = 0, dust = 0, pointer = -1, fingerY = 0;
   let ready = 1.15, goShown = false, finish = 0, finishMsg = "";
-  let death = 0, fell = false, speed = 215 * D.speed;
+  let death = 0, fell = false, speed = 215 * D.speed, lastHaptic = 0;
+  const buzz = (k: "tap" | "hit" | "big") => {
+    const t = performance.now();
+    if (t - lastHaptic < 100) return;
+    lastHaptic = t;
+    haptic(k);
+  };
 
   function spawn() {
     pattern++;
@@ -158,10 +164,12 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
           bonus += value;
           fx.popup(item.x, item.y - 18, "+" + value + (multiplier > 1 ? " x" + multiplier : ""), combo.fever > 0 ? C.warn : gold);
           fx.burst(item.x, item.y, gold, 9);
+          buzz("tap");
         } else {
           pickup = item.kind;
           timers[pickup] = durations[pickup];
           fx.pickup(75, center, powers[pickup], colors[pickup]);
+          buzz("tap");
           if (pickup === 0 || pickup === 4) {
             slide = buffered = 0;
             if (pickup === 4) altitude = velocity = jumps = 0;
@@ -200,6 +208,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       }
       if (inv > 0) continue;
       fx.impact(75, center, timers[1] ? mint : pink, 1.4);
+      buzz(timers[1] || rush || lives > 1 ? "hit" : "big");
       if (timers[1]) {
         timers[1] = 0;
         fx.popup(75, center - 30, "SAVED!", C.good, true);
@@ -423,6 +432,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   function tick(now: number) {
+    if (isPaused()) {
+      last = now;
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     const elapsed = Math.min(.035, (now - last) / 1000);
     last = now;
     const dt = fx.step(elapsed);
@@ -454,6 +468,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
   function tap(e: PointerEvent) {
     e.preventDefault();
+    if (isPaused()) {
+      pointer = -1;
+      return;
+    }
     if (e.type === "pointerdown") {
       if (pointer !== -1) return;
       pointer = e.pointerId;
@@ -473,7 +491,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   function key(e: KeyboardEvent) {
     if (e.key !== " " && e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
     e.preventDefault();
-    if (!e.repeat) e.key === "ArrowDown" ? duck() : jump();
+    if (!e.repeat && !isPaused()) e.key === "ArrowDown" ? duck() : jump();
   }
   const events = ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const;
   function cleanup() {

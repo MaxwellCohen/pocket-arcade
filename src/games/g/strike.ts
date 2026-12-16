@@ -53,7 +53,14 @@ const glyphs: Record<Drop, string> = {
   P: "P", S: "◈", B: "B", "Laser Lance": "↑", Wingmen: "‖", "Time Warp": "◷", Overdrive: "»", "Orbit Shield": "◎", "Score Magnet": "∪",
 };
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficulty, setScore, gameOver }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficulty, setScore, gameOver, isPaused, haptic }) => {
+  let lastHaptic = 0;
+  const buzz = (kind: "tap" | "hit" | "big") => {
+    const t = performance.now();
+    if (t - lastHaptic < 100) return;
+    lastHaptic = t;
+    haptic(kind);
+  };
   const cfg = CFG[difficulty], style = modeId === "bossrush" || modeId === "survival" ? modeId : "campaign";
   const fx = new Fx(), combo = new Combo(1.9, 6, 5);
   const maxLives = style === "survival" ? 1 : cfg.lives;
@@ -267,6 +274,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
       award(e.x, e.y, 5000 * stage);
       mode = "clear"; banner = 2.8; beam = false;
       fx.banner(style === "bossrush" ? "BOSS DOWN!" : "STAGE CLEAR!", C.good);
+      buzz("big");
       impact(e.x, e.y, 11, gold); fx.slowMo(.85);
       wreckX = e.x; wreckY = e.y; blasts = 8; blastTime = .04;
       clearShots(true);
@@ -274,8 +282,9 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
       return;
     }
     gem(e.x, e.y);
-    if (heavy) impact(e.x, e.y, 5);
+    if (heavy) { impact(e.x, e.y, 5); buzz("hit"); }
     if (combo.hit()) {
+      buzz("big");
       fx.banner("FEVER!", C.warn); fx.slowMo(.28); impact(e.x, e.y, 4, gold);
     }
     award(e.x, e.y, (heavy ? 300 : e.kind === "diver" ? 75 : 100) * Math.min(8, combo.count));
@@ -285,6 +294,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   function bomb() {
     if (!bombs || mode !== "flight" || ready > 0) return;
     bombs--;
+    buzz("big");
     invincible = Math.max(.75, invincible);
     clearShots();
     burst(px, py, cyan, 65, H * 1.15);
@@ -298,6 +308,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   function hit(x: number, y: number) {
     if (invincible > 0 || mode !== "flight") return;
     impact(x, y, 7, shield ? mint : pink);
+    buzz("hit");
     if (shield) {
       shield = false; invincible = 1.2;
       burst(px, py, mint, 23, 56);
@@ -306,7 +317,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     lives--; level = Math.max(1, level - 1);
     invincible = cfg.grace;
     burst(px, py, gold, lives ? 38 : 135, lives ? 68 : 160);
-    if (!lives) { mode = "dead"; banner = .8; fx.shake(11); fx.slowMo(.55); beam = false; }
+    if (!lives) { buzz("big"); mode = "dead"; banner = .8; fx.shake(11); fx.slowMo(.55); beam = false; }
   }
 
   function collisions(s: Shot) {
@@ -352,6 +363,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
         } else if (prize === "B") bombs++;
         else active[prize] = duration[prize];
         fx.pickup(p.x, p.y, prize === "P" ? "POWER " + level : prize === "S" ? "SHIELD" : prize === "B" ? "+1 BOMB" : prize, inks[prize]);
+        buzz("tap");
         drops.splice(i, 1);
       } else if (p.y > H + 16) drops.splice(i, 1);
     }
@@ -368,6 +380,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     if (collected) {
       award(px, py, 25 * collected, true);
       burst(px, py, gold, 3, 0);
+      buzz("tap");
     }
   }
 
@@ -707,7 +720,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   }
 
   function down(e: PointerEvent) {
-    if (e.button !== 0 || mode === "dead") return;
+    if (isPaused() || e.button !== 0 || mode === "dead") return;
     const rect = canvas.getBoundingClientRect();
     const x = (e.clientX - rect.left - left) / scale, y = (e.clientY - rect.top) / scale;
     if (hypot(x - bombX, y - bombY) <= bombR + 7) {
@@ -722,6 +735,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   }
   function drag(e: PointerEvent) {
     if (e.pointerId !== pointer) return;
+    if (isPaused()) { lastX = e.clientX; lastY = e.clientY; return; }
     const dx = (e.clientX - lastX) / scale, dy = (e.clientY - lastY) / scale;
     travel += hypot(dx, dy);
     position(px + dx, py + dy);
@@ -736,7 +750,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space", "KeyB"].includes(e.code) || mode === "dead") return;
     e.preventDefault();
     if (e.type === "keyup") { keys.delete(e.code); return; }
-    if (e.repeat) return;
+    if (e.repeat || isPaused()) return;
     if (e.code === "KeyB") bomb();
     keys.add(e.code);
   }
@@ -745,6 +759,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     pointer = -1; tapped = -Infinity; keys.clear();
   }
   function loop(now: number) {
+    if (isPaused()) {
+      last = now;
+      frame = requestAnimationFrame(loop);
+      return;
+    }
     const real = Math.min(.05, (now - last) / 1000);
     last = now;
     let dt = fx.step(real);

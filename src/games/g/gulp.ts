@@ -64,7 +64,14 @@ const dist2 = (a: Point, b: Point) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 const bigger = (a: Orb, b: Orb) => a.mass * 10 >= b.mass * 11;
 const radius = (mass: number) => 5.2 * Math.min(mass, 800) ** 0.4 + 18 * Math.log(Math.max(1, mass / 800));
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficulty, setScore, gameOver }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficulty, setScore, gameOver, isPaused, haptic }) => {
+  let lastHaptic = 0;
+  const buzz = (kind: "tap" | "hit" | "big") => {
+    const t = performance.now();
+    if (t - lastHaptic < 100) return;
+    lastHaptic = t;
+    haptic(kind);
+  };
   const cfg = CFG[difficulty], mode = modeId === "hunted" || modeId === "timed" ? modeId : "classic", mcfg = MODE[mode];
   const fx = new Fx(), combo = new Combo(2.2, 6, 5);
   const unit = Math.min(Math.sqrt(w * h / 270000), Math.min(w, h) / 315);
@@ -151,7 +158,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     grow(me, -Math.max(1, Math.round(me.mass * 0.03)));
   }
   function down(e: PointerEvent) {
-    if (stick || death || e.button !== 0) return;
+    if (isPaused() || stick || death || e.button !== 0) return;
     const x = e.offsetX, y = e.offsetY;
     if (dashRect && hit(dashRect, x, y)) { burst(); return; }
     stick = { id: e.pointerId, x, y, dx: 0, dy: 0 };
@@ -167,7 +174,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     }
   }
   function move(e: PointerEvent) {
-    if (stick?.id !== e.pointerId) return;
+    if (isPaused() || stick?.id !== e.pointerId) return;
     stick.dx = e.offsetX - stick.x;
     stick.dy = e.offsetY - stick.y;
   }
@@ -178,7 +185,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     stick = undefined;
   }
   function keydown(e: KeyboardEvent) {
-    if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Enter"].includes(e.code) || death) return;
+    if (!["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Enter"].includes(e.code) || death || isPaused()) return;
     if (e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement) return;
     e.preventDefault();
     if (e.repeat) return;
@@ -226,6 +233,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     const prize = p.kind;
     active[prize] = duration[prize];
     fx.pickup(p.x, p.y, prize, powers[prize]);
+    buzz("tap");
     if (prize === "Split") {
       clone.x = me.x; clone.y = me.y;
     } else if (prize === "Mass Bomb") {
@@ -244,11 +252,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   function gain(amount: number, color: string) {
     if (combo.hit()) {
       fx.banner("FEVER!", C.warn); fx.slowMo(.24);
+      buzz("big");
       wave(me, powers.Surge, me.r + 150);
     }
     if (combo.fever > 0) amount *= 2;
     grow(me, amount);
     popup("+" + amount, color);
+    buzz("tap");
     wave(me, color, me.r + 32);
   }
   function popup(s: string, color: string) {
@@ -312,16 +322,19 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
         dash = 0;
         spray(me, cyan, 22);
         popup("BLOCKED!", cyan);
+        buzz("hit");
       } else if (mode === "timed") {
         grow(me, -Math.min(Math.floor(me.mass / 2), me.mass - 20));
         Object.assign(me, spot(me.r + 40), { vx: 0, vy: 0 });
         immune = 2;
         impact(eater, 7);
+        buzz("hit");
         fx.banner("EATEN!", C.bad, "Half your mass is gone");
         wave(me, cyan, me.r + 130);
         spray(me, cyan, 36);
       } else {
         death = 0.8;
+        buzz("big");
         impact(eater, 9); fx.slowMo(.5);
         wave(me, cyan, me.r + 130);
         spray(me, cyan, 48);
@@ -344,7 +357,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     immune -= dt;
     if (mode === "timed" && (timeLeft -= dt) <= 0) {
       timeLeft = 0; ended = true; death = 0.9; endMsg = "Time's up! Mass " + me.mass;
-      fx.banner("TIME!", C.warn); resetInput();
+      fx.banner("TIME!", C.warn); resetInput(); buzz("big");
       return;
     }
     cooldown -= dt;
@@ -703,6 +716,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   }
   let frame = 0, last = performance.now();
   function tick(now: number) {
+    if (isPaused()) {
+      last = now;
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     const real = clamp((now - last) / 1000, 0, 0.04);
     last = now;
     const dt = fx.step(real);

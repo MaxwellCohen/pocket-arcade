@@ -66,6 +66,12 @@ export function GamePlayer({
   const [newBest, setNewBest] = useState(false);
   const [over, setOver] = useState<string | null>(null);
   const [run, setRun] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const pausedRef = useRef(false);
+  const setPause = (v: boolean) => {
+    pausedRef.current = v;
+    setPaused(v);
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -91,6 +97,7 @@ export function GamePlayer({
     scoreRef.current = 0;
     setOver(null);
     setNewBest(false);
+    setPause(false);
     setBest(readBest(slug, settings));
     const canvas = document.createElement("canvas");
     const w = el.clientWidth;
@@ -113,6 +120,7 @@ export function GamePlayer({
       mode: settings.mode,
       difficulty: settings.difficulty,
       haptic,
+      isPaused: () => pausedRef.current,
       setScore: (s) => {
         if (ended) return;
         scoreRef.current = s;
@@ -121,6 +129,7 @@ export function GamePlayer({
       gameOver: (msg) => {
         if (ended) return;
         ended = true;
+        setPause(false);
         const prev = readBest(slug, settings);
         if (scoreRef.current > prev) {
           localStorage.setItem(bestKey(slug, settings), String(scoreRef.current));
@@ -156,6 +165,17 @@ export function GamePlayer({
     setPlaying(true);
     setRun((r) => r + 1);
   };
+  useEffect(() => {
+    if (!playing) return;
+    const onHide = () => document.hidden && !pausedRef.current && setPause(true);
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("blur", onHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("blur", onHide);
+    };
+  }, [playing]);
+
   const toMenu = () => {
     setPlaying(false);
     setOver(null);
@@ -172,6 +192,9 @@ export function GamePlayer({
         <a href="/" class="btn" aria-label="Back">←</a>
         <span class="title">{name}</span>
         <span class="score" key={score}>{score}</span>
+        {playing && !over && (
+          <button class="btn" onClick={() => setPause(!paused)} aria-label={paused ? "Resume" : "Pause"}>{paused ? "▶" : "❚❚"}</button>
+        )}
         <button class="btn" onClick={() => (playing ? setRun((r) => r + 1) : play())} aria-label="Restart" disabled={!settings}>↻</button>
       </div>
       <div class="stage">
@@ -210,6 +233,20 @@ export function GamePlayer({
               </div>
               {readBest(slug, settings) > 0 && <p class="best-line">Best: {readBest(slug, settings).toLocaleString()}</p>}
               <button class="play-again" onClick={play}>Play</button>
+            </div>
+          </div>
+        )}
+        {paused && !over && (
+          <div class="overlay" onClick={() => setPause(false)}>
+            <div class="panel" onClick={(e) => e.stopPropagation()}>
+              <p class="big">Paused</p>
+              <p class="run-info">{modeLabel}{diffLabel}</p>
+              <button class="play-again" onClick={() => setPause(false)}>Resume</button>
+              <div class="panel-links">
+                <button class="link-btn" onClick={() => setRun((r) => r + 1)}>Restart</button>
+                <button class="link-btn" onClick={toMenu}>Change mode</button>
+              </div>
+              <a class="home-link" href="/">All games</a>
             </div>
           </div>
         )}

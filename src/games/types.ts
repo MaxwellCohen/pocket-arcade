@@ -32,6 +32,13 @@ export interface GameApi {
   difficulty: Difficulty;
   /** Short vibration on phones that support it (tap: light, hit: medium, big: game-changing moment). */
   haptic(kind: "tap" | "hit" | "big"): void;
+  /**
+   * True while the player has paused (pause button, or app/tab went to the
+   * background). While paused: skip simulation, timers and input, keep
+   * drawing the last frame, and on resume do not apply the elapsed time
+   * (reset your last-frame timestamp so dt stays small).
+   */
+  isPaused(): boolean;
   /** Update the score shown in the top bar. */
   setScore(score: number): void;
   /** End the run: shows an overlay with the message and a "Play again" button. */

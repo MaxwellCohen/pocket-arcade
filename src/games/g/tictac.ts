@@ -19,7 +19,7 @@ const WINS = 2;
 const TOP = 108; // board top
 const TRAY_Y = 474;
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
   const D = DIFF[difficulty];
   const N = mode === "big" ? 5 : 3, K = mode === "big" ? 4 : 3, blitz = mode === "blitz";
   const modeMult = mode === "classic" ? 1 : 1.5;
@@ -39,6 +39,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
   const aqua = theme.a, pink = C.bad, gold = C.gold;
   const fx = new Fx();
+  let lastHaptic = 0;
+  const buzz = (kind: "tap" | "hit" | "big") => {
+    const t = performance.now();
+    if (t - lastHaptic < 100) return;
+    lastHaptic = t;
+    haptic(kind);
+  };
   const combo = new Combo(99, 1e9, 1);
   const board = Array<number>(N * N).fill(0);
   const placed = Array<number>(N * N).fill(-1);
@@ -79,6 +86,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     burstDone = false;
     board[i] = mark;
     line = winner();
+    buzz(line ? mark === 1 ? "big" : "hit" : "tap");
     if (!line && board.includes(0)) {
       setPhase(mark === 1 && !extra && cpuMoves().length ? "cpu" : "player");
       extra = false;
@@ -159,6 +167,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       earned = false;
       used = selected;
       selected = -1;
+      buzz("tap");
       fx.pickup(x(i), y(i), cards[used], hues[used]);
       if (used === 1) {
         board[i] = 0;
@@ -320,6 +329,12 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   function tick(now: number) {
+    if (isPaused()) {
+      last = now;
+      draw();
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     const elapsed = Math.min(.05, (now - last) / 1000);
     last = now;
     const dt = fx.step(elapsed);
@@ -356,6 +371,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   function tap(e: PointerEvent) {
     e.preventDefault();
+    if (isPaused()) return;
     const lx = (e.offsetX - left) / scale, ly = (e.offsetY - top) / scale;
     if (ly >= TRAY_Y - 6) {
       trayRects.forEach((r, i) => { if (hit(r, lx, ly)) select(i); });
@@ -368,6 +384,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     choose(row * N + col);
   }
   function key(e: KeyboardEvent) {
+    if (isPaused()) return;
     if (!e.repeat && /^[123]$/.test(e.key)) select(Number(e.key) - 1);
     if (phase !== "player" || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " "].includes(e.key)) return;
     e.preventDefault();

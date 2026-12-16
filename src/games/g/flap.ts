@@ -18,7 +18,7 @@ const CFG = {
   hard: { gap: 170, minGap: 126, speed: 1.14, power: [13, 4], grace: -1.5, shield: 0, gust: 680, time: 45 },
 } as const;
 
-const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused }) => {
   const events = new AbortController();
   const { signal } = events;
   const cfg = CFG[difficulty];
@@ -41,6 +41,15 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   const trail = new Float32Array(8);
   let trailIndex = 0;
   let y = 310, velocity = 0, score = 0, frame = 0, last = performance.now();
+  const buzzRank = { tap: 0, hit: 1, big: 2 };
+  let lastBuzz = 0, lastBuzzRank = 0;
+  function buzz(kind: "tap" | "hit" | "big") {
+    const t = performance.now();
+    if (t - lastBuzz < 100 && buzzRank[kind] <= lastBuzzRank) return;
+    lastBuzz = t;
+    lastBuzzRank = buzzRank[kind];
+    haptic(kind);
+  }
   let time = 0, distance = 0, playing = false, death = 0, crashed = false, deathMsg = "Flight over", squash = 0;
   let passed = 0, level = 1, streak = 0;
   let ready = 1.1, goShown = false;
@@ -75,17 +84,20 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     const p = powers[id];
     active[id] = p.duration;
     fx.pickup(birdX, y, p.name, p.color);
+    buzz("tap");
     if (id === 3) trail.fill(y);
   }
 
   function scoreUp(points: number, color: string) {
     if (active[5]) points *= 2;
     setScore((score += points));
+    buzz("tap");
     fx.popup(birdX + 30, y - 18, `+${points}`, active[5] ? "#ffafce" : color, points > 2);
   }
 
   function endRun(msg: string, crash: boolean) {
     death = crash ? 0.84 : 0.6;
+    buzz("big");
     crashed = crash;
     deathMsg = msg;
   }
@@ -136,6 +148,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
           active[id] = 0;
           gate.phased = id === 0;
           gate.broken = id === 4;
+          buzz("hit");
           fx.shake(7);
           fx.hitStop(0.055);
           fx.ring(birdX, y, powers[id].color, 70);
@@ -360,6 +373,11 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   }
 
   function tick(now: number) {
+    if (isPaused()) {
+      last = now;
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     const real = Math.max(0, Math.min(0.05, (now - last) / 1000));
     last = now;
     const dt = fx.step(real);
@@ -390,7 +408,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
 
   function flap(e: Event) {
     e.preventDefault();
-    if (death || active[3] || !playing) return;
+    if (isPaused() || death || active[3] || !playing) return;
     velocity = -335;
     squash = 0.25;
     fx.burst(birdX - 10, y + 10, "#fff2be", 6, 75);

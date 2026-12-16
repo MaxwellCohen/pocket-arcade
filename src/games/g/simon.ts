@@ -16,7 +16,7 @@ const DIFF = {
   hard: { lives: 1, tempo: 0.8, rewardEvery: 4, revFrom: 6 },
 };
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
   const D = DIFF[difficulty];
   const colors = [C.bad, C.good, C.warn, "#78aaff"];
   const symbols = ["▲", "●", "■", "◆"];
@@ -36,7 +36,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let phase: "watch" | "repeat" | "clear" | "lost" = "watch";
   let score = 0, index = 0, wait = 0, time = 0, duration = 0, bonus = 0;
   let frame = 0, last = performance.now(), reverse = false, expected = -1;
-  let trayRects: Rect[] = [];
+  let trayRects: Rect[] = [], lastHaptic = 0;
+  const buzz = (k: "tap" | "hit" | "big") => {
+    const t = performance.now();
+    if (t - lastHaptic < 100) return;
+    lastHaptic = t;
+    haptic(k);
+  };
   const pads = colors.map(color => {
     const g = c.createLinearGradient(0, -75, 0, 75);
     g.addColorStop(0, color + "80");
@@ -90,6 +96,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (i !== expected) {
       fx.hitStop(.06);
       fx.shake(8);
+      buzz(lives > 1 ? "hit" : "big");
       if (--lives > 0) {
         saving = .56;
         fx.flash(C.bad);
@@ -103,6 +110,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       fx.flash(C.bad);
       return;
     }
+    buzz("tap");
     if (++index === sequence.length) {
       phase = "clear";
       combo.hit();
@@ -124,6 +132,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         announce(reward, "+" + powers[reward] + "!");
       }
       fx.burst(180, 280, combo.fever > 0 ? C.gold : "#fff9b4", 36, 260);
+      if (streak % 5 === 0) buzz("big");
       if (streak % 5 === 0) for (let j = 0; j < 4; j++) flash(j, 32, .4);
     }
   }
@@ -245,6 +254,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   function tick(now: number) {
+    if (isPaused()) {
+      last = now;
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     const elapsed = Math.min(.05, (now - last) / 1000);
     last = now;
     const dt = fx.step(elapsed);
@@ -280,6 +294,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   function tap(e: PointerEvent) {
     e.preventDefault();
+    if (isPaused()) return;
     const lx = (e.offsetX - left) / scale, ly = (e.offsetY - top) / scale;
     if (ly >= 470) {
       trayRects.forEach((r, i) => { if (hit(r, lx, ly)) use(i); });
@@ -290,6 +305,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     press(col >= 0 && row >= 0 && col < 2 && row < 2 ? Math.floor(col) + 2 * Math.floor(row) : -1);
   }
   function key(e: KeyboardEvent) {
+    if (isPaused()) return;
     if (!e.repeat && /^[1-4]$/.test(e.key)) use(Number(e.key) - 1);
     const i = ["ArrowUp", "ArrowRight", "ArrowLeft", "ArrowDown"].indexOf(e.key);
     if (i < 0 && e.key !== " ") return;

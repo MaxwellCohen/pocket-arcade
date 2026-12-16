@@ -18,7 +18,7 @@ const DIFF = {
   hard: { lives: 2, speed: 1.22, spawn: .82, bomb: 1.4, power: 24, basket: .88 },
 };
 
-const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
   const D = DIFF[difficulty];
   const scale = Math.min(w / 360, h / 480);
   const height = Math.min(780, h / scale);
@@ -36,6 +36,13 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
 
   const fx = new Fx();
   let frame = 0, last = performance.now(), time = 0;
+  let lastHaptic = 0;
+  const buzz = (k: "tap" | "hit" | "big") => {
+    const t = performance.now();
+    if (t - lastHaptic < 100) return;
+    lastHaptic = t;
+    haptic(k);
+  };
   const rand = Math.random;
   const tau = Math.PI * 2;
   let pulse = 0, fever = 0;
@@ -81,6 +88,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     active[k] = duration;
     if (k === "fever") fever = duration;
     fx.pickup(px, py, name, color);
+    buzz("tap");
     if (k === "fever") fx.impact(px, py, color, 1);
     pulse = 1;
   }
@@ -114,11 +122,17 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     delay = .85;
     fx.impact(x, y, C.bad, 1.4);
     fx.flash(C.bad);
+    buzz("big");
     fx.burst(x, y, accent, 36);
     fx.danger = 0;
   }
 
   function tick(now: number) {
+    if (isPaused()) {
+      last = now;
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     const real = Math.min(.05, (now - last) / 1000);
     last = now;
     const dt = fx.step(real);
@@ -209,6 +223,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
         combo = 0;
         multiplier = 1;
         fx.impact(d.x, rim, C.bad, .8);
+        buzz("hit");
         return fx.popup(d.x, rim - 40, "−5s", C.bad, true);
       }
       return finish("Caught a bomb!", d.x, rim);
@@ -228,6 +243,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       if (combo % 5 === 0) fx.popup(x, rim - 82, "COMBO x" + combo, accent, true);
     }
     fx.burst(d.x, rim, golden ? accent : juice[d.index], golden ? 30 : 14);
+    buzz("tap");
     fx.popup(d.x, rim - 28, "+" + points, golden ? accent : C.ink);
   }
 
@@ -259,6 +275,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
         multiplier = 1;
         fx.shake(5);
         fx.burst(d.x, rim, C.bad, 16);
+        if (classic) buzz("hit");
         if (classic) {
           fx.popup(d.x, rim - 15, "−1 ♥", C.bad);
           if (--lives === 0) finish("Out of lives", d.x, rim);
@@ -348,6 +365,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   function steer(e: PointerEvent) {
     e.preventDefault();
     if (ending) return;
+    if (isPaused() && e.type !== "pointerup" && e.type !== "pointercancel") return;
     if (e.type === "pointerdown" && pointer === null) {
       pointer = e.pointerId;
       canvas.setPointerCapture(pointer);
@@ -362,6 +380,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   function key(e: KeyboardEvent) {
     if (ending || !["ArrowLeft", "ArrowRight", " "].includes(e.key)) return;
     e.preventDefault();
+    if (isPaused() && e.type !== "keyup") return;
     if (e.key !== " ") direction = e.type === "keyup" ? 0 : e.key === "ArrowLeft" ? -1 : 1;
   }
 

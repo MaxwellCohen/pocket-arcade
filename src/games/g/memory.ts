@@ -19,7 +19,7 @@ const CFG = {
   hard: { look: -0.5, wait: 0.38, secPer: 1.5, penalty: 2, start: [0, 0, 0, 0], earn: (_p: number, s: number) => s % 3 === 0 },
 } as const;
 
-const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
   const events = new AbortController();
   const { signal } = events;
   const cfg = CFG[difficulty];
@@ -37,6 +37,13 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   const deck: Card[] = [];
   let freeze = 0, protect = false, looking = false, earned = 0, fever = 0, pulse = 0;
   const reduced = reducedMotion();
+  let lastHaptic = 0;
+  const buzz = (kind: "tap" | "hit" | "big") => {
+    const t = performance.now();
+    if (t - lastHaptic < 100) return;
+    lastHaptic = t;
+    haptic(kind);
+  };
   const powers = [
     { name: "Peek", title: "Peek", icon: "◉", color: "#ffda79", count: cfg.start[0] },
     { name: "Auto", title: "Auto-match", icon: "✦", color: "#ff9bc8", count: cfg.start[1] },
@@ -110,6 +117,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
 
   function flip(e: PointerEvent) {
     e.preventDefault();
+    if (isPaused()) return;
     if (second >= 0 || cleared || peek > 0 || endT > 0) return;
     const b = rects.findIndex(r => hit(r, e.offsetX, e.offsetY));
     if (b >= 0) {
@@ -138,6 +146,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
         for (const i of [first, second]) fx.ring(x(i), y(i), powers[3].color, cell * .65);
       } else {
         streak = 0;
+        buzz("hit");
         wobble = .34;
         fx.shake(7);
         if (timed || !zen) bonus = Math.max(0, bonus - cfg.penalty);
@@ -153,6 +162,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       fx.banner("FEVER!", C.pink);
     }
     pulse = .3;
+    buzz(cleared || pairs * 2 === deck.length ? "big" : "tap");
     const reward = 50 * Math.min(5, streak) * (fever ? 2 : 1);
     score += reward;
     fx.popup((x(first) + x(second)) / 2, (y(first) + y(second)) / 2, `+${reward}`, fever ? C.pink : C.warn, true);
@@ -261,6 +271,12 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   }
 
   function tick(now: number) {
+    if (isPaused()) {
+      last = now;
+      draw();
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     const real = Math.max(0, Math.min(.05, (now - last) / 1000));
     const dt = fx.step(real);
     last = now;
@@ -293,6 +309,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       if (!zen && !freeze) bonus = Math.max(0, bonus - dt);
       if (timed && bonus <= 0) {
         endT = .9;
+        buzz("big");
         endMsg = "Out of time";
         fx.banner("TIME!", C.warn);
         fx.flash(C.warn);

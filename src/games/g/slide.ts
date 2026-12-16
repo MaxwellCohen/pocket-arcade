@@ -19,7 +19,7 @@ const DIFF = {
   hard: { charges: [1, 1, 0, 0], par: .75, scramble: 1.4, freeze: 8, ghost: 5, clock: 60, bonus: 12 },
 };
 
-const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
   const D = DIFF[difficulty];
   const scale = Math.min(w / 360, h / 520);
   const height = Math.min(780, h / scale);
@@ -36,6 +36,13 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   ctx.clip();
 
   const fx = new Fx();
+  let lastHaptic = 0;
+  const buzz = (kind: "tap" | "hit" | "big") => {
+    const t = performance.now();
+    if (t - lastHaptic < 100) return;
+    lastHaptic = t;
+    haptic(kind);
+  };
   let frame = 0, last = performance.now(), time = 0, pulse = 0, fever = 0;
   let over = false, ending = 0;
   const rand = Math.random;
@@ -117,6 +124,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     const bonus = stars * 100 * Math.max(1, streak) * (fever ? 2 : 1);
     setScore(score += bonus);
     won = 1.65;
+    buzz("big");
     fx.impact(180, mid, accent, 1.2);
     fx.flash(accent);
     fx.burst(75, mid, accent, 30);
@@ -135,6 +143,11 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   }
 
   function tick(now: number) {
+    if (isPaused()) {
+      last = now;
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     const real = Math.min(.05, (now - last) / 1000);
     last = now;
     const dt = fx.step(real);
@@ -374,13 +387,14 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       fx.burst(cx(j), cy(j), accent, 12);
       fx.popup(cx(j), cy(j), "+" + points, accent);
     });
-    if (gained) setScore(score += gained);
+    if (gained) { setScore(score += gained); buzz("tap"); }
     else combo = 0;
     if (solved) celebrate(1 + Number(moves <= goalMoves()) + Number(elapsed <= goalTime()));
   }
 
   function tap(e: PointerEvent) {
     e.preventDefault();
+    if (isPaused()) return;
     const rect = canvas.getBoundingClientRect();
     const ax = (e.clientX - rect.left - left) / scale;
     const ay = (e.clientY - rect.top - top) / scale;
@@ -397,6 +411,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     const offsets: Record<string, number> = { ArrowLeft: 1, ArrowRight: -1, ArrowUp: n, ArrowDown: -n };
     if (!offsets[e.key]) return;
     e.preventDefault();
+    if (isPaused()) return;
     play(gap + offsets[e.key]);
   }
 

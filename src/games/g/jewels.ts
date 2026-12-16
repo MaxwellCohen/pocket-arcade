@@ -108,7 +108,7 @@ function sprite(color: string, index: number) {
   return image;
 }
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused }) => {
   const cfg = CFG[difficulty];
   const timed = mode === "classic";
   const fx = new Fx();
@@ -181,6 +181,15 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let finishMsg = "";
   let frame = 0;
   let last = performance.now();
+  const buzzRank = { tap: 0, hit: 1, big: 2 };
+  let lastBuzz = 0, lastBuzzRank = 0;
+  function buzz(kind: "tap" | "hit" | "big") {
+    const t = performance.now();
+    if (t - lastBuzz < 100 && buzzRank[kind] <= lastBuzzRank) return;
+    lastBuzz = t;
+    lastBuzzRank = buzzRank[kind];
+    haptic(kind);
+  }
   let score = 0;
   let level = 1;
   let combo = 0;
@@ -557,6 +566,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       announce("Hammer", "#ffc35e", focus);
     }
     setScore(score += points);
+    buzz(hit.size >= 64 || combo >= 4 ? "big" : combo >= 2 || special ? "hit" : "tap");
     fx.popup(Math.max(38, Math.min(size - 38, x(focus))), y(focus), "+" + points, info?.tint ?? C.gold, !!info);
     notice = combo > 1 ? "Combo ×" + combo + "!" + (timed && combo >= 3 ? "   +" + cfg.bonus + "s" : "") :
       hit.size === 64 ? "Board cleared!" : special ? "Chain reaction!" : "";
@@ -607,6 +617,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   function finish(msg: string) {
     finishMsg = msg;
+    buzz("big");
     enter("finish", 0.9);
     fx.shake(5);
     fx.banner(msg.toUpperCase(), theme.a);
@@ -655,6 +666,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   function pointer(e: PointerEvent) {
     e.preventDefault();
+    if (isPaused()) {
+      if (e.type === "pointercancel") anchor = undefined;
+      return;
+    }
     if (!e.isPrimary || phase !== "idle") return;
     if (e.type === "pointercancel") {
       anchor = undefined;
@@ -693,6 +708,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   const dirs: Record<string, number> = { ArrowUp: -8, ArrowDown: 8, ArrowLeft: -1, ArrowRight: 1 };
   function key(e: KeyboardEvent) {
+    if (isPaused()) return;
     if (phase !== "idle" || !(e.code in dirs || e.code === "Space" || e.code === "Enter" || e.code === "KeyH")) return;
     e.preventDefault();
     anchor = undefined;
@@ -718,6 +734,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         const prog = timed ? elapsed / (cfg.time / 3) : mode === "moves" ? (moves / cfg.moves) * 3 : moves / 15;
         if (level < 3 && 1 + Math.floor(prog) > level) {
           level++;
+          buzz("big");
           fx.banner("LEVEL " + level, theme.a, ncol() + " colors");
         }
       }
@@ -1021,6 +1038,12 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   function tick(now: number) {
+    if (isPaused()) {
+      idleSince += now - last;
+      last = now;
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     const real = Math.max(0, Math.min(0.05, (now - last) / 1000));
     last = now;
     update(fx.step(real));

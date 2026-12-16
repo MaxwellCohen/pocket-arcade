@@ -16,7 +16,7 @@ const DIFF = {
   hard: { speed: 1.25, tol: 3.5, grow: 1, growCap: 5, perks: 3 },
 };
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
   const D = DIFF[difficulty];
   const narrow = mode === "narrow", fast = mode === "speed";
   const startW = narrow ? 104 : 172, maxW = narrow ? 130 : 185, mult = narrow ? 2 : 1;
@@ -44,7 +44,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   aura.addColorStop(1, theme.a + "00");
   let moving = slab(0, startW, 1), direction = 1, count = 0, scroll = 0;
   let score = 0, age = 1, time = 0, last = performance.now(), frame = 0, ready = 1.15, goShown = false;
-  let lost = false, lostAt = 0;
+  let lost = false, lostAt = 0, lastHaptic = 0;
+  const buzz = (k: "tap" | "hit" | "big") => {
+    const t = performance.now();
+    if (t - lastHaptic < 100) return;
+    lastHaptic = t;
+    haptic(k);
+  };
   const y = (b: Block) => floor - b.level * step + scroll + (b.x - 150) * .23;
   const wave = () => 1 + Math.floor(count / 8);
 
@@ -89,7 +95,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   function drop() {
-    if (lost || ready > 0) return;
+    if (isPaused() || lost || ready > 0) return;
     const base = blocks[blocks.length - 1];
     if (drops[2]) moving.x = base.x;
     const wide = drops[1] > 0;
@@ -114,6 +120,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       fx.burst(wx, wy, moving.top, 50, 260);
       fx.slowMo(.5);
       fx.flash(C.bad);
+      buzz("big");
       fx.popup(wx, wy - 20, "MISSED!", C.bad, true);
       return;
     }
@@ -122,6 +129,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       rippleY = y(base) + base.width * .115 - scroll;
       fx.burst(wx, wy, "#fff3ab", 30, 260);
       fx.shake(3 + Math.min(5, combo.count));
+      buzz("tap");
       if (combo.count % D.perks === 0) {
         reward = rewards++ % powers.length;
         drops[reward] = charges[reward];
@@ -130,10 +138,12 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       if (combo.count % 4 === 0) {
         combo.fever = 5;
         fx.banner("FEVER!", C.gold);
+        buzz("big");
       }
     } else {
       fx.burst(wx, wy, moving.top, 14, 180);
       fx.shake(2);
+      buzz("hit");
     }
     const width = wide ? maxW : perfect ? Math.min(maxW, base.width + Math.min(combo.count * D.grow, D.growCap)) : overlap;
     const x = perfect ? Math.max(0, Math.min(300 - width, base.x - (width - base.width) / 2)) : wide ? moving.x : Math.max(base.x, moving.x);
@@ -224,6 +234,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   function tick(now: number) {
+    if (isPaused()) {
+      last = now;
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     const elapsed = Math.min(.04, (now - last) / 1000);
     last = now;
     const dt = fx.step(elapsed);

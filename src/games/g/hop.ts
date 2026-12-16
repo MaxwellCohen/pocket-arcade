@@ -18,7 +18,7 @@ const DIFF = {
   hard: { pow: 26, wide: -12, gap: 9, hazard: 1.5 },
 };
 
-const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, setScore, gameOver }) => {
+const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, setScore, gameOver, isPaused, haptic }) => {
   const D = DIFF[diff];
   const hardcore = mode === "hardcore";
   const race = mode === "race";
@@ -38,6 +38,13 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
   ctx.clip();
 
   const fx = new Fx();
+  let lastHaptic = 0;
+  const buzz = (kind: "tap" | "hit" | "big") => {
+    const t = performance.now();
+    if (t - lastHaptic < 100) return;
+    lastHaptic = t;
+    haptic(kind);
+  };
   let frame = 0, last = performance.now(), time = 0;
   const rand = Math.random;
   const tau = Math.PI * 2;
@@ -83,6 +90,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
     active[k] = duration;
     if (k === "fever") fever = duration;
     fx.pickup(px, py, name, color);
+    buzz("tap");
     if (k === "fever") fx.impact(px, py, color, 1);
     pulse = 1;
   }
@@ -145,6 +153,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
 
   function finish(message: string, x: number, y: number) {
     ending = message;
+    buzz("big");
     delay = .85;
     fx.danger = 0;
     if (won) {
@@ -158,6 +167,11 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
   }
 
   function tick(now: number) {
+    if (isPaused()) {
+      last = now;
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     const real = Math.min(.05, (now - last) / 1000);
     last = now;
     const dt = fx.step(real);
@@ -236,10 +250,12 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
     } else chain = combo = 0;
     if (spring) {
       fx.impact(px, py, C.gold, .5);
+      buzz("tap");
       fx.popup(px, py - 67, "BOOST!", C.gold, true);
     }
     if (p.kind === "cracked") {
       p.broken = true;
+      buzz("hit");
       fx.shake(4);
     }
     fx.burst(px, py, spring ? C.gold : p.broken ? C.bad : accent, spring || p.broken ? 24 : 10);
@@ -279,6 +295,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
         const px = platformX(p), py = screenY(p.y) - 32;
         fx.burst(px, py, C.gold, 8);
         fx.popup(px, py, "+" + value * mul, C.gold);
+        buzz("tap");
       }
       if (p.pickup && distance < 36 && dy < 31) {
         power(p.pickup, x, screenY(y));
@@ -314,6 +331,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
       vy = Math.sqrt(2600 * (height * .5 + 65));
       fx.impact(x, height - 22, boosts.shield[2], 1);
       fx.pickup(x, height - 22, "Saved", boosts.shield[2]);
+      buzz("hit");
     } else if (screenY(y) > height + 16) finish("Missed the landing!", x, height - 28);
   }
 
@@ -409,6 +427,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
   function steer(e: PointerEvent) {
     e.preventDefault();
     if (ending) return;
+    if (isPaused() && e.type !== "pointerup" && e.type !== "pointercancel") return;
     if (e.type === "pointerdown" && pointer === null) {
       pointer = e.pointerId;
       canvas.setPointerCapture(pointer);
@@ -423,6 +442,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
   function key(e: KeyboardEvent) {
     if (ending || !["ArrowLeft", "ArrowRight", " "].includes(e.key)) return;
     e.preventDefault();
+    if (isPaused() && e.type === "keydown") return;
     if (e.key !== " ") direction = e.type === "keyup" ? 0 : e.key === "ArrowLeft" ? -1 : 1;
   }
 

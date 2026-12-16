@@ -18,7 +18,7 @@ const DIFF = {
   hard: { lives: 3, speed: 1.25, spawn: .82, power: 24 },
 };
 
-const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
   const D = DIFF[difficulty];
   const scale = Math.min(w / 360, h / 480);
   const height = Math.min(780, h / scale);
@@ -36,6 +36,13 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
 
   const fx = new Fx();
   let frame = 0, last = performance.now(), time = 0;
+  let lastHaptic = 0;
+  const buzz = (k: "tap" | "hit" | "big") => {
+    const t = performance.now();
+    if (t - lastHaptic < 100) return;
+    lastHaptic = t;
+    haptic(k);
+  };
   const rand = Math.random;
   const tau = Math.PI * 2;
   let pulse = 0, fever = 0;
@@ -155,11 +162,17 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     delay = .85;
     fx.impact(x, y, C.bad, 1.4);
     fx.flash(C.bad);
+    buzz("big");
     fx.burst(x, y, accent, 36);
     fx.danger = 0;
   }
 
   function tick(now: number) {
+    if (isPaused()) {
+      last = now;
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     const real = Math.min(.05, (now - last) / 1000);
     last = now;
     const dt = fx.step(real);
@@ -255,6 +268,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
         fx.burst(b.x, 60, colors[b.color], 14);
         if (classic) {
           lives--;
+          buzz("hit");
           fx.popup(b.x, 110, "−1 ♥", C.bad);
           if (!lives) return finish("Out of hearts!", b.x, 70);
         } else if (mode === "rush") {
@@ -273,6 +287,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     const points = (b.color === 5 ? 5 : b.r < 25 ? 2 : 1) * multiplier * (fever ? 2 : 1);
     setScore(score += points);
     fx.burst(b.x, b.y, colors[b.color], 18);
+    buzz(b.color === 7 ? "hit" : "tap");
     pulse = 1;
     if (b.color >= 9) power(types[b.color - 9], b.x, b.y);
     if (b.color === 6) power("ice", b.x, b.y);
@@ -371,6 +386,10 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
 
   function tap(e: PointerEvent) {
     e.preventDefault();
+    if (isPaused()) {
+      if (e.type === "pointerup" || e.type === "pointercancel") pointer = -1;
+      return;
+    }
     if (ending || ready > 0) return;
     keyboard = false;
     if (e.type === "pointerdown") {
@@ -384,7 +403,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   }
 
   function key(e: KeyboardEvent) {
-    if (ending || ready > 0 || !["ArrowLeft", "ArrowRight", " "].includes(e.key)) return;
+    if (isPaused() || ending || ready > 0 || !["ArrowLeft", "ArrowRight", " "].includes(e.key)) return;
     e.preventDefault();
     keyboard = true;
     if (e.key === " ") {

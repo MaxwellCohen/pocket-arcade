@@ -17,7 +17,7 @@ const CFG = {
   hard: { lives: 2, speed: 355, pw: 0.85, drop: 1.5, dropChance: 0.15, hpCap: 3, hpAdd: 1, creep: 8.5 },
 };
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused }) => {
   const cfg = CFG[difficulty];
   // world is 360x600; world y=40 (top wall) sits just under the shared HUD + power row
   const HUD_BOTTOM = 94;
@@ -30,6 +30,15 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const reduced = reducedMotion();
   let frame = 0;
   let last = performance.now();
+  const buzzRank = { tap: 0, hit: 1, big: 2 };
+  let lastBuzz = 0, lastBuzzRank = 0;
+  function buzz(kind: "tap" | "hit" | "big") {
+    const t = performance.now();
+    if (t - lastBuzz < 100 && buzzRank[kind] <= lastBuzzRank) return;
+    lastBuzz = t;
+    lastBuzzRank = buzzRank[kind];
+    haptic(kind);
+  }
   let ready = 1.1;
   let went = false;
 
@@ -70,10 +79,12 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   function award(x: number, y: number, points: number, color: string, tag = "") {
     if (cb.fever > 0) points *= 2;
     if (points) setScore(score += points);
+    if (points) buzz("tap");
     fx.popup(Math.max(55, Math.min(305, x)), Math.max(110, y), tag + (points ? " +" + points : ""), color);
   }
 
   function impact(strength: number, color = "#fff") {
+    buzz(strength >= 9 ? "big" : strength >= 6 ? "hit" : "tap");
     fx.shake(strength);
     if (strength >= 4) {
       fx.flash(color);
@@ -209,6 +220,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   function pointer(e: PointerEvent) {
     e.preventDefault();
+    if (isPaused()) return;
     if (!e.isPrimary || e.type === "pointercancel") return;
     if (e.type === "pointerdown") canvas.setPointerCapture(e.pointerId);
     if (e.type === "pointermove" && !e.buttons) return;
@@ -217,6 +229,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   function key(e: KeyboardEvent) {
+    if (isPaused() && e.type === "keydown") return;
     const down = e.type === "keydown";
     if (e.code === "ArrowLeft") heldLeft = down;
     else if (e.code === "ArrowRight") heldRight = down;
@@ -536,6 +549,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   function tick(now: number) {
+    if (isPaused()) {
+      last = now;
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     const real = Math.max(0, Math.min(0.05, (now - last) / 1000));
     last = now;
     const dt = fx.step(real);

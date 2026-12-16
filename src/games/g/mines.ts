@@ -21,7 +21,7 @@ const CFG = {
 const DW = 384, DH = 596;
 const BX = 12, BY = 94, BOARD = 360, TOGGLE_Y = 466, TRAY_Y = 516;
 
-const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
   const events = new AbortController();
   const { signal } = events;
   const cfg = CFG[difficulty];
@@ -31,6 +31,13 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   const scale = Math.min(w / DW, h / DH);
   const ox = w / 2 - (DW / 2) * scale, oy = h / 2 - (DH / 2) * scale;
   const reduced = reducedMotion();
+  let lastHaptic = 0;
+  const buzz = (kind: "tap" | "hit" | "big") => {
+    const t = performance.now();
+    if (t - lastHaptic < 100) return;
+    lastHaptic = t;
+    haptic(kind);
+  };
   const colors = ["", "#75bfff", "#61ecc2", "#ff7997", "#b79aff", "#ffc467", "#76efff", "#ff97e6", "#ffffff"];
   const xs = (i: number) => (i % side + .5) * cell;
   const ys = (i: number) => (Math.floor(i / side) + .5) * cell;
@@ -110,6 +117,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       flags.add(i);
       planted[i] = time;
     }
+    buzz("tap");
     fx.burst(xs(i), ys(i), "#ffd581", 4, 80);
   }
 
@@ -150,6 +158,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       if (shield) {
         shield = false;
         flag(i);
+        buzz("hit");
         fx.ring(xs(i), ys(i), powers[2].color, 90);
         fx.burst(xs(i), ys(i), powers[2].color, 25);
         fx.banner("SHIELD SAVED YOU!", powers[2].color);
@@ -157,6 +166,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
         return;
       }
       state = "lost";
+      buzz("big");
       const distance = (j: number) => Math.hypot(xs(i) - xs(j), ys(i) - ys(j));
       fx.hitStop(.06);
       fx.slowMo(.28);
@@ -209,10 +219,12 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     if (names) fx.banner(names.toUpperCase() + "!", lastColor);
     const reward = queue.length * multiplier * (fever ? 2 : 1);
     score += reward;
+    buzz(queue.length >= 8 ? "hit" : "tap");
     fx.burst(xs(i), ys(i), "#72f6d5", 5 * multiplier);
     fx.popup(Math.min(BOARD - 43, Math.max(43, xs(i))), ys(i), `+${reward}`, fever ? C.warn : C.good, reward >= 16);
     if (open.size === side * side - total) {
       state = "clear";
+      buzz("big");
       endAt = time + 1.15;
       bonus = Math.ceil(bonus);
       score += bonus * (speed ? 10 : 1);
@@ -320,6 +332,13 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   }
 
   function tick(now: number) {
+    if (isPaused()) {
+      last = now;
+      cancel();
+      draw();
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     const real = Math.max(0, Math.min(.05, (now - last) / 1000));
     const dt = fx.step(real);
     last = now;
@@ -370,7 +389,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   canvas.addEventListener("contextmenu", e => e.preventDefault(), { signal });
   canvas.addEventListener("pointerdown", e => {
     e.preventDefault();
-    if (!e.isPrimary || state !== "playing") return;
+    if (isPaused() || !e.isPrimary || state !== "playing") return;
     cancel();
     const p = design(e);
     const b = rects.findIndex(r => hit(r, p.x, p.y));
@@ -391,6 +410,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     hold = time;
     if (radar) return;
     timer = window.setTimeout(() => {
+      if (isPaused()) return;
       pressed = -1;
       flag(i);
     }, 400);
@@ -405,7 +425,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   }, { signal });
   canvas.addEventListener("pointerup", e => {
     e.preventDefault();
-    if (!e.isPrimary || state !== "playing") return;
+    if (isPaused() || !e.isPrimary || state !== "playing") return;
     const i = pressed;
     cancel();
     if (i < 0 || i !== index(e)) return;

@@ -332,6 +332,13 @@ const start: StartGame = (api) => {
   const { ctx, canvas, w, h, theme, mode, difficulty } = api;
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   const fx = new Fx();
+  let lastHaptic = 0;
+  const buzz = (kind: "tap" | "hit" | "big") => {
+    const t = performance.now();
+    if (t - lastHaptic < 100) return;
+    lastHaptic = t;
+    api.haptic(kind);
+  };
   const challenge = mode === "challenge";
   const zen = mode === "zen";
   const today = new Date();
@@ -559,7 +566,7 @@ const start: StartGame = (api) => {
           }
       if (bad) {
         conf[i] = 1;
-        if (!prev[i]) wig[i] = 0.7;
+        if (!prev[i]) { wig[i] = 0.7; buzz("hit"); }
       }
     }
     rowOk.fill(0);
@@ -592,6 +599,7 @@ const start: StartGame = (api) => {
     cur.push({ i, a, b: v });
     st[i] = v;
     grow[i] = v === 2 ? 0.001 : 0;
+    if (v === 2) buzz("tap");
     if (v !== 2) wig[i] = 0;
   }
   function endAct() {
@@ -675,6 +683,7 @@ const start: StartGame = (api) => {
 
   function win() {
     phase = "won";
+    buzz("big");
     winT = 0;
     let gain: number;
     if (challenge) gain = Math.max(100, Math.round(3000 - elapsed * 8 - hintsUsed * 150));
@@ -713,6 +722,7 @@ const start: StartGame = (api) => {
 
   function onDown(e: PointerEvent) {
     e.preventDefault();
+    if (api.isPaused()) return;
     const p = pos(e);
     try {
       canvas.setPointerCapture(e.pointerId);
@@ -733,6 +743,7 @@ const start: StartGame = (api) => {
     hover = i;
   }
   function onMove(e: PointerEvent) {
+    if (api.isPaused()) return;
     const p = pos(e);
     if (!press) return;
     const i = cellAt(p.x, p.y);
@@ -757,6 +768,10 @@ const start: StartGame = (api) => {
     const pr = press;
     press = null;
     hover = -1;
+    if (api.isPaused()) {
+      endAct();
+      return;
+    }
     if (pr.painting) {
       hintCell = -1;
       endAct();
@@ -1075,6 +1090,12 @@ const start: StartGame = (api) => {
   let raf = 0;
   let last = performance.now();
   function tick(now: number) {
+    if (api.isPaused()) {
+      if (press) press.t0 += now - last;
+      last = now;
+      raf = requestAnimationFrame(tick);
+      return;
+    }
     const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
     last = now;
     time += dt;

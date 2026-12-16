@@ -22,7 +22,7 @@ const CFG = {
 const DW = 384, DH = 548;
 const BX = 12, BY = 92, BOARD = 360, TRAY_Y = 464;
 
-const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
   const events = new AbortController();
   const { signal } = events;
   const cfg = CFG[difficulty];
@@ -58,6 +58,13 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   let fever = 0, multiplier = 1, milestones = 0, pulse = 0;
   let rects: Rect[] = [];
   const reduced = reducedMotion();
+  let lastHaptic = 0;
+  const buzz = (kind: "tap" | "hit" | "big") => {
+    const t = performance.now();
+    if (t - lastHaptic < 100) return;
+    lastHaptic = t;
+    haptic(kind);
+  };
   const powers = [
     { name: "Bomb", title: "Bomb", icon: "✹", color: "#ff859d", count: cfg.start[0] },
     { name: "Swap", title: "Swap", icon: "⇄", color: "#76f7e0", count: cfg.start[1] },
@@ -111,6 +118,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   }
 
   function consume() {
+    buzz("tap");
     powers[selected].count--;
     announce(selected);
     if (selected !== 2) {
@@ -228,6 +236,9 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       if (finish || merged.length >= 4) fx.slowMo(.24);
     }
     if (merged.length) pulse = .3;
+    if (finish) buzz("big");
+    else if (merged.length >= 4) buzz("hit");
+    else if (merged.length) buzz("tap");
     for (const i of merged) {
       const v = board[i] * multiplier * (i === doubled ? 2 : 1);
       fx.popup(x(i), y(i) - 18, `+${v}`, v >= 64 ? C.pink : C.warn, v >= 64);
@@ -342,6 +353,12 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   }
 
   function tick(now: number) {
+    if (isPaused()) {
+      last = now;
+      draw();
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     const real = Math.max(0, Math.min(.05, (now - last) / 1000));
     const dt = fx.step(real);
     last = now;
@@ -377,6 +394,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   let swipe: PointerEvent | undefined;
   canvas.addEventListener("pointerdown", e => {
     e.preventDefault();
+    if (isPaused()) return;
     if (!e.isPrimary) return;
     const cx = (e.offsetX - ox) / scale, cy = (e.offsetY - oy) / scale;
     const b = rects.findIndex(r => hit(r, cx, cy));
@@ -397,6 +415,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   canvas.addEventListener("pointerup", e => {
     e.preventDefault();
     if (swipe?.pointerId !== e.pointerId) return;
+    if (isPaused()) { swipe = undefined; return; }
     const dx = e.clientX - swipe.clientX, dy = e.clientY - swipe.clientY;
     swipe = undefined;
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 15) return;
@@ -405,6 +424,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   window.addEventListener("keydown", e => {
     if (!e.key.startsWith("Arrow")) return;
     e.preventDefault();
+    if (isPaused()) return;
     move(e.key.slice(5).toLowerCase() as Direction);
   }, { signal });
   function cleanup() {

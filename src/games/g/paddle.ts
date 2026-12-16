@@ -19,11 +19,18 @@ const WIN = 7;
 const OY = 56; // court offset below the HUD
 const LH = 656; // logical height
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
   const D = DIFF[difficulty];
   const survival = mode === "survival", chaos = mode === "chaos";
   const scale = Math.min(w / 360, h / LH), left = (w - 360 * scale) / 2, top = (h - LH * scale) / 2;
   const fx = new Fx();
+  let lastHaptic = 0;
+  const buzz = (kind: "tap" | "hit" | "big") => {
+    const t = performance.now();
+    if (t - lastHaptic < 100) return;
+    lastHaptic = t;
+    haptic(kind);
+  };
   const combo = new Combo(99, 8, 5);
   const aqua = theme.a, coral = C.bad, gold = C.gold;
   const keys = new Set<string>();
@@ -92,11 +99,15 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     }
     if (survival ? lives <= 0 : points === WIN || opponent === WIN) {
       finished = true;
+      buzz("big");
       result = survival ? hits + " rallies" : points === WIN ? "You win!" : "CPU wins";
       delay = .92;
       balls.length = 0;
       pickup = -1;
-    } else serve(won ? -1 : 1);
+    } else {
+      buzz(won ? "tap" : "hit");
+      serve(won ? -1 : 1);
+    }
   }
 
   function aimAngle(b: Ball) {
@@ -145,6 +156,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       b.vy = (down ? -1 : 1) * speed * Math.cos(angle);
       if (down) {
         bottomHit = .18;
+        buzz("tap");
         b.bend = offset < 0 ? 1 : -1;
         hits++;
         if (survival) {
@@ -188,6 +200,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (pickup >= 0 && (b.x - px) ** 2 + (b.y - 300) ** 2 < 28 ** 2) {
       timers[pickup] = durations[pickup];
       cooldown = (7 + Math.random() * 4) * D.cool;
+      buzz("tap");
       fx.pickup(px, 300 , powers[pickup], colors[pickup]);
       if (pickup === 2) balls.push(ball(b.x, b.y, Math.abs(b.vx) < 75 ? 160 : -b.vx, b.vy));
       pickup = -1;
@@ -305,6 +318,12 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   function tick(now: number) {
+    if (isPaused()) {
+      last = now;
+      draw();
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     const elapsed = Math.min(.033, (now - last) / 1000);
     last = now;
     const dt = fx.step(elapsed);
@@ -348,6 +367,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
   function drag(e: PointerEvent) {
     e.preventDefault();
+    if (isPaused() && (e.type === "pointerdown" || e.type === "pointermove")) return;
     if (e.type === "pointerdown") {
       pointer = e.pointerId;
       canvas.setPointerCapture(pointer);
@@ -359,7 +379,9 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   function key(e: KeyboardEvent) {
     if (!["ArrowLeft", "ArrowRight", " "].includes(e.key)) return;
     e.preventDefault();
-    if (e.type === "keydown") keys.add(e.key);
+    if (e.type === "keydown") {
+      if (!isPaused()) keys.add(e.key);
+    }
     else keys.delete(e.key);
   }
   const events = ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const;

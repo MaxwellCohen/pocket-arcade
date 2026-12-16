@@ -20,7 +20,7 @@ const CFG = {
 
 const DW = 324, DH = 456, BX = 12, BY = 96;
 
-const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
   const events = new AbortController();
   const { signal } = events;
   const cfg = CFG[difficulty];
@@ -31,6 +31,13 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   const scale = Math.min(w / DW, h / DH);
   const ox = w / 2 - (DW / 2) * scale, oy = h / 2 - (DH / 2) * scale;
   const reduced = reducedMotion();
+  let lastHaptic = 0;
+  const buzz = (kind: "tap" | "hit" | "big") => {
+    const t = performance.now();
+    if (t - lastHaptic < 100) return;
+    lastHaptic = t;
+    haptic(kind);
+  };
   function skin(light: string, dark: string) {
     const g = ctx.createRadialGradient(-10, -16, 2, 0, 0, 38);
     g.addColorStop(0, light);
@@ -78,12 +85,14 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       strikes = 5;
     }
     if (id === 4 && !retreat) kind = "gold";
+    buzz("tap");
     fx.pickup(x(gift), y(gift), p.name, p.color);
     gift = -1;
   }
 
   function end(msg: string) {
     finish = msg;
+    buzz("big");
     delay = .85;
     fx.hitStop(.065);
     fx.slowMo(.3);
@@ -92,6 +101,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   }
   function loseLife() {
     lives--;
+    if (lives) buzz("hit");
     streak = frenzy = 0;
     fx.shake(8);
     fx.flash(C.bad);
@@ -103,7 +113,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
 
   function tap(e: PointerEvent) {
     e.preventDefault();
-    if (finish || !playing) return;
+    if (isPaused() || finish || !playing) return;
     const gx = ((e.offsetX - ox) / scale - BX) / 100, gy = ((e.offsetY - oy) / scale - BY) / 100;
     const col = Math.floor(gx), row = Math.floor(gy);
     if (col < 0 || col >= 3 || row < 0 || row >= 3) return;
@@ -132,6 +142,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       return;
     }
     dizzy = hole;
+    buzz("tap");
     impact = .41;
     pulse = .3;
     streak++;
@@ -284,6 +295,12 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     ctx.restore();
   }
   function tick(now: number) {
+    if (isPaused()) {
+      last = now;
+      draw();
+      frame = requestAnimationFrame(tick);
+      return;
+    }
     const real = Math.max(0, Math.min(.05, (now - last) / 1000));
     const dt = fx.step(real);
     last = now;

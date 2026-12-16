@@ -1,6 +1,6 @@
 import type { StartGame } from "../types";
 
-type Power = "row" | "column" | "bomb" | "prism";
+type Power = "row" | "column" | "bomb" | "prism" | "lightning" | "time";
 type Gem = { color: number; power?: Power };
 type Phase = "idle" | "swap" | "return" | "clear" | "drop" | "shuffle" | "finish";
 
@@ -84,7 +84,34 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   const falls = new Uint8Array(64);
   const hit = new Set<number>();
   const rewards = new Map<number, Gem>();
-  const particles: { x: number; y: number; vx: number; vy: number; color: string; life: number }[] = [];
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const particles = Array.from({ length: 210 }, () => ({ x: 0, y: 0, vx: 0, vy: 0, color: "", life: 0 }));
+  const arcs: Path2D[] = [];
+  const names: Record<Power, string> = { row: "Line Gem", column: "Line Gem", bomb: "Bomb Gem", prism: "Prism",
+    lightning: "Lightning Gem", time: "Time Crystal" };
+  const tints: Record<Power, string> = { row: "#71ffbd", column: "#ff9eee", bomb: "#ff834c", prism: "#dfa1ff",
+    lightning: "#ffeb60", time: "#63f5ff" };
+  const randomPowers: Power[] = ["row", "column", "bomb", "prism"];
+  const hammerX = wide ? 436 : 284;
+  const hammerY = wide ? 193 : -48;
+  let particleIndex = 0;
+  let moves = 0;
+  let matched = 0;
+  let cascade = 0;
+  let hammers = 0;
+  let armed = false;
+  let madeLightning = false;
+  let madeCrystal = false;
+  let hintUntil = 0;
+  let feverUntil = 0;
+  let pauseUntil = 0;
+  let slowUntil = 0;
+  let flashUntil = 0;
+  let flashTint = "#fff";
+  let kick = 0;
+  let comboAt = 0;
+  const awards: { text: string; tint: string }[] = [];
+  let awardUntil = 0;
   const popups: { x: number; y: number; text: string; life: number }[] = [];
   let frame = 0;
   let last = performance.now();
@@ -180,6 +207,19 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     powers.forEach((power, i) => { board[i].power = power; });
   }
 
+  function announce(text: string, tint: string, i: number) {
+    if (!awards.some(a => a.text === text)) awards.push({ text, tint });
+    if (awards.length === 1) awardUntil = last + 950;
+    flashTint = tint;
+    flashUntil = last + 80;
+    burst(i, 12, tint);
+  }
+
+  function createPower(i: number, power: Power) {
+    rewards.set(i, { color: power === "prism" ? -1 : board[i].color, power });
+    announce(names[power] + "!", tints[power], i);
+  }
+
   function reward(lines: number[][]) {
     while (lines.length) {
       let longest = lines.pop()!;
@@ -195,35 +235,102 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
         k = lines.length;
       }
       for (const i of group) hit.add(i);
+      if (cascade > 0) {
+        cascade--;
+        const i = longest[longest.length >> 1];
+        createPower(i, randomPowers[pick(randomPowers.length)]);
+        if (longest.length < 4 && junction < 0) continue;
+      }
       if (longest.length < 4 && junction < 0) continue;
       const power = longest.length >= 5 ? "prism" : junction >= 0 ? "bomb" :
         longest[1] - longest[0] === 1 ? "row" : "column";
       const at = power === "bomb" ? junction :
         phase === "swap" && longest.includes(to) ? to :
         phase === "swap" && longest.includes(from) ? from : longest[longest.length >> 1];
-      rewards.set(at, { color: power === "prism" ? -1 : board[at].color, power });
+      if (rewards.has(at)) {
+        const extra = longest.find(i => !rewards.has(i))!;
+        rewards.set(extra, rewards.get(at)!);
+      }
+      createPower(at, power);
     }
   }
 
-  function resolve() {
+  function zap(origin: number) {
+    const available = [];
+    for (let i = 0; i < 64; i++) if (!hit.has(i)) available.push(i);
+    let start = origin;
+    const path = new Path2D();
+    path.moveTo(x(start), y(start));
+    for (let n = 0; n < 8 && available.length; n++) {
+      const j = available.splice(pick(available.length), 1)[0];
+      hit.add(j);
+      for (let k = 1; k < 7; k++) {
+        path.lineTo(x(start) + (x(j) - x(start)) * k / 7 + pick(15) - 7,
+          y(start) + (y(j) - y(start)) * k / 7 + pick(15) - 7);
+      }
+      path.lineTo(x(j), y(j));
+      start = j;
+    }
+    arcs.push(path);
+  }
+
+  function mostCommon() {
+    const counts = new Uint8Array(colors.length);
+    let best = 0;
+    for (const gem of board) {
+      if (gem.color >= 0 && ++counts[gem.color] > counts[best]) best = gem.color;
+    }
+    return best;
+  }
+
+  function resolve(fired = -1) {
     hit.clear();
     rewards.clear();
+    arcs.length = 0;
     const prismSwap = phase === "swap" && (board[from].power === "prism" || board[to].power === "prism");
-    if (prismSwap) {
+    if (fired >= 0) hit.add(fired);
+    else if (prismSwap) {
       hit.add(from).add(to);
       if (board[from].color === board[to].color) {
         for (let i = 0; i < 64; i++) hit.add(i);
       }
     } else reward(runs());
     if (!hit.size) return false;
+    if (!combo) {
+      moves++;
+      matched = 0;
+      madeLightning = madeCrystal = false;
+    }
+    if (fired < 0 && !prismSwap) matched += hit.size;
+    const focus = hit.has(to) && !combo ? to : hit.values().next().value!;
+    if (!madeLightning && matched >= 6) {
+      for (const i of hit) if (!rewards.has(i)) {
+        createPower(i, "lightning");
+        madeLightning = true;
+        break;
+      }
+    }
+    if (!madeCrystal && combo >= 1 && Math.random() < (combo >= 2 ? 0.55 : 0.2)) {
+      for (const i of hit) if (!rewards.has(i)) {
+        createPower(i, "time");
+        madeCrystal = true;
+        break;
+      }
+    }
 
     let special = false;
     for (const i of hit) {
       const power = board[i].power;
       if (!power) continue;
       special = true;
-      if (power === "prism") {
-        const color = prismSwap && (i === from || i === to)
+      if (power === "time") {
+        deadline += 10000;
+        announce("Time Crystal +10s!", tints.time, i);
+      } else if (power === "lightning") {
+        zap(i);
+        announce("Lightning!", tints.lightning, i);
+      } else if (power === "prism") {
+        const color = i === fired ? mostCommon() : prismSwap && (i === from || i === to)
           ? board[i === from ? to : from].color
           : board.find((gem, j) => gem.color >= 0 && !hit.has(j))?.color;
         for (let j = 0; j < 64; j++) if (board[j].color === color) hit.add(j);
@@ -237,16 +344,32 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     }
     combo++;
     if (combo >= 3) deadline += 2000;
-    const points = hit.size * 10 * combo;
+    comboAt = last;
+    if (combo >= 3 && last >= feverUntil) {
+      feverUntil = last + 5000;
+      announce("FEVER ×2!", "#ff965e", focus);
+    }
+    if (combo === 1 && moves % 5 === 0) {
+      cascade += 3;
+      announce("Rainbow Cascade!", "#ffa5ea", focus);
+    }
+    const points = hit.size * 10 * combo * (last < feverUntil ? 2 : 1);
+    const earnedHammers = Math.floor((score + points) / 3000) - Math.floor(score / 3000);
+    if (earnedHammers) {
+      hammers += earnedHammers;
+      announce("Hammer!", "#ffc35e", focus);
+    }
     setScore(score += points);
-    const focus = hit.has(to) && combo === 1 ? to : hit.values().next().value!;
     popups.push({ x: Math.max(38, Math.min(size - 38, x(focus))), y: y(focus), text: "+" + points, life: 1 });
-    const earned = rewards.values().next().value?.power;
     notice = combo > 1 ? "Combo ×" + combo + "!" + (combo >= 3 ? "   +2s" : "") :
-      earned === "prism" ? "Prism!" : earned === "bomb" ? "Bomb Gem!" : earned ? "Line Gem!" :
       hit.size === 64 ? "Board cleared!" : special ? "Chain reaction!" : "";
     noticeUntil = last + 1100;
-    if (special || combo >= 3 || hit.size >= 5) shake = special ? 4 : 2;
+    if (!reduced && (special || combo >= 3 || hit.size >= 5)) {
+      shake = special ? 4.5 : 2;
+      kick = (size / 2 - x(focus)) / size;
+      pauseUntil = last + (special ? 65 : 45);
+      if (combo >= 4 || hit.size >= 12) slowUntil = pauseUntil + 240;
+    }
     enter("clear", special ? 0.27 : 0.18);
     return true;
   }
@@ -278,7 +401,26 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     deadline = started + 60000;
   }
 
+  function toggleHammer() {
+    if (!hammers) return;
+    armed = !armed;
+    selected = -1;
+    anchor = undefined;
+  }
+
   function choose(i: number) {
+    if (armed || (selected === i && board[i].power)) {
+      if (armed) {
+        hammers--;
+        armed = false;
+        announce("Hammer!", "#ffc35e", i);
+      }
+      selected = -1;
+      from = to = i;
+      combo = 0;
+      resolve(i);
+      return;
+    }
     if (selected >= 0 && (Math.abs(selected - i) === 8 ||
         (Math.abs(selected - i) === 1 && (selected >> 3) === (i >> 3)))) {
       from = selected;
@@ -305,6 +447,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     if (e.type === "pointerdown") {
       begin();
       cursor = -1;
+      if (Math.abs((e.offsetX - left) / scale - hammerX) < 54 && Math.abs((e.offsetY - top) / scale - hammerY) < 20) {
+        toggleHammer();
+        return;
+      }
       const col = Math.floor((e.offsetX - left) / (scale * cell));
       const row = Math.floor((e.offsetY - top) / (scale * cell));
       if (col < 0 || row < 0 || row >= 8 || col >= 8) return;
@@ -315,8 +461,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       const dx = e.clientX - anchor.clientX;
       const dy = e.clientY - anchor.clientY;
       if (Math.max(Math.abs(dx), Math.abs(dy)) > 13 * scale) {
-        selected = origin;
-        choose(neighbor(origin, Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : 8 * Math.sign(dy)));
+        const dest = neighbor(origin, Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : 8 * Math.sign(dy));
+        if (dest !== origin && !armed) {
+          selected = origin;
+          choose(dest);
+        }
         anchor = undefined;
       } else if (e.type === "pointerup") {
         choose(origin);
@@ -327,36 +476,44 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
 
   const dirs: Record<string, number> = { ArrowUp: -8, ArrowDown: 8, ArrowLeft: -1, ArrowRight: 1 };
   function key(e: KeyboardEvent) {
-    if (phase !== "idle" || !(e.code in dirs || e.code === "Space")) return;
+    if (phase !== "idle" || !(e.code in dirs || e.code === "Space" || e.code === "Enter" || e.code === "KeyH")) return;
     e.preventDefault();
     begin();
     anchor = undefined;
     if (cursor < 0) cursor = 27;
-    if (e.code === "Space") choose(cursor);
+    if (e.code === "Enter") {
+      if (board[selected]?.power) choose(selected);
+    } else if (e.code === "KeyH") toggleHammer();
+    else if (e.code === "Space") choose(cursor);
     else cursor = neighbor(cursor, dirs[e.code]);
   }
 
-  function burst(i: number, count: number) {
-    for (let j = 0; j < count && particles.length < 192; j++) {
+  function burst(i: number, count: number, tint?: string) {
+    for (let j = 0; j < count; j++) {
       const angle = Math.random() * 2 * Math.PI;
       const v = 60 + pick(115);
-      particles.push({ x: x(i), y: y(i), vx: Math.cos(angle) * v, vy: Math.sin(angle) * v - 55,
-        color: j === 0 ? "#fff" : colors[board[i].color] ?? colors[pick(colors.length)], life: 1 });
+      const p = particles[particleIndex++ % particles.length];
+      p.x = x(i); p.y = y(i);
+      p.vx = Math.cos(angle) * v; p.vy = Math.sin(angle) * v - 55;
+      p.life = 1;
+      p.color = j === 0 ? "#fff" : tint ?? colors[board[i].color] ?? colors[pick(colors.length)];
     }
   }
 
   function update(dt: number) {
+    if (awards.length && last >= awardUntil) {
+      awards.shift();
+      awardUntil = last + 850;
+    }
+    if (last < pauseUntil) return;
+    if (last < slowUntil) dt *= 0.48;
     shake = Math.max(0, shake - dt * 15);
-    for (let j = particles.length - 1; j >= 0; j--) {
-      const p = particles[j];
+    for (const p of particles) {
+      if (p.life <= 0) continue;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.vy += dt * 420;
       p.life -= dt * 2.2;
-      if (p.life <= 0) {
-        particles[j] = particles[particles.length - 1];
-        particles.pop();
-      }
     }
     for (let j = popups.length - 1; j >= 0; j--) {
       const p = popups[j];
@@ -368,7 +525,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     if (phase === "idle") {
       if (last >= deadline) {
         enter("finish", 0.9);
-        shake = 5;
+        if (!reduced) shake = 5;
         selected = cursor = -1;
         anchor = undefined;
         banner = "Time’s up!";
@@ -413,6 +570,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       }
     }
     phase = "idle";
+    if (!hintUntil && board.some(gem => gem.power)) hintUntil = last + 5000;
     idleSince = last;
   }
 
@@ -572,6 +730,16 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
         c.fill();
         c.restore();
       }
+      if (active && board[i].power) {
+        c.save();
+        c.beginPath();
+        c.arc(x(i), y(i), 22 + pulse * 5, 0, Math.PI * 2);
+        c.strokeStyle = "#ffdc7c";
+        c.globalAlpha = 0.5 + pulse * 0.5;
+        c.lineWidth = 3;
+        c.stroke();
+        c.restore();
+      }
     }
     c.beginPath();
     c.rect(0, 0, size, size);
@@ -616,11 +784,14 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     } else if (notice && last < noticeUntil) {
       label(notice, mid, row, wide ? 16 : 21, "#ffdc7c");
     } else {
-      label(selected >= 0 ? "Tap a neighbor" : "Match 3 or more", mid, row, wide ? 16 : 18);
+      const sel = board[selected]?.power;
+      const firstPower = hintUntil && last < hintUntil;
+      label(sel ? "Tap again to fire!" : selected >= 0 ? "Tap a neighbor" : firstPower ? "Double-tap a power gem to fire it" : "Match 3 or more",
+        mid, row, wide ? 16 : 18, sel || firstPower ? "#ffdc7c" : undefined);
     }
     const power = board[selected]?.power;
-    const tip = power === "prism" ? "Swap to clear a color" : power === "bomb" ? "Match to blast 3 × 3" :
-      power ? "Match to clear a " + power : wide ? "Swipe to swap" : "Swipe or tap two neighbors";
+    const tip = power === "prism" ? "Fire: clears the most common color" : power === "bomb" ? "Fire: blasts 3 × 3" :
+      power ? "Fire: clears a " + power : wide ? "Swipe to swap" : "Swipe or tap two neighbors";
     label(tip, mid, row + 25, wide ? 13 : 14, "#b5bee6");
   }
 

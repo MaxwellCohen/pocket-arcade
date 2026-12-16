@@ -3,15 +3,30 @@ import type { StartGame } from "../types";
 type Point = { x: number; y: number };
 type Orb = Point & {
   name: string; color: string; mass: number; r: number; phase: number;
-  vx: number; vy: number; dx: number; dy: number; think: number; pulse: number;
+  vx: number; vy: number; dx: number; dy: number; think: number; pulse: number; recoil: number;
 };
-type Mote = Point & { color: string; phase: number };
-type Power = "Surge" | "Magnet" | "Shield";
+type Mote = Point & { color: string; phase: number; vx: number; vy: number };
 
 const tau = Math.PI * 2;
 const cyan = "#35eaff", green = "#57ffc0", red = "#ff526f", violet = "#b086ff";
 const colors = ["#ff73ca", "#a081ff", "#ffaf49", "#47e69c", "#4c9aff", "#ff726b", "#e4ed63"];
-const powers: Record<Power, string> = { Surge: "#ffda63", Magnet: "#ff82e4", Shield: cyan };
+const powers = {
+  Surge: "#ffda63", Magnet: "#ff82e4", Shield: cyan, Split: green,
+  "Spike Shell": "#ff8547", Vortex: violet, Ghost: "#d4ecff", "Mass Bomb": "#ff496e",
+};
+type Power = keyof typeof powers;
+const kinds = Object.keys(powers) as Power[];
+const duration = { Surge: 6, Magnet: 8, Shield: Infinity, Split: 8, "Spike Shell": 7, Vortex: 7, Ghost: 3, "Mass Bomb": .85 };
+const icons: Record<Power, Path2D> = {
+  Surge: new Path2D("M3 -10L-7 2H-1L-3 10L7 -2H1Z"),
+  Magnet: new Path2D("M-7 -7H-3V2A3 3 0 0 0 3 2V-7H7V2A7 7 0 0 1 -7 2Z"),
+  Shield: new Path2D("M0 -9L7 -6Q8 5 0 9Q-8 5 -7 -6Z"),
+  Split: new Path2D("M-1 -3A4.5 4.5 0 1 1 -10 -3A4.5 4.5 0 1 1 -1 -3M10 3A4.5 4.5 0 1 1 1 3A4.5 4.5 0 1 1 10 3"),
+  "Spike Shell": new Path2D("M0 -10L3 -5L9 -5L6 0L9 5L3 5L0 10L-3 5L-9 5L-6 0L-9 -5L-3 -5Z"),
+  Vortex: new Path2D("M9 -4C-1 -10 -8 1 -1 3C4 4 5 -2 0 -1C5 -7 12 4 3 8C-9 13 -14 -4 -3 -8Q5 -11 9 -4"),
+  Ghost: new Path2D("M-7 8V-1A7 7 0 0 1 7 -1V8L3 5L0 8L-3 5ZM-4 -3V0H-2V-3ZM2 -3V0H4V-3Z"),
+  "Mass Bomb": new Path2D("M6 2A6.5 6.5 0 1 1 -7 2A6.5 6.5 0 1 1 6 2M1 -5L4 -9L9 -8L5 -6L4 -3Z"),
+};
 const names = [
   "Pip", "Flux", "Nova", "Luna", "Zip", "Miso", "Kite", "Echo", "Ember", "Orbit",
   "Halo", "Nix", "Zest", "Mochi", "Fuzz", "Tiki", "Jelly", "Sunny", "Vega", "Cosmo",
@@ -31,22 +46,30 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   const spot = (pad: number) => ({ x: random(pad, width - pad), y: random(pad, height - pad) });
   const orb = (name: string, color: string, mass: number, p: Point): Orb => ({
     ...p, name, color, mass, r: radius(mass), phase: random(0, tau), vx: 0, vy: 0,
-    dx: 0, dy: 0, think: 0, pulse: 0,
+    dx: 0, dy: 0, think: 0, pulse: 0, recoil: 0,
   });
   const me = orb("You", cyan, 36, mid);
   const blobs = [me];
   const motes: Mote[] = Array.from({ length: 300 }, (_, i) => ({
-    ...spot(12), phase: random(0, tau), color: colors[i % colors.length],
+    ...spot(12), phase: random(0, tau), color: colors[i % colors.length], vx: 0, vy: 0,
   }));
   const pickups: (Point & { kind: Power; wait: number })[] = [];
-  const sparks: (Point & { vx: number; vy: number; life: number; color: string })[] = [];
+  const sparks = Array.from({ length: 196 }, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, color: "" }));
+  const waves = Array.from({ length: 16 }, () => ({ x: 0, y: 0, r: 0, t: 1, color: "", tendril: false }));
+  const trail = Array.from({ length: 6 }, () => ({ x: 0, y: 0, life: 0 }));
+  let sparkIndex = 0, waveIndex = 0, trailIndex = 0, trailTime = 0;
   const labels: (Point & { text: string; life: number; color: string })[] = [];
   const clouds = Array.from({ length: 30 }, (_, i) => ({
     ...spot(0), color: i % 2 ? "#7025ef29" : "#1454ba33", r: random(180, 420),
   }));
   const camera = { ...mid };
   let zoom = unit, time = 0, shake = 0, death = 0, playing = false, nextWave = 0;
-  let surge = 0, magnet = 0, shield = false, immune = 0;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const active: Record<Power, number> = { Surge: 0, Magnet: 0, Shield: 0, Split: 0, "Spike Shell": 0, Vortex: 0, Ghost: 0, "Mass Bomb": 0 };
+  const clone = { ...mid };
+  let immune = 0, nextBonus = 8, bonusIndex = Math.floor(random(0, kinds.length));
+  let freeze = 0, slow = 0, kickX = 0, kickY = 0, danger = false;
+  let chain = 0, chainTime = 0, fever = 0, banner = 0, flash = 0, prize: Power = "Magnet";
   let dash = 0, cooldown = 0, aimX = 1, aimY = 0;
   const recharge = 2.6;
 
@@ -65,8 +88,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   }
   for (let i = 0; i < 36; i++) spawn(i);
   Object.assign(blobs[2], { x: mid.x - 105, y: mid.y + 64, mass: 18, r: radius(18) });
-  for (let i = 0; i < 12; i++) {
-    const kind = (["Surge", "Magnet", "Shield"] as const)[i % 3];
+  for (let i = 0; i < 16; i++) {
+    const kind = kinds[i % kinds.length];
     pickups.push({ ...spot(40), kind, wait: 0 });
   }
   Object.assign(pickups[1], { x: mid.x + 95, y: mid.y - 100 });
@@ -170,10 +193,53 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   }
   function spray(p: Point, color: string, count: number) {
     if (!visible(p, 120)) return;
-    for (let i = 0; i < count && sparks.length < 140; i++) {
+    for (let i = 0; i < count; i++) {
       const a = random(0, tau), v = random(45, 200);
-      sparks.push({ x: p.x, y: p.y, vx: v * Math.cos(a), vy: v * Math.sin(a), life: random(0.25, 0.68), color });
+      const s = sparks[sparkIndex++ % sparks.length];
+      s.x = p.x; s.y = p.y; s.vx = v * Math.cos(a); s.vy = v * Math.sin(a);
+      s.life = random(.25, .68); s.color = color;
     }
+  }
+  function wave(p: Point, color: string, r: number, tendril = false) {
+    const s = waves[waveIndex++ % waves.length];
+    s.x = p.x; s.y = p.y; s.color = color; s.r = r; s.t = 0; s.tendril = tendril;
+  }
+  function impact(p: Point, force: number) {
+    freeze = .055; shake = force;
+    const angle = Math.atan2(me.y - p.y, me.x - p.x);
+    kickX = Math.cos(angle); kickY = Math.sin(angle);
+  }
+  function collect(p: Point & { kind: Power }) {
+    prize = p.kind; banner = 1.1; flash = .08;
+    active[prize] = duration[prize];
+    spray(p, powers[prize], 24);
+    wave(me, powers[prize], me.r + 80);
+    if (prize === "Split") {
+      clone.x = me.x; clone.y = me.y;
+    } else if (prize === "Mass Bomb") {
+      impact(p, 6);
+      let count = 0;
+      for (const m of motes) {
+        if (visible(m, 10)) continue;
+        const a = count * 2.4, v = random(340, 690);
+        m.vx = Math.cos(a) * v; m.vy = Math.sin(a) * v;
+        m.x = me.x + Math.cos(a) * (me.r + 12);
+        m.y = me.y + Math.sin(a) * (me.r + 12);
+        if (++count === 32) break;
+      }
+    }
+  }
+  function gain(amount: number, color: string) {
+    chain = chainTime > 0 ? chain + 1 : 1;
+    chainTime = 2.2;
+    if (chain % 6 === 0 && fever <= 0) {
+      fever = 5; slow = .24;
+      wave(me, powers.Surge, me.r + 150);
+    }
+    if (fever > 0) amount *= 2;
+    grow(me, amount);
+    popup("+" + amount, color);
+    wave(me, color, me.r + 32);
   }
   function popup(text: string, color: string) {
     labels.push({ x: me.x, y: me.y - me.r - 10 / zoom, text, color, life: 0.85 });
@@ -197,6 +263,9 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
         }
       }
     }
+    if (active.Split && (hunter || bigger(b, me)) && dist2(b, clone) < (hunter ? 950 : 410) ** 2) {
+      target = clone;
+    }
     if (!danger && !target) {
       best = 125 ** 2;
       for (const m of motes) {
@@ -219,9 +288,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   }
   function absorb(eater: Orb, food: Orb) {
     if (food === me) {
-      if (immune > 0) return;
-      if (shield) {
-        shield = false;
+      if (immune > 0 || active.Ghost) return;
+      if (active.Shield) {
+        active.Shield = 0;
+        impact(eater, 5);
         immune = 1.35;
         const a = Math.atan2(me.y - eater.y, me.x - eater.x);
         me.vx = 1050 * Math.cos(a);
@@ -233,39 +303,62 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
         popup("Blocked!", cyan);
       } else {
         death = 0.8;
-        shake = 9;
+        impact(eater, 9); slow = .52;
+        wave(me, cyan, me.r + 130);
         spray(me, cyan, 48);
         resetInput();
       }
       return;
     }
-    const gain = Math.ceil(food.mass * (eater === me ? 0.7 : 0.38));
-    grow(eater, gain);
+    const amount = Math.ceil(food.mass * (eater === me ? 0.7 : 0.38));
     spray(food, food.color, 16);
     if (eater === me) {
-      popup("+" + gain, green);
-      shake = Math.min(8, 2 + gain * 0.18);
-    }
+      wave(food, food.color, food.r, true);
+      gain(amount, green);
+      impact(food, Math.min(8, 2 + amount * .18));
+    } else grow(eater, amount);
     spawn(blobs.indexOf(food) - 1);
   }
   function update(dt: number) {
-    surge -= dt;
-    magnet -= dt;
+    for (const k of kinds) active[k] = Math.max(0, active[k] - dt);
+    fever -= dt; chainTime -= dt; banner -= dt;
     immune -= dt;
     cooldown -= dt;
     steer();
+    if ((nextBonus -= dt) <= 0) {
+      nextBonus = random(15, 21);
+      const p = pickups[bonusIndex++ % pickups.length];
+      const d = me.r + 92;
+      p.x = clamp(me.x + aimX * d, 24, width - 24);
+      p.y = clamp(me.y + aimY * d, 24, height - 24);
+      p.wait = 0;
+      wave(p, powers[p.kind], 55);
+    }
+    if (active.Split) {
+      const a = time * 1.45, d = me.r + 94;
+      clone.x = clamp(me.x + Math.cos(a) * d, me.r, width - me.r);
+      clone.y = clamp(me.y + Math.sin(a) * d, me.r, height - me.r);
+    }
+    if ((dash > 0 || active.Surge || active.Ghost) && (trailTime -= dt) <= 0) {
+      const t = trail[trailIndex++ % trail.length];
+      t.x = me.x; t.y = me.y; t.life = .25; trailTime = .042;
+    }
     for (const b of blobs) {
       b.pulse = Math.max(0, b.pulse - dt * 4);
       if (b !== me && (b.think -= dt) <= 0) think(b);
-      const speed = 185 * (36 / b.mass) ** 0.13 * (b === me && surge > 0 ? 1.55 : 1);
+      const speed = 185 * (36 / b.mass) ** 0.13 * (b === me && active.Surge ? 1.55 : 1);
       if (b === me && dash > 0) {
         b.vx = aimX * 680;
         b.vy = aimY * 680;
         spray(b, cyan, 2);
-      } else {
+      } else if ((b.recoil -= dt) <= 0) {
         const easing = 1 - Math.exp(-dt * (b === me ? 11 : 6));
         b.vx += (b.dx * speed - b.vx) * easing;
         b.vy += (b.dy * speed - b.vy) * easing;
+        if (active.Vortex && bigger(me, b) && dist2(b, me) < (me.r + 210) ** 2) {
+          const x = me.x - b.x, y = me.y - b.y, pull = 3400 * dt / (Math.hypot(x, y) || 1);
+          b.vx += (x + y * .32) * pull; b.vy += (y - x * .32) * pull;
+        }
       }
       b.x = clamp(b.x + dt * b.vx, b.r, width - b.r);
       b.y = clamp(b.y + dt * b.vy, b.r, height - b.r);
@@ -273,36 +366,49 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     dash -= dt;
     for (const p of pickups) {
       if ((p.wait -= dt) > 0 || dist2(me, p) > (me.r + 12) ** 2) continue;
-      if (p.kind === "Surge") surge = 6;
-      if (p.kind === "Magnet") magnet = 8;
-      if (p.kind === "Shield") shield = true;
-      spray(p, powers[p.kind], 20);
-      popup(p.kind, powers[p.kind]);
+      collect(p);
       Object.assign(p, spot(40), { wait: 9 });
     }
     let collected = 0;
     for (const m of motes) {
-      if (magnet > 0 && dist2(m, me) < (me.r + 180) ** 2) {
+      if (m.vx || m.vy) {
+        m.x = clamp(m.x + m.vx * dt, 8, width - 8); m.y = clamp(m.y + m.vy * dt, 8, height - 8);
+        m.vx *= 1 - dt * 4; m.vy *= 1 - dt * 4;
+        if (Math.abs(m.vx) + Math.abs(m.vy) < 12) m.vx = m.vy = 0;
+      } else if (active.Magnet && dist2(m, me) < (me.r + 180) ** 2) {
         m.x += (me.x - m.x) * dt * 6;
         m.y += (me.y - m.y) * dt * 6;
       }
       for (const b of blobs) {
         if (dist2(b, m) > (b.r + 2) ** 2) continue;
-        if (b === me) collected++;
+        if (b === me) { collected++; wave(m, m.color, 5, true); }
         else grow(b, 1);
         spray(m, m.color, b === me ? 6 : 2);
-        Object.assign(m, spot(12));
+        m.vx = m.vy = 0;
+        m.x = random(12, width - 12); m.y = random(12, height - 12);
         break;
       }
     }
-    if (collected) {
-      grow(me, collected);
-      popup("+" + collected, cyan);
-    }
+    if (collected) gain(collected, cyan);
+    danger = false;
     for (let i = 0; i < blobs.length; i++) {
       const a = blobs[i];
       for (let j = i + 1; j < blobs.length; j++) {
         const b = blobs[j];
+        if (a === me && b.mass > me.mass) {
+          const d = Math.sqrt(dist2(me, b));
+          if (bigger(b, me) && d < me.r + b.r + 85 && !active.Ghost && !active.Shield && !active["Spike Shell"]) danger = true;
+          if (active["Spike Shell"] && d <= me.r + b.r + 8) {
+            if (b.recoil <= 0) {
+              const angle = Math.atan2(b.y - me.y, b.x - me.x);
+              grow(b, -Math.ceil(b.mass * .3));
+              b.vx = Math.cos(angle) * 580; b.vy = Math.sin(angle) * 580; b.recoil = .32;
+              impact(b, 5); spray(b, powers["Spike Shell"], 22);
+              wave(b, powers["Spike Shell"], b.r + 50);
+            }
+            continue;
+          }
+        }
         const large = a.mass > b.mass ? a : b, small = large === a ? b : a;
         if (bigger(large, small) && dist2(a, b) <= large.r ** 2) {
           absorb(large, small);
@@ -361,8 +467,9 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     c.fillText(s, x, y);
   }
   function arena() {
-    c.fillStyle = "#08091a";
+    c.fillStyle = fever > 0 ? "#25102b" : me.mass > 240 ? "#100927" : me.mass > 90 ? "#071427" : "#08091a";
     c.fillRect(0, 0, width, height);
+    if (chainTime > 1.85 && !reduced.matches) halo(me.x, me.y, me.r + 270, fever > 0 ? "#ff74593a" : "#425ffe32");
     for (const p of clouds) if (visible(p, p.r)) halo(p.x, p.y, p.r, p.color);
     c.strokeStyle = "#8da1ff16";
     c.lineWidth = 1 / zoom;
@@ -376,6 +483,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     for (const m of motes) {
       if (!visible(m, 12)) continue;
       const r = 3.4 + Math.sin(time * 3 + m.phase) * 0.55;
+      if (m.vx || m.vy) {
+        c.strokeStyle = m.color; c.lineWidth = 2;
+        c.beginPath(); c.moveTo(m.x, m.y); c.lineTo(m.x - m.vx * .05, m.y - m.vy * .05); c.stroke();
+      }
       disc(m.x, m.y, r * 2.7, m.color + "19");
       disc(m.x, m.y, r * 1.6, m.color + "39");
       disc(m.x, m.y, r, m.color);
@@ -390,24 +501,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       disc(0, 0, 14, "#171332");
       ring(0, 0, 14, color, 2);
       c.fillStyle = color;
-      c.beginPath();
-      if (p.kind === "Magnet") {
-        c.moveTo(-5, -6); c.lineTo(-5, 2);
-        c.arc(0, 2, 5, Math.PI, 0, true);
-        c.lineTo(5, -6);
-        c.lineWidth = 4;
-        c.strokeStyle = color;
-        c.stroke();
-      } else {
-        if (p.kind === "Surge") {
-          c.moveTo(3, -10); c.lineTo(-7, 2); c.lineTo(-1, 2);
-          c.lineTo(-3, 10); c.lineTo(7, -2); c.lineTo(1, -2);
-        } else {
-          c.moveTo(0, -9); c.lineTo(7, -6); c.quadraticCurveTo(8, 5, 0, 9);
-          c.quadraticCurveTo(-8, 5, -7, -6);
-        }
-        c.fill();
-      }
+      c.fill(icons[p.kind], "evenodd");
       c.restore();
     }
   }
@@ -472,13 +566,62 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     }
     c.restore();
   }
+  function aura() {
+    c.save();
+    c.globalCompositeOperation = "lighter";
+    for (const s of waves) {
+      if (s.t >= 1) continue;
+      c.globalAlpha = (1 - s.t) * .75;
+      if (s.tendril) {
+        const dx = me.x - s.x, dy = me.y - s.y;
+        const bend = Math.sin(s.t * tau) * .4;
+        c.strokeStyle = s.color; c.lineWidth = s.r * (1 - s.t) + 1;
+        c.beginPath(); c.moveTo(s.x, s.y);
+        c.quadraticCurveTo(s.x + dx * .5 + dy * bend, s.y + dy * .5 - dx * bend, me.x, me.y);
+        c.stroke();
+        disc(s.x, s.y, s.r * (1 - s.t), s.color);
+      } else ring(s.x, s.y, s.r * (1 - (1 - s.t) ** 2), s.color, 3);
+    }
+    for (const t of trail) if (t.life > 0) {
+      c.globalAlpha = t.life;
+      disc(t.x, t.y, me.r * (.65 + t.life), active.Surge ? powers.Surge : cyan);
+    }
+    c.translate(me.x, me.y);
+    c.globalAlpha = 1;
+    if (active.Vortex) {
+      c.strokeStyle = violet + "80"; c.lineWidth = 2;
+      for (let i = 0; i < 4; i++) {
+        c.beginPath();
+        for (let j = 0; j <= 32; j++) {
+          const a = time * 3 + i * Math.PI / 2 + j * .12, r = me.r + 210 - j * 6.5;
+          c.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        c.stroke();
+      }
+    }
+    if (active.Magnet) {
+      const t = time * 1.6 % 1;
+      c.globalAlpha = t * .7;
+      ring(0, 0, me.r + 180 * (1 - t), powers.Magnet, 2);
+    }
+    c.restore();
+    if (active.Split) {
+      c.save(); c.globalAlpha = .62;
+      body(me, clone.x, clone.y, me.r * .83);
+      ring(clone.x, clone.y, me.r * .83 + 4, green, 3);
+      c.restore();
+    }
+  }
   function world() {
     c.save();
-    c.translate(w / 2 + random(-shake, shake), h / 2 + random(-shake, shake));
-    c.scale(zoom, zoom);
+    const punch = reduced.matches ? 0 : shake;
+    c.translate(w / 2 + (kickX + random(-.6, .6)) * punch, h / 2 + (kickY + random(-.6, .6)) * punch);
+    const scale = zoom * (1 + punch * .004);
+    c.scale(scale, scale);
     c.translate(-camera.x, -camera.y);
     arena();
     if (playing) {
+      aura();
       for (const b of blobs) {
         if (b === me || !visible(b, b.r * 2)) continue;
         body(b, b.x, b.y, b.r * (1 + b.pulse * 0.09));
@@ -486,18 +629,34 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       }
       if (!death) {
         const r = me.r * (1 + me.pulse * 0.09);
-        if (shield || immune > 0) {
+        if (active.Shield || immune > 0) {
           disc(me.x, me.y, r + 15, "#38eaff35");
           ring(me.x, me.y, r + 15, "#afffff", 3);
         }
+        if (active["Spike Shell"]) {
+          c.fillStyle = powers["Spike Shell"]; c.beginPath();
+          for (let i = 0; i < 24; i++) {
+            const a = time + tau * i / 24, d = r + (i % 2 ? 0 : 12);
+            c.lineTo(me.x + Math.cos(a) * d, me.y + Math.sin(a) * d);
+          }
+          c.fill();
+        }
+        if (active.Ghost) {
+          c.globalAlpha = .54; ring(me.x, me.y, r + 4, powers.Ghost, 4);
+        }
         body(me, me.x, me.y, r);
+        c.globalAlpha = 1;
         ring(me.x, me.y, r + 8, "#ffffff35", 2);
         ring(me.x, me.y, r + 8, cooldown > 0 ? "#fff" : cyan + "bd", 2, 1 - Math.max(0, cooldown) / recharge);
       }
+      c.globalCompositeOperation = "lighter";
       for (const s of sparks) {
+        if (s.life <= 0) continue;
         c.globalAlpha = Math.min(1, s.life * 3);
-        disc(s.x, s.y, 1 + 4 * s.life, s.color);
+        c.strokeStyle = s.color; c.lineWidth = 1 + 3 * s.life;
+        c.beginPath(); c.moveTo(s.x, s.y); c.lineTo(s.x - s.vx * .055, s.y - s.vy * .055); c.stroke();
       }
+      c.globalCompositeOperation = "source-over";
       for (const p of labels) {
         c.globalAlpha = Math.min(1, p.life * 3);
         label(p.text, p.x, p.y, 16 / zoom, p.color);
@@ -505,9 +664,18 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     }
     c.restore();
   }
+  const vignette = c.createRadialGradient(w / 2, h / 2, Math.min(w, h) * .28, w / 2, h / 2, Math.hypot(w, h) / 2);
+  vignette.addColorStop(0, "#ff164600"); vignette.addColorStop(1, "#ff164689");
+  const ranking: Orb[] = [];
   function hud() {
     const sx = w / 2 + (me.x - camera.x) * zoom, sy = h / 2 + (me.y - camera.y) * zoom;
-    const ranking = [...blobs].sort((a, b) => b.mass - a.mass);
+    if (!reduced.matches && (danger || flash > 0)) {
+      c.globalAlpha = flash > 0 ? flash * 2 : .46 + .25 * Math.sin(time * 8);
+      c.fillStyle = flash > 0 ? powers[prize] : vignette;
+      c.fillRect(0, 0, w, h); c.globalAlpha = 1;
+    }
+    for (let i = 0; i < blobs.length; i++) ranking[i] = blobs[i];
+    ranking.sort((a, b) => b.mass - a.mass);
     const rank = ranking.indexOf(me);
     c.save();
     const scale = clamp(Math.min(w / 360, h / 360), 0.78, 1.17);
@@ -537,11 +705,32 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     disc(mx + me.x * ratio, 16 + me.y * ratio, 4, cyan);
     disc(mx + me.x * ratio, 16 + me.y * ratio, 2.2, "#fff");
     c.restore();
-    const active = [surge > 0 && "Surge " + Math.ceil(surge), magnet > 0 && "Magnet " + Math.ceil(magnet), shield && "Shield"].filter(Boolean);
-    if (active.length) {
-      const text = active.join("  ·  ");
-      box(w / 2 - 108, h - 41, 216, 30, 15, "#0a0b29cb");
-      label(text, w / 2, h - 26, 13, "#efffff");
+    let count = 0;
+    for (const k of kinds) if (active[k]) count++;
+    const gap = Math.min(38, w / kinds.length), y = sy > h - 110 ? 35 : h - 28;
+    let x = (w - (count - 1) * gap) / 2;
+    for (const k of kinds) if (active[k]) {
+      c.save(); c.translate(x, y); c.scale(gap / 38, gap / 38);
+      disc(0, 0, 16, "#080921ef");
+      ring(0, 0, 15, powers[k], 2.5, k === "Shield" ? 1 : active[k] / duration[k]);
+      c.fillStyle = powers[k]; c.fill(icons[k], "evenodd");
+      c.restore(); x += gap;
+    }
+    if (banner > 0) {
+      const by = y < h / 2 ? y + 36 : y - 36;
+      c.globalAlpha = Math.min(1, banner * 4);
+      box(w / 2 - 73, by - 13, 146, 26, 13, "#080921da");
+      label(prize.toUpperCase() + "!", w / 2, by, 15, powers[prize]);
+      c.globalAlpha = 1;
+    }
+    if (fever > 0 || (chain > 1 && chainTime > 0)) {
+      const pop = reduced.matches ? 0 : Math.max(0, (chainTime - 1.94) / .26);
+      c.save(); c.translate(w / 2, y < h / 2 ? h - 32 : 32);
+      c.rotate(pop * -.12);
+      const ink = fever > 0 ? powers.Surge : chain >= 4 ? green : cyan;
+      label(fever > 0 ? "FEVER ×2" : chain + "×", 0, 0, (fever > 0 ? 16 : 14 + chain) * (1 + .3 * pop), ink);
+      if (fever > 0) box(-36, 14, 72 * fever / 5, 3, 1, ink);
+      c.restore();
     }
     if (stick) {
       const size = Math.max(1, Math.hypot(stick.dx, stick.dy) / 35);
@@ -583,23 +772,29 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   }
   let frame = 0, last = performance.now();
   function tick(now: number) {
-    const dt = clamp((now - last) / 1000, 0, 0.04);
+    const real = clamp((now - last) / 1000, 0, 0.04);
     last = now;
+    const dt = freeze > 0 ? 0 : real * (slow > 0 ? .4 : 1);
+    flash -= real;
+    freeze -= real;
+    if (dt) slow -= real;
     time += dt;
-    shake = Math.max(0, shake - dt * 22);
+    shake = Math.max(0, shake - dt * 32);
     if (death) {
-      death -= dt;
+      death -= real;
       if (death <= 0) {
         controls.abort();
         gameOver("Absorbed!");
         return;
       }
-    } else if (playing) update(dt);
-    for (let i = sparks.length - 1; i >= 0; i--) {
-      const s = sparks[i];
+    } else if (playing && dt) update(dt);
+    for (const t of trail) t.life -= dt;
+    for (const s of waves) if (s.t < 1) s.t += dt * (s.tendril ? 3.5 : 2.5);
+    for (const s of sparks) {
+      if (s.life <= 0) continue;
       s.x += s.vx * dt;
       s.y += s.vy * dt;
-      if ((s.life -= dt) <= 0) sparks.splice(i, 1);
+      s.life -= dt;
     }
     for (let i = labels.length - 1; i >= 0; i--) {
       const p = labels[i];

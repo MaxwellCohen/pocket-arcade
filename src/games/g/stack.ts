@@ -27,7 +27,18 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   type Block = ReturnType<typeof slab>;
   const blocks = [slab(64, 172, 0)];
   const cuts: { block: Block; dx: number; dy: number; vx: number; vy: number; angle: number }[] = [];
-  const sparks: { x: number; y: number; vx: number; vy: number; life: number; color: string }[] = [];
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const sparks = Array.from({ length: 200 }, () => ({
+    x: 0, y: 0, vx: 0, vy: 0, life: 0, color: "",
+  }));
+  let live = 0, freeze = 0;
+  const powers = ["Slow-mo", "Wide block", "Auto-perfect", "Laser guide"];
+  const icons = ["◷", "↔", "✦", "⌖"], colors = ["#77dcff", "#87ffbc", "#ffe381", "#ff86b8"];
+  const drops = [0, 0, 0, 0], charges = [3, 1, 1, 4];
+  let rewards = 0, reward = 0, notice = 0, fever = 0, ripple = 1, rippleY = 0, kick = 0;
+  const aura = c.createRadialGradient(180, 0, 8, 180, 0, 184);
+  aura.addColorStop(0, "#8a69ff");
+  aura.addColorStop(1, "#7649fc00");
   let moving = slab(0, 172, 1), direction = 1, count = 0, scroll = 0, streak = 0;
   let score = 0, bonus = 0, age = 1, time = 0, last = performance.now(), frame = 0;
   let started = false, lost = false;
@@ -62,10 +73,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     c.lineTo(a, rise);
     c.closePath();
     c.fill();
-    c.strokeStyle = "#ffffff69";
-    c.lineWidth = 1.2;
+    const effect = b === moving ? drops[2] ? 2 : drops[1] ? 1 : drops[0] ? 0 : -1 : -1;
+    c.strokeStyle = effect >= 0 ? colors[effect] : "#ffffff69";
+    c.lineWidth = effect >= 0 ? 3 : 1.2;
     c.stroke();
-    if (b.level === count && age < .25) {
+    if (!reduced && b.level === count && age < .25) {
       c.globalAlpha = .85 - age * 3.4;
       c.fillStyle = "#fff";
       c.fill();
@@ -74,7 +86,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   }
 
   function drop() {
-    if (lost) return;
+    if (lost || freeze > 0) return;
     if (!started) {
       started = true;
       moving.x = 0;
@@ -82,31 +94,51 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       return;
     }
     const base = blocks[blocks.length - 1];
-    const delta = moving.x - base.x, offset = Math.abs(delta);
+    if (drops[2]) moving.x = base.x;
+    const wide = drops[1] > 0;
+    const delta = moving.x - base.x + (moving.width - base.width) / 2, offset = Math.abs(delta);
     const perfect = offset <= 5.5;
+    const overlap = Math.min(moving.x + moving.width, base.x + base.width) - Math.max(moving.x, base.x);
+    for (let j = 0; j < 4; j++) if (drops[j]) drops[j]--;
+    kick = Math.sign(delta);
     age = 0;
-    if (!perfect) {
-      const size = Math.min(offset, base.width);
-      const cut = slab(delta < 0 ? moving.x : moving.x + base.width - size, size, count + 1);
+    if (!perfect && (!wide || overlap <= 0)) {
+      const size = moving.width - Math.max(0, overlap);
+      const cut = slab(delta < 0 ? moving.x : moving.x + moving.width - size, size, count + 1);
       cuts.push({ block: cut, dx: 0, dy: 0, vx: Math.sign(delta) * 125, vy: -65, angle: 0 });
-      lost = offset >= base.width;
+      lost = overlap <= 0;
     }
     streak = perfect ? streak + 1 : 0;
-    for (let i = 0; i < (lost ? 65 : perfect ? 32 : 12) && sparks.length < 150; i++) {
-      const a = moving.width * Math.random();
-      sparks.push({ x: moving.x + 6 + a, y: y(moving) + a * .23, vx: Math.random() * 260 - 130,
-        vy: -Math.random() * 240, life: .35 + Math.random() * .42, color: perfect ? "#fff3ab" : moving.top });
+    if (perfect || lost) freeze = .055;
+    if (perfect) {
+      ripple = 0;
+      rippleY = y(base) + base.width * .115 - scroll;
+      if (streak % 2 === 0) {
+        reward = rewards++ % powers.length;
+        drops[reward] = charges[reward];
+        notice = 1.05;
+      }
+      if (streak % 4 === 0) fever = 5;
+    }
+    for (let i = 0; i < (lost ? 65 : perfect ? 38 : 17) && live < sparks.length; i++) {
+      const a = perfect || lost ? moving.width * Math.random() : delta < 0 ? offset : overlap;
+      const p = sparks[live++];
+      p.x = moving.x + 6 + a; p.y = y(moving) + a * .23;
+      p.vx = Math.random() * 260 - 130; p.vy = -Math.random() * 240;
+      p.life = .35 + Math.random() * .42;
+      p.color = notice === 1.05 ? colors[reward] : perfect ? "#fff3ab" : moving.top;
     }
     if (lost) return;
-    const width = perfect ? Math.min(185, base.width + Math.min(streak * 2, 10)) : base.width - offset;
-    const x = perfect ? Math.max(0, Math.min(300 - width, base.x - (width - base.width) / 2)) : Math.max(base.x, moving.x);
+    const width = wide ? 185 : perfect ? Math.min(185, base.width + Math.min(streak * 2, 10)) : overlap;
+    const x = perfect ? Math.max(0, Math.min(300 - width, base.x - (width - base.width) / 2)) : wide ? moving.x : Math.max(base.x, moving.x);
     blocks.push(slab(x, width, ++count));
     if (blocks.length > limit + 10) blocks.shift();
-    bonus = streak ? 20 * streak : 10;
+    bonus = (streak ? 20 * streak : 10) * (fever > 0 ? 2 : 1);
     score += bonus;
     setScore(score);
     direction = count % 2 ? -1 : 1;
-    moving = slab(direction === 1 ? 0 : 300 - width, width, count + 1);
+    const nextWidth = drops[1] ? 185 : width;
+    moving = slab(direction === 1 ? 0 : 300 - nextWidth, nextWidth, count + 1);
   }
 
   function label(s: string, py: number, size: number, color = "#fff") {
@@ -127,9 +159,48 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       c.fillRect(s.x, (s.y + time * s.speed + scroll / 4) % height, 1.6, 1.6);
     }
     const impact = Math.max(0, 1 - age * 5);
-    const shake = impact * (lost ? 9 : streak ? 3 : 1);
-    c.translate(shake * Math.sin(age * 86), shake * Math.cos(age * 99));
+    const shake = reduced ? 0 : impact * (lost ? 9 : streak ? 3 : 1);
+    c.save();
+    c.translate(shake * (Math.sin(age * 86) + kick * .4 - .5), shake * (Math.cos(age * 99) - .8));
+    c.scale(1 + shake * .003, 1 + shake * .003);
+    const base = blocks[blocks.length - 1];
+    c.save();
+    c.globalCompositeOperation = "lighter";
+    c.fillStyle = fever > 0 ? "#ff75361f" : !reduced && notice > .97 ? colors[reward] + "22" : base.top + "0a";
+    c.fillRect(0, 0, 360, height);
+    c.translate(0, y(base) + 35);
+    c.globalAlpha = Math.min(.55, count * .018 + impact * .25);
+    c.fillStyle = aura;
+    c.fillRect(0, -184, 360, 368);
+    c.restore();
     for (const b of blocks) block(b, 0, b.level === count ? -Math.cos(age * 25) * impact * 5 : 0);
+    if (ripple < .65) {
+      c.save();
+      c.globalCompositeOperation = "lighter";
+      c.globalAlpha = 1 - ripple / .65;
+      c.strokeStyle = "#ffdf80";
+      c.lineWidth = 3;
+      c.beginPath();
+      c.ellipse(base.x + 30 + base.width / 2, rippleY + scroll + ripple * 350, base.width / 2 + ripple * 100 + 20, 24 + ripple * 23, 0, 0, 6.29);
+      c.stroke();
+      c.restore();
+    }
+    if (drops[3] && !lost) {
+      c.strokeStyle = colors[3];
+      c.lineWidth = 2;
+      c.beginPath();
+      for (let edge = 0; edge <= 1; edge++) {
+        const x = 6 + base.x + edge * base.width, yy = y(base) + edge * base.width * .23;
+        c.moveTo(x, yy - 76); c.lineTo(x, yy);
+        c.lineTo(x + 48, yy - 30);
+      }
+      c.stroke();
+    }
+    if (drops[2] && !lost) {
+      c.globalAlpha = .48;
+      block(moving, base.x - moving.x, (base.x - moving.x) * .23);
+      c.globalAlpha = 1;
+    }
     if (!lost) block(moving, 0, -Math.max(0, 1 - age * 6) * 16);
     for (let i = cuts.length - 1; i >= 0; i--) {
       const cut = cuts[i];
@@ -139,43 +210,78 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       block(cut.block, cut.dx, cut.dy, cut.angle);
       if (cut.dy > height + 180) cuts.splice(i, 1);
     }
-    for (let i = sparks.length - 1; i >= 0; i--) {
+    c.globalCompositeOperation = "lighter";
+    for (let i = live - 1; i >= 0; i--) {
       const p = sparks[i];
       p.x += p.vx * dt;
       p.y += (p.vy += dt * 600) * dt;
       c.globalAlpha = Math.min(1, p.life * 3);
-      c.fillStyle = p.color;
-      c.fillRect(p.x, p.y, 3, 5);
-      if ((p.life -= dt) <= 0) sparks.splice(i, 1);
+      c.strokeStyle = p.color;
+      c.lineWidth = 2.5;
+      c.beginPath();
+      c.moveTo(p.x, p.y); c.lineTo(p.x - p.vx * .035, p.y - p.vy * .035);
+      c.stroke();
+      if ((p.life -= dt) <= 0) {
+        sparks[i] = sparks[--live];
+        sparks[live] = p;
+      }
     }
-    c.globalAlpha = 1;
+    c.restore();
     if (!started) {
       label("SKYSCRAPER SNAP", height * .24 + Math.sin(time * 2) * 4, 28, "#7effe6");
       label("Line up the edges to grow", height * .24 + 45, 16, "#c0c8ed");
       c.globalAlpha = .82 + Math.sin(time * 4) * .18;
       label("Tap to start", height * .47, 23);
     } else {
-      label("Level " + wave(), 32, 17, "#a8b7f9");
+      label("Level " + wave(), 25, 17, "#a8b7f9");
       label(String(count), 78, 45 + impact * 4);
+      let slot = 0, active = fever > 0 ? 1 : 0;
+      for (let i = 0; i < 4; i++) if (drops[i]) active++;
+      for (let i = 0; i < 5; i++) {
+        const ratio = i === 4 ? fever / 5 : drops[i] / charges[i];
+        if (!(ratio > 0)) continue;
+        const color = i === 4 ? "#ffa057" : colors[i];
+        c.save();
+        c.translate((slot++ - (active - 1) / 2) * 79, 0);
+        c.fillStyle = color + "24";
+        c.beginPath();
+        c.roundRect(144, 107, 72, 29, 10); c.fill();
+        label(i === 4 ? "FEVER ×2" : icons[i] + " " + drops[i], 119, 14, color);
+        c.fillStyle = color;
+        c.fillRect(153, 130, ratio * 54, 3);
+        c.restore();
+      }
+      if (notice > 0 && !lost) {
+        c.save();
+        c.translate(109, -48);
+        label(powers[reward] + "!", 119, 16, colors[reward]);
+        c.restore();
+      }
       if (!count && !lost) label("Tap to drop", height * .43, 22, "#7effe6");
       if (lost) label("Missed!", 135, 25, "#ff91a7");
       else if (age < .85) {
         c.globalAlpha = Math.min(1, (.85 - age) * 4);
-        label((streak ? "Perfect ×" + streak + "   " : "") + "+" + bonus, 149 - age * 29, 20, streak ? "#ffe595" : "#fff");
+        c.translate(180, 156);
+        c.rotate(reduced ? 0 : -impact * .08);
+        c.translate(-180, 0);
+        label((streak ? "Perfect ×" + streak + "   " : "") + "+" + bonus, 0, 18 + Math.min(streak, 5) + impact * 5, fever > 0 ? "#ffaf78" : streak ? "#ffe595" : "#fff");
       }
     }
     c.restore();
   }
 
   function tick(now: number) {
-    const dt = Math.min(.04, (now - last) / 1000);
+    const elapsed = Math.min(.04, (now - last) / 1000);
+    const dt = freeze > 0 ? 0 : elapsed * (age < .18 && (lost || streak >= 4) ? .62 : 1);
+    freeze -= elapsed;
+    ripple += dt; notice -= dt; fever -= dt;
     last = now;
     time += dt;
     age += dt;
     scroll += (Math.max(0, count - limit) * step - scroll) * (1 - Math.exp(-dt * 9));
     if (!lost) {
       const end = 300 - moving.width;
-      moving.x += direction * Math.min(340, started ? 112 + (wave() - 1) * 30 + count % 8 * 5 : 68) * dt;
+      moving.x += direction * Math.min(340, started ? 112 + (wave() - 1) * 30 + count % 8 * 5 : 68) * dt * (drops[0] ? .55 : 1);
       if (moving.x > end || moving.x < 0) {
         moving.x = moving.x < 0 ? -moving.x : end * 2 - moving.x;
         direction *= -1;

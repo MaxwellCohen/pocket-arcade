@@ -32,6 +32,7 @@ export const games: GameInfo[] = [
   { slug: "hop", name: "Frog to the Moon", emoji: "🐸", blurb: "Bounce up platforms, tilt or drag to steer.", colors: ["#96fbc4", "#3ec9f5"] },
   { slug: "gulp", name: "Glutton Glow", emoji: "🟣", blurb: "Absorb smaller energy blobs, flee bigger ones.", colors: ["#c471f5", "#12c2e9"] },
   { slug: "strike", name: "Starblaze Squadron", emoji: "🚀", blurb: "Fly up through enemy squadrons and bosses.", colors: ["#ff512f", "#6a5cff"] },
+  { slug: "whisker", name: "Whisker Plots", emoji: "🐈", blurb: "One cat per colored patch. No cats may touch.", colors: ["#ffb88c", "#de6fa1"] },
 ];
 
 const modules = import.meta.glob<{ default: StartGame; meta?: GameMeta }>("./g/*.ts");

@@ -108,6 +108,10 @@ export function GamePlayer({
 
   const play = () => {
     if (settings) localStorage.setItem(`arcade:${slug}`, JSON.stringify(settings));
+    try {
+      const recent: string[] = JSON.parse(localStorage.getItem("arcade:recent") ?? "[]");
+      localStorage.setItem("arcade:recent", JSON.stringify([slug, ...recent.filter((s) => s !== slug)].slice(0, 8)));
+    } catch {}
     setPlaying(true);
     setRun((r) => r + 1);
   };

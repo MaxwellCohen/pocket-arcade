@@ -1,8 +1,38 @@
-import { games } from "../games/registry";
+import { useEffect, useState } from "preact/hooks";
+import { categories, games, getGame, type Category, type GameInfo } from "../games/registry";
 
 export const RENDER_MODE = "ssg";
 
+const featured = getGame("strike")!;
+
+function Card({ g, i }: { g: GameInfo; i: number }) {
+  return (
+    <li style={{ "--a": g.colors[0], "--b": g.colors[1], "--i": i }}>
+      <a href={`/play/${g.slug}`} class="card">
+        <span class="art">
+          <span class="emoji">{g.emoji}</span>
+          {g.isNew && <span class="tag">NEW</span>}
+        </span>
+        <span class="name">{g.name}</span>
+        <span class="blurb">{g.blurb}</span>
+      </a>
+    </li>
+  );
+}
+
 export function Component() {
+  const [filter, setFilter] = useState<Category | "all">("all");
+  const [recent, setRecent] = useState<GameInfo[]>([]);
+
+  useEffect(() => {
+    try {
+      const slugs: string[] = JSON.parse(localStorage.getItem("arcade:recent") ?? "[]");
+      setRecent(slugs.map((s) => getGame(s)).filter((g): g is GameInfo => !!g));
+    } catch {}
+  }, []);
+
+  const shown = filter === "all" ? games : games.filter((g) => g.category === filter);
+
   return (
     <div class="home">
       <div class="sky" aria-hidden="true" />
@@ -10,16 +40,44 @@ export function Component() {
         <h1>Pocket<span>Arcade</span></h1>
         <p>{games.length} games · tap to play</p>
       </header>
-      <ul class="grid">
-        {games.map((g, i) => (
-          <li key={g.slug} style={{ "--a": g.colors[0], "--b": g.colors[1], "--i": i }}>
-            <a href={`/play/${g.slug}`} class="card">
-              <span class="art"><span class="emoji">{g.emoji}</span></span>
-              <span class="name">{g.name}</span>
-              <span class="blurb">{g.blurb}</span>
-            </a>
-          </li>
+
+      <a href={`/play/${featured.slug}`} class="feature" style={{ "--a": featured.colors[0], "--b": featured.colors[1] }}>
+        <div class="feature-text">
+          <span class="kicker">Featured</span>
+          <span class="feature-name">{featured.name}</span>
+          <span class="feature-blurb">{featured.blurb}</span>
+          <span class="feature-cta">Play now</span>
+        </div>
+        <span class="feature-emoji">{featured.emoji}</span>
+      </a>
+
+      {recent.length > 0 && (
+        <section>
+          <h2 class="section">Jump back in</h2>
+          <ul class="recent">
+            {recent.map((g) => (
+              <li key={g.slug} style={{ "--a": g.colors[0], "--b": g.colors[1] }}>
+                <a href={`/play/${g.slug}`} class="mini">
+                  <span class="mini-art">{g.emoji}</span>
+                  <span class="mini-name">{g.name}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <div class="filters" role="tablist">
+        {[{ id: "all" as const, name: "All" }, ...categories].map((c) => (
+          <button key={c.id} role="tab" aria-selected={filter === c.id} class={`chip ${filter === c.id ? "on" : ""}`} onClick={() => setFilter(c.id)}>
+            {c.name}
+            <span class="count">{c.id === "all" ? games.length : games.filter((g) => g.category === c.id).length}</span>
+          </button>
         ))}
+      </div>
+
+      <ul class="grid" key={filter}>
+        {shown.map((g, i) => <Card key={g.slug} g={g} i={i} />)}
       </ul>
     </div>
   );

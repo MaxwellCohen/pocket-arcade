@@ -13,12 +13,35 @@ interface Settings {
   difficulty: Difficulty;
 }
 
+const bestKey = (slug: string, s: Settings) => `arcade:best:${slug}:${s.mode}:${s.difficulty}`;
+
+export function readBest(slug: string, s: Settings): number {
+  try {
+    return Number(localStorage.getItem(bestKey(slug, s))) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function haptic(kind: "tap" | "hit" | "big") {
+  try {
+    navigator.vibrate?.(kind === "tap" ? 8 : kind === "hit" ? 20 : [30, 40, 60]);
+  } catch {}
+}
+
 function savedSettings(slug: string): Partial<Settings> {
   try {
     return JSON.parse(localStorage.getItem(`arcade:${slug}`) ?? "{}");
   } catch {
     return {};
   }
+}
+
+function share(name: string, score: number) {
+  const text = `I scored ${score.toLocaleString()} in ${name} on Pocket Arcade!`;
+  const url = location.href;
+  if (navigator.share) navigator.share({ title: name, text, url }).catch(() => {});
+  else navigator.clipboard?.writeText(`${text} ${url}`).catch(() => {});
 }
 
 export function GamePlayer({
@@ -38,6 +61,9 @@ export function GamePlayer({
   const [settings, setSettings] = useState<Settings | null>(null);
   const [playing, setPlaying] = useState(false);
   const [score, setScore] = useState(0);
+  const scoreRef = useRef(0);
+  const [best, setBest] = useState(0);
+  const [newBest, setNewBest] = useState(false);
   const [over, setOver] = useState<string | null>(null);
   const [run, setRun] = useState(0);
 
@@ -62,7 +88,10 @@ export function GamePlayer({
     if (!playing || !game || !settings) return;
     const el = wrap.current!;
     setScore(0);
+    scoreRef.current = 0;
     setOver(null);
+    setNewBest(false);
+    setBest(readBest(slug, settings));
     const canvas = document.createElement("canvas");
     const w = el.clientWidth;
     const h = el.clientHeight;
@@ -83,10 +112,22 @@ export function GamePlayer({
       theme: { a: colors[0], b: colors[1] },
       mode: settings.mode,
       difficulty: settings.difficulty,
-      setScore: (s) => !ended && setScore(s),
+      haptic,
+      setScore: (s) => {
+        if (ended) return;
+        scoreRef.current = s;
+        setScore(s);
+      },
       gameOver: (msg) => {
         if (ended) return;
         ended = true;
+        const prev = readBest(slug, settings);
+        if (scoreRef.current > prev) {
+          localStorage.setItem(bestKey(slug, settings), String(scoreRef.current));
+          setBest(scoreRef.current);
+          setNewBest(prev > 0 || scoreRef.current > 0);
+          haptic("big");
+        }
         setOver(msg ?? "Game over");
       },
     });
@@ -167,6 +208,7 @@ export function GamePlayer({
                   </button>
                 ))}
               </div>
+              {readBest(slug, settings) > 0 && <p class="best-line">Best: {readBest(slug, settings).toLocaleString()}</p>}
               <button class="play-again" onClick={play}>Play</button>
             </div>
           </div>
@@ -176,9 +218,13 @@ export function GamePlayer({
             <div class="panel">
               <p class="big">{over}</p>
               <p class="final">{score}</p>
+              {newBest ? <p class="new-best">★ New best! ★</p> : best > 0 && <p class="run-info">Best: {best.toLocaleString()}</p>}
               <p class="run-info">{modeLabel}{diffLabel}</p>
               <button class="play-again" onClick={() => setRun((r) => r + 1)}>Play again</button>
-              <button class="link-btn" onClick={toMenu}>Change mode</button>
+              <div class="panel-links">
+                <button class="link-btn" onClick={toMenu}>Change mode</button>
+                <button class="link-btn" onClick={() => share(name, score)}>Share</button>
+              </div>
               <a class="home-link" href="/">All games</a>
             </div>
           </div>

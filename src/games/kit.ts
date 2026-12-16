@@ -391,6 +391,9 @@ export class Fx {
   private slowT = 0;
   private zoom = 0;
   private reduced = reducedMotion();
+  /** Particle budget; lowered automatically when frames run long (slow phones). */
+  private cap = MAX_P;
+  private slowFrames = 0;
   /** 0..1 danger vignette level; set each frame by the game. */
   danger = 0;
   time = 0;
@@ -399,6 +402,13 @@ export class Fx {
   step(dt: number) {
     this.time += dt;
     const real = dt;
+    // Adaptive quality: sustained frames over ~22ms halve the particle budget.
+    if (real > 0.022) {
+      if (++this.slowFrames > 45 && this.cap > 80) {
+        this.cap = Math.max(80, this.cap >> 1);
+        this.slowFrames = 0;
+      }
+    } else if (this.slowFrames > 0) this.slowFrames--;
     if (this.stopT > 0) {
       this.stopT -= real;
       dt = 0;
@@ -447,7 +457,7 @@ export class Fx {
   }
 
   private add(x: number, y: number, vx: number, vy: number, life: number, size: number, kind: number, color: string) {
-    if (this.n >= MAX_P) return;
+    if (this.n >= this.cap) return;
     const i = this.n++;
     this.px[i] = x;
     this.py[i] = y;

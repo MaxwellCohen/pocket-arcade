@@ -12,7 +12,20 @@ export function head() {
       { content: "width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no", name: "viewport" },
       { content: "#0d0f1a", name: "theme-color" },
       { content: "yes", name: "mobile-web-app-capable" },
+      { content: "yes", name: "apple-mobile-web-app-capable" },
+      { content: "black-translucent", name: "apple-mobile-web-app-status-bar-style" },
+      { content: "Arcade", name: "apple-mobile-web-app-title" },
     ],
     title: "Pocket Arcade",
+    link: [
+      { rel: "manifest", href: "/manifest.webmanifest" },
+      { rel: "icon", href: "/favicon.png", type: "image/png" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+    ],
+    script: [
+      {
+        children: `if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("/sw.js"));`,
+      },
+    ],
   };
 }

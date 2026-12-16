@@ -30,6 +30,8 @@ export interface GameApi {
   /** Mode id chosen on the start sheet (one of meta.modes). */
   mode: string;
   difficulty: Difficulty;
+  /** Short vibration on phones that support it (tap: light, hit: medium, big: game-changing moment). */
+  haptic(kind: "tap" | "hit" | "big"): void;
   /** Update the score shown in the top bar. */
   setScore(score: number): void;
   /** End the run: shows an overlay with the message and a "Play again" button. */

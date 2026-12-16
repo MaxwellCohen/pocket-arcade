@@ -5,13 +5,14 @@ export const RENDER_MODE = "ssg";
 
 const featured = getGame("strike")!;
 
-function Card({ g, i }: { g: GameInfo; i: number }) {
+function Card({ g, i, best }: { g: GameInfo; i: number; best?: number }) {
   return (
     <li style={{ "--a": g.colors[0], "--b": g.colors[1], "--i": i }}>
       <a href={`/play/${g.slug}`} class="card">
         <span class="art">
           {thumbUrl(g.slug) ? <img class="shot" src={thumbUrl(g.slug)!} alt="" loading={i < 6 ? "eager" : "lazy"} /> : <span class="emoji">{g.emoji}</span>}
           {g.isNew && <span class="tag">NEW</span>}
+          {best ? <span class="best-badge">★ {best.toLocaleString()}</span> : null}
         </span>
         <span class="name">{g.name}</span>
         <span class="blurb">{g.blurb}</span>
@@ -23,11 +24,20 @@ function Card({ g, i }: { g: GameInfo; i: number }) {
 export function Component() {
   const [filter, setFilter] = useState<Category | "all">("all");
   const [recent, setRecent] = useState<GameInfo[]>([]);
+  const [bests, setBests] = useState<Record<string, number>>({});
 
   useEffect(() => {
     try {
       const slugs: string[] = JSON.parse(localStorage.getItem("arcade:recent") ?? "[]");
       setRecent(slugs.map((s) => getGame(s)).filter((g): g is GameInfo => !!g));
+      const b: Record<string, number> = {};
+      for (let k = 0; k < localStorage.length; k++) {
+        const key = localStorage.key(k)!;
+        if (!key.startsWith("arcade:best:")) continue;
+        const slug = key.split(":")[2];
+        b[slug] = Math.max(b[slug] ?? 0, Number(localStorage.getItem(key)) || 0);
+      }
+      setBests(b);
     } catch {}
   }, []);
 
@@ -77,7 +87,7 @@ export function Component() {
       </div>
 
       <ul class="grid" key={filter}>
-        {shown.map((g, i) => <Card key={g.slug} g={g} i={i} />)}
+        {shown.map((g, i) => <Card key={g.slug} g={g} i={i} best={bests[g.slug]} />)}
       </ul>
     </div>
   );

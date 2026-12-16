@@ -177,8 +177,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     paddle(cpu, 43, 42, topHit, coral);
     paddle(player, 547, radius, bottomHit, wide > 0 ? gold : aqua);
     if (!started) {
-      label("PADDLE", 180, 142 + Math.sin(time * 2) * 4, 39, coral);
-      label("DUEL", 180, 186 + Math.sin(time * 2) * 4, 39, aqua);
+      label("PING", 180, 142 + Math.sin(time * 2) * 4, 39, coral);
+      label("SHOWDOWN", 180, 186 + Math.sin(time * 2) * 4, 39, aqua);
       c.globalAlpha = .82 + .18 * Math.sin(time * 4);
       label("Tap to start", 180, 421, 23);
       c.globalAlpha = 1;

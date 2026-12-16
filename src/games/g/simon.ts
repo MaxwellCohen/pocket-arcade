@@ -88,7 +88,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       c.stroke();
     }
     if (phase === "intro") {
-      label("E C H O", 180, 46 + 4 * Math.sin(time * 2), 36);
+      label("COPYCAT PADS", 180, 46 + 4 * Math.sin(time * 2), 30);
       label("Watch the lights, then repeat", 180, 84, 15, "#b6bfec");
     } else {
       label("Level " + sequence.length, 72, 28, 17, "#ced7ff");

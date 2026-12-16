@@ -1,67 +1,51 @@
-import type { StartGame } from "../types";
+import type { GameMeta, StartGame } from "../types";
+import { C, Combo, Fx, TAU, backdrop, hud, powerOrb, powerRow, rrect, text } from "../kit";
 
-const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
+export const meta: GameMeta = {
+  modes: [
+    { id: "classic", name: "Classic", desc: "Run as far as you can. Smash through waves." },
+    { id: "night", name: "Night Run", desc: "Lights out. You only see what your headlamp and beacons show." },
+    { id: "coins", name: "Coin Rush", desc: "60 seconds. Collect coins; crashes cost time, not your life." },
+  ],
+  howTo: ["Tap to jump, tap again in the air to double jump.", "Swipe down to slide under drones.", "Grab coins for streaks and power-ups."],
+};
+
+const DIFF = {
+  easy: { speed: 0.82, gap: 1.2, lives: 3, powGap: 3, powVar: 2, dur: 1.3, lamp: 300, penalty: 3 },
+  normal: { speed: 1, gap: 1, lives: 1, powGap: 5, powVar: 3, dur: 1, lamp: 235, penalty: 4 },
+  hard: { speed: 1.2, gap: 0.86, lives: 1, powGap: 8, powVar: 3, dur: 0.8, lamp: 185, penalty: 6 },
+};
+const RUSH_TIME = 60;
+
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+  const D = DIFF[difficulty];
+  const night = mode === "night", rush = mode === "coins";
   const scale = Math.min(w / 390, h / 315);
   const width = Math.min(820, w / scale), height = Math.min(700, h / scale);
-  const ground = height - Math.min(125, height * .21), mid = width / 2;
-  c.translate((w - width * scale) / 2, (h - height * scale) / 2);
-  c.scale(scale, scale);
-  c.fillStyle = "#0d0f1a";
-  c.fillRect((width - w / scale) / 2, (height - h / scale) / 2, w / scale, h / scale);
-  c.beginPath();
-  c.rect(0, 0, width, height);
-  c.clip();
-  c.textAlign = "center";
-  c.textBaseline = "middle";
-  const mint = "#5bffe1", pink = "#ff668d", gold = "#ffdb68";
-  const sky = c.createLinearGradient(0, 0, 0, height);
-  sky.addColorStop(0, "#0d0f1a");
-  sky.addColorStop(.43, "#282056");
-  sky.addColorStop(.76, "#9b4290");
-  sky.addColorStop(1, "#171832");
+  const ground = height - Math.min(125, height * .21);
+  const fx = new Fx();
+  const combo = new Combo(99, 1e9, 5);
+  const mint = C.good, pink = C.bad, gold = C.gold;
   const sun = c.createLinearGradient(0, ground - 216, 0, ground - 70);
-  sun.addColorStop(0, "#ffda88");
-  sun.addColorStop(1, "#ff629e");
+  sun.addColorStop(0, theme.a);
+  sun.addColorStop(1, theme.b);
   const road = c.createLinearGradient(0, ground, 0, height);
-  road.addColorStop(0, "#252a53");
-  road.addColorStop(1, "#0d0f1a");
-  const stars = Array.from({length: 60}, () => ({ x: Math.random() * width, y: Math.random() * ground }));
+  road.addColorStop(0, C.panel);
+  road.addColorStop(1, C.bgDeep);
   const obstacles: { x: number; width: number; height: number; kind: "gap" | "gate" | "drone" }[] = [];
   const powers = ["Jetpack", "Shield", "Giant mode", "Coin magnet", "Rocket boost"];
-  const icons = ["↑", "⬡", "✚", "∪", "»"], colors = ["#76bcff", mint, "#ff9a55", "#ef93ff", "#ff6697"];
-  const durations = [4, 1, 6, 8, 3], timers = new Float32Array(5);
+  const icons = ["↑", "⬡", "✚", "∪", "»"], colors = [C.info, mint, "#ff9a55", C.violet, C.pink];
+  const durations = [4, 1, 6, 8, 3].map((d, i) => (i === 1 ? d : d * D.dur)), timers = new Float32Array(5);
   const items: { x: number; y: number; kind: number }[] = [];
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const particles = Array.from({ length: 200 }, () => ({
-    x: 0, y: 0, vx: 0, vy: 0, life: 0, color: "", smoke: false,
-  }));
-  let live = 0, freeze = 0;
-  let distance = 0, next = width + 40, pattern = 0, wave = 1, banner = 0;
-  let score = 0, bonus = 0, streak = 0, pop = "", popTime = 0, fever = 0;
-  let pickup = 0, notice = 0, ripple = 1, ringY = 0, ink = mint, smoke = 0, danger = 0;
-  let nextPower = 2, power = 0, travelScore = 0;
+  let distance = 0, next = width + 40, pattern = 0, wave = 1;
+  let score = 0, bonus = 0, coins = 0;
+  let pickup = 0, smoke = 0, danger = 0, lives = D.lives;
+  let nextPower = 2, power = 0, travelScore = 0, timeLeft = RUSH_TIME, inv = 0;
   let altitude = 0, velocity = 0, jumps = 0, buffered = 0, slide = 0, squash = 0;
   let time = 0, last = performance.now(), frame = 0, dust = 0, pointer = -1, fingerY = 0;
-  let started = false, death = 0, shake = 0, fell = false, speed = 215;
+  let ready = 1.15, goShown = false, finish = 0, finishMsg = "";
+  let death = 0, fell = false, speed = 215 * D.speed;
 
-  function burst(x: number, y: number, color: string, count: number, puff = false) {
-    for (let i = 0; i < count && live < particles.length; i++) {
-      const a = Math.random() * 6.29, v = 45 + Math.random() * (count > 25 ? 280 : 90);
-      const p = particles[live++];
-      p.x = x; p.y = y;
-      p.vx = puff ? -speed * .64 : Math.cos(a) * v - 80;
-      p.vy = puff ? Math.sin(a) * 25 : Math.sin(a) * v - 50;
-      p.life = count > 25 ? .85 : .4; p.color = color; p.smoke = puff;
-    }
-  }
-  function impact(y: number, color: string) {
-    ripple = 0; ringY = y; ink = color;
-    burst(75, y, color, 34);
-  }
-  function popup(s: string) {
-    pop = s;
-    popTime = .64;
-  }
   function spawn() {
     pattern++;
     const x = next - distance;
@@ -69,54 +53,62 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     const size = kind === "gap" ? 78 + Math.random() * 32 : kind === "drone" ? 51 : 22 + Math.random() * 20;
     obstacles.push({ x, width: size, kind, height: kind === "gate" ? 26 + Math.random() * 29 : 0 });
     const reward = pattern === nextPower;
-    if (reward) nextPower += 5 + Math.floor(Math.random() * 3);
-    for (let i = -1; i <= 1; i++) {
+    if (reward) nextPower += D.powGap + Math.floor(Math.random() * D.powVar);
+    const span = rush ? 2 : 1;
+    for (let i = -span; i <= span; i++) {
       items.push({ x: x + size / 2 + i * 34, y: ground - (kind === "drone" ? 12 : 105 - Math.abs(i) * 14),
         kind: !i && reward ? power++ % powers.length : -1 });
     }
-    next += size + speed * (Math.max(.91, 1.21 - wave * .034) + Math.random() * .32);
+    next += size + speed * (Math.max(.91, 1.21 - wave * .034) + Math.random() * .32) * D.gap * (rush ? .85 : 1);
   }
 
   function jump() {
-    if (death || timers[0] || timers[4]) return;
-    if (!started) {
-      started = true;
-      banner = 1.1;
-      return;
-    }
+    if (death || finish || ready > 0 || timers[0] || timers[4]) return;
     if (jumps === 2) {
       buffered = .12;
       return;
     }
     slide = 0;
     velocity = jumps ? 480 : 580;
-    burst(75, ground - altitude, jumps ? gold : mint, 10);
+    fx.burst(75, ground - altitude, jumps ? gold : mint, 10, 120);
     jumps++;
   }
   function duck() {
-    if (!started || death || timers[0] || timers[4]) return;
+    if (death || finish || ready > 0 || timers[0] || timers[4]) return;
     slide = .57;
     if (altitude > 0) velocity = -850;
     buffered = 0;
-    burst(64, ground - altitude, mint, 7);
+    fx.burst(64, ground - altitude, mint, 7, 100);
   }
 
   function update(dt: number) {
     const level = 1 + Math.floor(distance / 2600);
     if (level !== wave) {
       wave = level;
-      banner = 1.15;
-      burst(mid, 72, gold, 24);
+      fx.banner("WAVE " + wave, theme.a);
+      fx.burst(width / 2, 72, gold, 24);
     }
-    const cruising = Math.min(415, 215 + (wave - 1) * 23 + (distance % 2600) * .011);
+    const cruising = Math.min(415, 215 + (wave - 1) * 23 + (distance % 2600) * .011) * D.speed;
     speed = cruising * (timers[4] ? 1.85 : 1);
     distance += speed * dt;
-    travelScore += speed * dt * (fever > 0 ? .2 : .1);
-    banner -= dt;
+    if (!rush) travelScore += speed * dt * (combo.fever > 0 ? .2 : .1) / D.speed;
     slide = Math.max(0, slide - dt);
     squash = Math.max(0, squash - dt);
+    inv = Math.max(0, inv - dt);
+    combo.tick(dt);
     for (let j = 0; j < timers.length; j++) if (j !== 1) timers[j] = Math.max(0, timers[j] - dt);
     buffered -= dt;
+    if (rush) {
+      timeLeft -= dt;
+      if (timeLeft <= 0) {
+        timeLeft = 0;
+        finish = .9;
+        finishMsg = "Time! " + coins + " coins";
+        fx.banner("TIME!", C.warn);
+        fx.flash(C.warn);
+        return;
+      }
+    }
     if (timers[0]) {
       altitude += (Math.min(141, ground - 110) + 5 * Math.sin(time * 5) - altitude) * (1 - Math.exp(-dt * 10));
       jumps = 1;
@@ -127,7 +119,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       if (altitude <= 0) {
         altitude = jumps = velocity = 0;
         squash = .14;
-        burst(72, ground, "#c8c4ff", 7);
+        fx.burst(72, ground, "#c8c4ff", 7, 100);
         if (buffered > 0) {
           buffered = 0;
           jump();
@@ -137,11 +129,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     dust -= dt;
     smoke -= dt;
     if ((timers[0] || timers[4]) && smoke <= 0) {
-      burst(55, ground - altitude - (timers[0] ? 2 : 19), "#c2b9fa", 2, true);
+      fx.burst(55, ground - altitude - (timers[0] ? 2 : 19), "#c2b9fa", 2, 70);
       smoke = .035;
     }
     if (!altitude && dust < 0) {
-      burst(60, ground - 4, "#a1a5fb", slide ? 3 : 1);
+      fx.burst(60, ground - 4, "#a1a5fb", slide ? 3 : 1, 60);
       dust = .065;
     }
     if (next - distance <= width + 50) spawn();
@@ -155,17 +147,21 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       const reach = timers[2] || item.kind >= 0 ? 32 : 21;
       if (Math.abs(item.x - 75) < reach && Math.abs(item.y - center) < body / 2 + (item.kind >= 0 ? 18 : 9)) {
         if (item.kind < 0) {
-          const multiplier = Math.min(5, 1 + Math.floor(streak++ / 5));
-          if (streak % 12 === 0) fever = 5;
-          const value = (fever > 0 ? 20 : 10) * multiplier;
+          const multiplier = Math.min(5, 1 + Math.floor(combo.count / 5));
+          combo.hit();
+          if (combo.count % 12 === 0) {
+            combo.fever = 5;
+            fx.banner("FEVER!", C.gold);
+          }
+          coins++;
+          const value = (combo.fever > 0 ? 20 : 10) * multiplier;
           bonus += value;
-          popup("+" + value + (multiplier > 1 ? "  ×" + multiplier : ""));
-          burst(item.x, item.y, gold, 9);
+          fx.popup(item.x, item.y - 18, "+" + value + (multiplier > 1 ? " x" + multiplier : ""), combo.fever > 0 ? C.warn : gold);
+          fx.burst(item.x, item.y, gold, 9);
         } else {
           pickup = item.kind;
           timers[pickup] = durations[pickup];
-          notice = 1.12;
-          impact(center, colors[pickup]);
+          fx.pickup(75, center, powers[pickup], colors[pickup]);
           if (pickup === 0 || pickup === 4) {
             slide = buffered = 0;
             if (pickup === 4) altitude = velocity = jumps = 0;
@@ -173,7 +169,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
         }
         items.splice(i, 1);
       } else if (item.x < 0) {
-        if (item.kind < 0) streak = 0;
+        if (item.kind < 0) combo.reset();
         items.splice(i, 1);
       }
     }
@@ -194,25 +190,38 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       if (!hit) continue;
       if (smash) {
         if (b.kind !== "gap") {
-          freeze = .045;
-          shake = .17;
-          impact(center, timers[4] ? colors[4] : colors[2]);
-          burst(b.x, ground - 28, pink, 26);
-          bonus += fever > 0 ? 50 : 25;
+          fx.hitStop(.045);
+          fx.impact(75, center, timers[4] ? colors[4] : colors[2], .7);
+          fx.burst(b.x, ground - 28, pink, 26);
+          bonus += combo.fever > 0 ? 50 : 25;
         }
         obstacles.splice(i, 1);
         continue;
       }
-      shake = .31;
-      freeze = .065;
-      impact(center, timers[1] ? mint : pink);
+      if (inv > 0) continue;
+      fx.impact(75, center, timers[1] ? mint : pink, 1.4);
       if (timers[1]) {
         timers[1] = 0;
-        popup("Saved!");
+        fx.popup(75, center - 30, "SAVED!", C.good, true);
+        obstacles.splice(i, 1);
+      } else if (rush) {
+        timeLeft = Math.max(1, timeLeft - D.penalty);
+        inv = 1;
+        combo.reset();
+        fx.flash(C.bad);
+        fx.popup(75, center - 30, "-" + D.penalty + "s", C.bad, true);
+        obstacles.splice(i, 1);
+      } else if (--lives > 0) {
+        inv = 1.2;
+        combo.reset();
+        fx.flash(C.bad);
+        fx.popup(75, center - 30, "OUCH!", C.bad, true);
         obstacles.splice(i, 1);
       } else {
         death = .88;
         fell = b.kind === "gap";
+        fx.slowMo(.5);
+        fx.flash(C.bad);
         break;
       }
     }
@@ -220,32 +229,23 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     if (total !== score) setScore(score = total);
   }
 
-  function label(s: string, x: number, y: number, size: number, color = "#fff") {
-    c.font = "800 " + size + "px system-ui";
-    c.fillStyle = color;
-    c.fillText(s, x, y);
-  }
   function rect(x: number, y: number, a: number, b: number, r: number, color: string) {
-    c.beginPath();
-    c.roundRect(x, y, a, b, r);
+    rrect(c, x, y, a, b, r);
     c.fillStyle = color;
     c.fill();
   }
-  function skyline(offset: number) {
-    c.fillStyle = sky;
-    c.fillRect(-10, -10, width + 20, height + 20);
-    if (wave > 1 || fever > 0 || notice > 1.04 && !reduced) {
-      c.fillStyle = notice > 1.04 && !reduced ? colors[pickup] + "31" :
-        fever > 0 ? "#ff883a30" : colors[wave % 5] + "16";
+  function scenery(offset: number) {
+    if (wave > 1 || combo.fever > 0) {
+      c.fillStyle = combo.fever > 0 ? "#ffc94d22" : colors[wave % 5] + "16";
       c.fillRect(-10, -10, width + 20, height + 20);
     }
-    c.fillStyle = "#e0dfff80";
-    for (const star of stars) c.fillRect((star.x + width - offset * .025 % width) % width, star.y, 1.6, 1.6);
     c.fillStyle = sun;
+    c.globalAlpha = .85;
     c.beginPath();
-    c.arc(width * .75, ground - 140, 65, 0, Math.PI * 2);
+    c.arc(width * .75, ground - 140, 65, 0, TAU);
     c.fill();
-    c.fillStyle = "#362b67";
+    c.globalAlpha = 1;
+    c.fillStyle = "#2a2358";
     c.beginPath();
     c.moveTo(-20, ground);
     for (let i = -1; i < width / 90 + 3; i++) {
@@ -272,8 +272,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     }
     c.fillStyle = road;
     c.fillRect(-10, ground, width + 20, height - ground + 10);
-    c.fillStyle = "#7589ff";
-    c.fillRect(-10, ground, width + 20, 4);
+    c.fillStyle = theme.a;
+    c.fillRect(-10, ground, width + 20, 3);
     c.fillStyle = "#5962a8";
     for (let i = -offset % 46; i < width; i += 46) c.fillRect(i, ground + 13, 22, 3);
   }
@@ -283,6 +283,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     c.save();
     const fall = death ? .88 - death : 0;
     c.translate(75 - trail * 17, ground - altitude + (fell ? fall * fall * 410 : 0));
+    if (inv > 0 && Math.sin(time * 40) > 0) c.globalAlpha = .35;
     if (trail) c.globalAlpha = .32 - trail * .065;
     if (death) {
       c.globalAlpha = Math.min(1, death * 1.9);
@@ -297,11 +298,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       }
     }
     if (timers[1]) {
-      c.fillStyle = "#5bffe127";
+      c.fillStyle = "#39ff8827";
       c.strokeStyle = mint;
       c.lineWidth = 2;
       c.beginPath();
-      c.arc(0, -18, 27 + 2 * Math.sin(time * 6), 0, 6.29);
+      c.arc(0, -18, 27 + 2 * Math.sin(time * 6), 0, TAU);
       c.fill();
       c.stroke();
     }
@@ -331,17 +332,36 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     c.restore();
   }
 
-  function draw(dt: number) {
-    c.save();
-    if (!reduced) {
-      c.translate(shake * (16 * Math.sin(time * 98) - 16), shake * (15 * Math.cos(time * 74) - ground * .055));
-      c.scale(1 + shake * .055, 1 + shake * .055);
+  function drawItems() {
+    for (const item of items) {
+      if (item.kind < 0) {
+        const r = 3 + Math.abs(Math.cos(time * 5 + item.x * .01)) * 5;
+        if (night) {
+          c.globalAlpha = .28;
+          rect(item.x - r - 5, item.y - 14, r * 2 + 10, 28, r + 5, gold);
+          c.globalAlpha = 1;
+        }
+        rect(item.x - r, item.y - 9, r * 2, 18, r, gold);
+        rect(item.x - 1, item.y - 5, 2, 10, 1, "#fff8cf");
+      } else powerOrb(c, item.x, item.y, 17, icons[item.kind], colors[item.kind], time);
     }
-    const offset = started ? distance : time * 38;
-    skyline(offset);
+  }
+
+  function draw() {
+    backdrop(c, w, h, time, theme, { level: wave, pulse: combo.fever > 0 ? 1 : 0 });
+    c.save();
+    c.translate((w - width * scale) / 2, (h - height * scale) / 2);
+    c.scale(scale, scale);
+    c.beginPath();
+    c.rect(0, 0, width, height);
+    c.clip();
+    c.save();
+    fx.camera(c, width / 2, height / 2);
+    const offset = distance;
+    scenery(offset);
     for (const b of obstacles) {
       if (b.kind === "gap") {
-        c.fillStyle = "#0d0f1a";
+        c.fillStyle = C.bgDeep;
         c.fillRect(b.x, ground, b.width, height - ground + 10);
         c.fillStyle = pink;
         c.fillRect(b.x - 4, ground, 4, 24);
@@ -349,114 +369,65 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       } else if (b.kind === "drone") {
         rect(b.x, ground - 60, b.width, 36, 11, pink);
         rect(b.x + 6, ground - 55, b.width - 12, 16, 6, "#491e4a");
-        label("↓", b.x + b.width / 2, ground - 46, 16);
+        text(c, "↓", b.x + b.width / 2, ground - 46, 16);
       } else {
-        rect(b.x, ground - b.height, b.width, b.height, 5, "#bf4273");
+        rect(b.x, ground - b.height, b.width, b.height, 5, "#bf3a58");
         rect(b.x, ground - b.height, b.width, 7, 3, pink);
-        label("↑", b.x + b.width / 2, ground - b.height / 2 + 3, 15);
+        text(c, "↑", b.x + b.width / 2, ground - b.height / 2 + 3, 15);
       }
     }
-    for (const item of items) {
-      if (item.kind < 0) {
-        const r = 3 + Math.abs(Math.cos(time * 5 + item.x * .01)) * 5;
-        rect(item.x - r, item.y - 9, r * 2, 18, r, gold);
-        rect(item.x - 1, item.y - 5, 2, 10, 1, "#fff8cf");
-      } else {
-        const color = colors[item.kind], r = 20 + 2 * Math.sin(time * 6);
-        rect(item.x - r, item.y - r, r * 2, r * 2, r, color + "4a");
-        rect(item.x - 14, item.y - 14, 28, 28, 10, color);
-        label(icons[item.kind], item.x, item.y, 21, "#121b31");
-      }
-    }
-    if (timers[4] && !reduced) for (let j = 4; j >= 1; j--) runner(offset - j * 8, j);
-    c.save();
-    if (ripple < .4) {
-      c.strokeStyle = ink;
-      c.lineWidth = 3;
-      c.globalAlpha = 1 - ripple * 2.5;
-      c.beginPath(); c.arc(75, ringY, 15 + ripple * 198, 0, 6.29); c.stroke();
-    }
-    c.globalCompositeOperation = "lighter";
-    for (let i = live - 1; i >= 0; i--) {
-      const p = particles[i];
-      p.x += p.vx * dt;
-      p.y += (p.vy += 360 * dt) * dt;
-      c.globalAlpha = Math.min(1, p.life * 3);
-      c.fillStyle = p.color;
-      if (p.smoke) {
-        c.globalAlpha = p.life * .48;
-        c.beginPath(); c.arc(p.x, p.y, 12 - 20 * p.life, 0, 6.29); c.fill();
-      } else if (i % 3) {
-        c.strokeStyle = p.color;
-        c.lineWidth = 2;
-        c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x - p.vx * .03, p.y - p.vy * .03); c.stroke();
-      } else c.fillRect(p.x, p.y, 5, 5);
-      if ((p.life -= dt) <= 0) {
-        particles[i] = particles[--live];
-        particles[live] = p;
-      }
-    }
-    c.restore();
-    if (danger && !reduced) {
-      c.globalAlpha = danger * .35;
-      c.lineWidth = 10; c.strokeStyle = pink;
-      c.strokeRect(0, 0, width, height);
-      c.globalAlpha = 1;
-    }
+    if (!night) drawItems();
+    if (timers[4]) for (let j = 4; j >= 1; j--) runner(offset - j * 8, j);
     runner(offset);
-    if (!started) {
-      const title = ground * .23;
-      label("DASH PANTS", mid, title + Math.sin(time * 2) * 4, 34, mint);
-      c.globalAlpha = .81 + Math.sin(time * 4) * .19;
-      label("Tap to start", mid, title + 48, 22);
+    if (night) {
+      const R = D.lamp * (1 + Math.sin(time * 9) * .02);
+      const cy = ground - altitude - 22;
+      const g = c.createRadialGradient(75 + R * .3, cy, R * .15, 75 + R * .3, cy, R);
+      g.addColorStop(0, "rgba(4,5,12,0)");
+      g.addColorStop(.7, "rgba(4,5,12,.55)");
+      g.addColorStop(1, "rgba(4,5,12,.95)");
+      c.fillStyle = g;
+      c.fillRect(-10, -10, width + 20, height + 20);
+      drawItems();
+      for (const b of obstacles) {
+        const blink = .55 + .45 * Math.sin(time * 8 + b.x * .05);
+        const bx = b.kind === "gap" ? [b.x, b.x + b.width] : [b.x + b.width / 2];
+        const by = b.kind === "gap" ? ground + 4 : b.kind === "drone" ? ground - 66 : ground - b.height - 8;
+        for (const x of bx) {
+          c.globalAlpha = .25 * blink;
+          c.fillStyle = pink;
+          c.beginPath(); c.arc(x, by, 11, 0, TAU); c.fill();
+          c.globalAlpha = blink;
+          c.beginPath(); c.arc(x, by, 4, 0, TAU); c.fill();
+        }
+      }
       c.globalAlpha = 1;
-      label("Tap twice to double jump  ·  Swipe down to slide", mid, ground + 40, 14, "#d8defb");
-    } else {
-      label("Wave " + wave, 57, 28, 17, mint);
-      label("Streak " + streak, width - 66, 28, 17, gold);
-      if (notice > 0) {
-        label(powers[pickup] + "!", mid, 58, 23, colors[pickup]);
-      } else if (banner > 0) {
-        c.globalAlpha = Math.min(1, banner * 3);
-        label("Wave " + wave, mid, 67 - banner * 10, 25);
-        c.globalAlpha = 1;
-      }
-      if (popTime > 0) {
-        c.globalAlpha = Math.min(1, popTime * 4);
-        c.save();
-        c.translate(94, Math.max(89, ground - 163 + popTime * 40));
-        const punch = Math.max(0, popTime - .45);
-        c.rotate(reduced ? 0 : -punch * .45);
-        label(pop, 0, 0, 16 + Math.min(5, streak / 5) + punch * 29, fever > 0 ? "#ffad59" : gold);
-        c.restore();
-        c.globalAlpha = 1;
-      }
-      let active = fever > 0 ? 1 : 0, slot = 0;
-      for (const timer of timers) if (timer > 0) active++;
-      if (!active) label("Tap to jump  ·  Swipe ↓ to slide", mid, ground + 40, 15, "#bfc9f0");
-      for (let i = 0; i <= 5; i++) {
-        const left = i === 5 ? fever : timers[i];
-        if (left <= 0) continue;
-        const step = Math.min(94, (width - 10) / active), x = mid + (slot++ - (active - 1) / 2) * step;
-        const hue = i === 5 ? gold : colors[i];
-        const text = i === 5 ? "FEVER ×2" : icons[i] + (i === 1 ? " Shield" : " " + Math.ceil(left) + "s");
-        label(text, x, ground + 35, 14, hue);
-        rect(x - step * .39, ground + 48, step * .78, 4, 2, hue + "36");
-        rect(x - step * .39, ground + 48, step * .78 * left / (i === 5 ? 5 : durations[i]), 4, 2, hue);
-      }
     }
+    fx.drawWorld(c);
+    c.restore();
+    const pr: { icon: string; color: string; frac: number }[] = [];
+    for (let i = 0; i < 5; i++) if (timers[i] > 0) pr.push({ icon: icons[i], color: colors[i], frac: i === 1 ? 1 : timers[i] / durations[i] });
+    if (combo.fever > 0) pr.push({ icon: "x2", color: C.gold, frac: combo.fever / 5 });
+    const mult = Math.min(5, 1 + Math.floor(combo.count / 5));
+    const secs = Math.ceil(timeLeft);
+    const below = hud(c, width, theme, {
+      left: "Wave " + wave,
+      center: rush ? Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0") : Math.floor(distance / 10) + " m",
+      right: rush ? (combo.fever > 0 ? "FEVER x2" : "x" + mult + " · " + coins) : undefined,
+      lives: rush ? undefined : { n: lives, max: D.lives },
+    });
+    if (pr.length) powerRow(c, width / 2, below + 12, pr);
+    if (!pr.length && ready <= 0 && distance < 1800) text(c, "TAP TO JUMP  ·  SWIPE DOWN TO SLIDE", width / 2, ground + 40, 13, C.muted, { alpha: .8 });
+    fx.drawOverlay(c, width, height);
     c.restore();
   }
 
   function tick(now: number) {
     const elapsed = Math.min(.035, (now - last) / 1000);
-    const dt = freeze > 0 ? 0 : elapsed * (death > .62 ? .5 : 1);
-    freeze -= elapsed;
-    notice -= dt; ripple += dt; fever -= dt;
     last = now;
+    const dt = fx.step(elapsed);
     time += dt;
-    shake = Math.max(0, shake - dt);
-    popTime -= dt;
+    fx.danger = Math.max(danger, rush && !finish && timeLeft < 8 ? .6 : 0);
     if (death) {
       death -= dt;
       if (death <= 0) {
@@ -464,14 +435,26 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
         gameOver(fell ? "Mind the gap!" : "Run over · Wave " + wave);
         return;
       }
-    } else if (started) update(dt);
-    draw(dt);
+    } else if (finish) {
+      finish -= dt;
+      if (finish <= 0) {
+        cleanup();
+        gameOver(finishMsg);
+        return;
+      }
+    } else if (ready > 0) {
+      ready -= elapsed;
+      if (!goShown && ready < .55) {
+        goShown = true;
+        fx.banner("GO!", C.good);
+      }
+    } else update(dt);
+    draw();
     frame = requestAnimationFrame(tick);
   }
   function tap(e: PointerEvent) {
     e.preventDefault();
     if (e.type === "pointerdown") {
-      if (!started) return jump();
       if (pointer !== -1) return;
       pointer = e.pointerId;
       fingerY = e.clientY;
@@ -500,6 +483,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   }
   for (const event of events) canvas.addEventListener(event, tap);
   window.addEventListener("keydown", key);
+  fx.banner("READY", C.warn);
   frame = requestAnimationFrame(tick);
   return cleanup;
 };

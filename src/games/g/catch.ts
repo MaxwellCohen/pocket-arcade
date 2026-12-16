@@ -1,12 +1,31 @@
-import type { StartGame } from "../types";
+import type { GameMeta, StartGame } from "../types";
+import { C, Fx, backdrop, hud, powerOrb, powerRow, text } from "../kit";
 
-const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
+export const meta: GameMeta = {
+  modes: [
+    { id: "classic", name: "Classic", desc: "Catch fruit, dodge bombs. Miss too many and it's over." },
+    { id: "zen", name: "Zen", desc: "No bombs, no lives. Relax for two minutes." },
+    { id: "rush", name: "60s Rush", desc: "Race the clock. Bombs cost you 5 seconds." },
+  ],
+  howTo: ["Drag left and right to move the basket.", "Catch fruit, skip the bombs.", "Grab glowing power-ups for a boost."],
+};
+
+// lives: Classic hearts; speed/spawn scale the fall; bomb is the bomb odds
+// multiplier; power is seconds between power-ups; basket scales its width.
+const DIFF = {
+  easy: { lives: 5, speed: .8, spawn: 1.25, bomb: .6, power: 10, basket: 1.15 },
+  normal: { lives: 3, speed: 1, spawn: 1, bomb: 1, power: 15, basket: 1 },
+  hard: { lives: 2, speed: 1.22, spawn: .82, bomb: 1.4, power: 24, basket: .88 },
+};
+
+const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+  const D = DIFF[difficulty];
   const scale = Math.min(w / 360, h / 480);
   const height = Math.min(780, h / scale);
   const left = (w - 360 * scale) / 2, top = (h - height * scale) / 2;
   const mid = height / 2;
   canvas.style.touchAction = "none";
-  ctx.fillStyle = "#0d0f1a";
+  ctx.fillStyle = C.bg;
   ctx.fillRect(0, 0, w, h);
   ctx.save();
   ctx.translate(left, top);
@@ -14,37 +33,16 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
   ctx.beginPath();
   ctx.rect(0, 0, 360, height);
   ctx.clip();
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
 
-  let frame = 0, last = performance.now(), time = 0, shake = 0, flash = 0;
+  const fx = new Fx();
+  let frame = 0, last = performance.now(), time = 0;
   const rand = Math.random;
   const tau = Math.PI * 2;
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let stop = 0, slowMo = 0, pulse = 0, kick = 0, fever = 0;
-  let message = "", tint = "#ffffff", notice = 0;
-
-  function announce(name: string, color: string, px: number, py: number) {
-    message = name + "!";
-    tint = color;
-    notice = 1.05;
-    flash = .12;
-    burst(px, py, color, 22);
-  }
-
-  function impact(px: number, big = false) {
-    shake = big ? 8 : 5;
-    kick = (180 - px) / 45;
-    stop = big ? .07 : .045;
-    if (big) slowMo = .23;
-    pulse = 1;
-  }
-
-  function label(text: string, x: number, y: number, size: number, color = "#f8faff") {
-    ctx.font = "800 " + size + "px system-ui";
-    ctx.fillStyle = color;
-    ctx.fillText(text, x, y);
-  }
+  let pulse = 0, fever = 0;
+  const classic = mode === "classic";
+  const timed = mode !== "classic";
+  const total = mode === "rush" ? 60 : 120;
+  let timeLeft = total, ready = 1.1;
 
   function box(x: number, y: number, width: number, height: number, r: number, color: string | CanvasGradient) {
     ctx.fillStyle = color;
@@ -60,31 +58,7 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     ctx.fill();
   }
 
-  const accent = "#ffcb68";
-  const sky = ctx.createRadialGradient(180, mid * .75, 15, 180, mid, mid * 1.25);
-  sky.addColorStop(0, "#42264a");
-  sky.addColorStop(.75, "#15182c");
-  sky.addColorStop(1, "#0d0f1a");
-
-  function background(dt: number) {
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, 360, height);
-    ctx.fillStyle = fever ? "#ff568e24" : ["#65fff210", "#9b6eff16", "#ff926b12"][wave % 3];
-    ctx.globalAlpha = .45 + pulse * .55;
-    ctx.fillRect(0, 0, 360, height);
-    ctx.globalAlpha = 1;
-    for (let i = 1; i <= 45; i++) {
-      const y = (i * 139 + time * (3 + i % 9)) % height;
-      dot((i * 223) % 360, y, 1 + i % 3 * .55, i % 4 ? "#ffffff25" : accent + "50");
-    }
-    shake = Math.max(0, shake - dt * 30);
-    ctx.save();
-    if (shake && !reduced) {
-      ctx.translate(180 + (rand() - .5) * shake + kick * pulse, mid + (rand() - .5) * shake);
-      ctx.scale(1 + shake * .002, 1 + shake * .002);
-      ctx.translate(-180, -mid);
-    }
-  }
+  const accent = theme.a;
 
   const rim = height - 62;
   const fruit = ["🍎", "🍊", "🍐", "🍓", "🍇"];
@@ -97,196 +71,97 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     freeze: ["Freeze", "❄", "#91eaff", 2],
     clock: ["Slow time", "⏱", "#ffcb68", 5],
     magnet: ["Magnet", "🧲", "#ff8c76", 6],
-    fever: ["Fever ×2", "×2", "#ffda57", 5]
+    fever: ["Fever", "×2", "#ffda57", 5]
   } as const;
   type Boost = keyof typeof boosts;
   const types = Object.keys(boosts) as Boost[];
   const active = Object.fromEntries(types.map(k => [k, 0])) as Record<Boost, number>;
-  const danger = ctx.createRadialGradient(180, mid, 90, 180, mid, mid * 1.13);
-  danger.addColorStop(0, "#ff274000");
-  danger.addColorStop(1, "#ff274081");
-
   function power(k: Boost, px: number, py: number) {
     const [name, , color, duration] = boosts[k];
     active[k] = duration;
     if (k === "fever") fever = duration;
-    announce(name, color, px, py);
-    impact(px, k === "fever");
+    fx.pickup(px, py, name, color);
+    if (k === "fever") fx.impact(px, py, color, 1);
+    pulse = 1;
   }
 
   function meters() {
-    let count = 0;
-    for (const k of types) if (active[k]) count++;
-    let x = 180 - count * 21;
+    const items = [];
     for (const k of types) {
       if (!active[k]) continue;
       const [, icon, color, duration] = boosts[k];
-      box(x + 2, 53, 38, 24, 9, "#0b1026db");
-      label(icon, x + 21, 63, 15, color);
-      box(x + 5, 72, 32 * active[k] / duration, 3, 1.5, color);
-      x += 42;
+      items.push({ icon, color, frac: active[k] / duration });
     }
-  }
-
-  function aura(x: number, y: number, color: string, r: number) {
-    ctx.globalCompositeOperation = "lighter";
-    dot(x, y, r + 6 + 2 * Math.sin(time * 6), color + "22");
-    dot(x, y, r + 2, color + "44");
-    ctx.globalCompositeOperation = "source-over";
+    if (items.length) powerRow(ctx, 180, 71, items);
   }
 
   type Kind = "fruit" | "gold" | "bomb" | Boost;
   type Drop = { kind: Kind; x: number; y: number; index: number; bonus?: boolean };
   const drops: Drop[] = [];
-  const width = () => active.wide ? 62 : 42;
+  const width = () => (active.wide ? 62 : 42) * D.basket;
   const offset = () => active.double ? width() + 3 : 0;
   const clamp = (v: number) => Math.max(width() + offset(), Math.min(360 - width() - offset(), v));
-  let x = 180, target = 180, lives = 3, squash = 0;
-  let nextPower = 3, powerIndex = Math.floor(rand() * 5), rainDrop = 0, shock = 0, explosion = 0;
+  let x = 180, target = 180, lives = classic ? D.lives : 0, squash = 0;
+  let nextPower = 3 * D.power / 15, powerIndex = Math.floor(rand() * 5), rainDrop = 0, shock = 0, explosion = 0;
   const weave = ctx.createLinearGradient(0, 0, 0, 34);
   weave.addColorStop(0, "#ffad55");
   weave.addColorStop(1, "#be513a");
 
-  const sparks = Array.from({ length: 220 }, () => ({
-    x: 0, y: 0, vx: 0, vy: 0, life: 0, color: "", kind: 0
-  }));
-  let live = 0;
-  const labels: { text: string; x: number; y: number; life: number; color: string }[] = [];
-
-  function burst(x: number, y: number, color: string, count: number, smoke = false) {
-    for (let i = 0; i < count && live < sparks.length; i++) {
-      const a = rand() * tau, v = 35 + rand() * 170;
-      const s = sparks[live++];
-      s.x = x;
-      s.y = y;
-      s.vx = Math.cos(a) * v;
-      s.vy = Math.sin(a) * v - 55;
-      s.life = .35 + rand() * .4;
-      s.color = i % 4 ? color : "#ffffff";
-      s.kind = smoke ? 3 : i % 3;
-    }
-  }
-
-  function float(text: string, x: number, y: number, color: string) {
-    labels.push({ text, x: Math.max(44, Math.min(316, x)), y: Math.max(92, y), color, life: .78 });
-  }
-
-  function effects(dt: number) {
-    for (let i = live - 1; i >= 0; i--) {
-      const s = sparks[i];
-      if ((s.life -= dt) <= 0) {
-        sparks[i] = sparks[--live];
-        sparks[live] = s;
-        continue;
-      }
-      if (s.kind === 3) {
-        s.x += s.vx * dt * .35;
-        s.y += -40 * dt;
-        ctx.globalAlpha = s.life * .35;
-        dot(s.x, s.y, 16 - s.life * 15, s.color);
-        continue;
-      }
-      s.x += s.vx * dt;
-      s.y += s.vy * dt;
-      s.vy += 430 * dt;
-      ctx.globalAlpha = Math.min(1, s.life * 3);
-      if (!s.kind) {
-        ctx.beginPath();
-        ctx.moveTo(s.x, s.y);
-        ctx.lineTo(s.x - s.vx * .045, s.y - s.vy * .045);
-        ctx.strokeStyle = s.color;
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      } else dot(s.x, s.y, 1 + s.life * 6, s.color);
-    }
-    for (let i = labels.length - 1; i >= 0; i--) {
-      const p = labels[i];
-      if ((p.life -= dt) <= 0) { labels.splice(i, 1); continue; }
-      p.y -= 48 * dt;
-      ctx.globalAlpha = Math.min(1, p.life * 4);
-      const punch = reduced ? 0 : Math.max(0, 1 - Math.abs(p.life - .68) * 8);
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(-.09 * punch);
-      const size = 17 + 6 * punch + Math.min(combo, 6);
-      label(p.text, 0, 2, size, "#0d0f1a");
-      label(p.text, 0, 0, size, fever && p.text.startsWith("+") ? "#ffe257" : p.color);
-      ctx.restore();
-    }
-    if (notice > 0) {
-      ctx.globalAlpha = Math.min(1, notice * 5);
-      box(79, 79, 202, 26, 11, "#0c112bdd");
-      label(message, 180, 92, 14, tint);
-      notice -= dt;
-    }
-    if (flash > 0 && !reduced) {
-      ctx.globalAlpha = flash;
-      ctx.fillStyle = notice > 0 ? tint : "#ffffff";
-      ctx.fillRect(0, 0, 360, height);
-      flash = Math.max(0, flash - dt * 1.5);
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  let running = false, ending = "", delay = 0, score = 0, wave = 1, banner = 0;
+  let ending = "", delay = 0, score = 0, wave = 1;
 
   function finish(message: string, x: number, y: number) {
     ending = message;
     delay = .85;
-    impact(x, true);
-    flash = .18;
-    burst(x, y, "#ff6187", 70);
-    burst(x, y, accent, 36);
-  }
-
-  function title(name: string, hint: string) {
-    const y = mid - 4 + 4 * Math.sin(time * 2);
-    label(name, 180, y + 4, 41, "#070b1f");
-    label(name, 180, y, 41);
-    label(hint, 180, mid + 39, 15, "#d9e3ff");
-    const pulse = Math.sin(time * 4);
-    box(92 - pulse * 3, mid + 73 - pulse * 3, 176 + pulse * 6, 58 + pulse * 6, 28, accent + "2b");
-    box(98, mid + 79, 164, 46, 23, accent);
-    label("Tap to start", 180, mid + 102, 18, "#10152b");
+    fx.impact(x, y, C.bad, 1.4);
+    fx.flash(C.bad);
+    fx.burst(x, y, accent, 36);
+    fx.danger = 0;
   }
 
   function tick(now: number) {
     const real = Math.min(.05, (now - last) / 1000);
     last = now;
-    if (stop > 0 && !reduced) {
-      stop -= real;
-      frame = requestAnimationFrame(tick);
-      return;
-    }
-    const dt = slowMo > 0 && !reduced ? real * .5 : real;
-    slowMo -= real;
+    const dt = fx.step(real);
     pulse = Math.max(0, pulse - dt * 2);
     fever = Math.max(0, fever - dt);
     time += dt;
     shock = Math.max(0, shock - dt * 2);
-    if (running && !ending) {
+    if (ready > 0) {
+      const before = ready;
+      ready -= real;
+      if (before > .55 && ready <= .55) fx.banner("GO!", C.good);
+    } else if (!ending) {
       for (const k of types) active[k] = Math.max(0, active[k] - dt);
       update(dt);
+      if (timed && !ending) {
+        timeLeft -= dt;
+        fx.danger = mode === "rush" && timeLeft < 10 ? (10 - timeLeft) / 10 : 0;
+        if (timeLeft <= 0) {
+          timeLeft = 0;
+          finish(mode === "rush" ? "Time's up!" : "Session complete", x, rim);
+        }
+      } else if (classic) fx.danger = lives === 1 ? 1 : 0;
     }
-    background(dt);
-    if (lives === 1) {
-      ctx.globalAlpha = reduced ? .24 : .34 + .18 * Math.sin(time * 7);
-      ctx.fillStyle = danger;
+    backdrop(ctx, 360, height, time, theme, { level: wave, pulse });
+    if (fever > 0) {
+      ctx.fillStyle = "#ff568e24";
       ctx.fillRect(0, 0, 360, height);
-      ctx.globalAlpha = 1;
     }
+    ctx.save();
+    fx.camera(ctx, 180, mid);
     draw();
-    if (running) meters();
-    if (banner > 0 && !ending && notice <= 0) {
-      banner = Math.max(0, banner - dt);
-      ctx.globalAlpha = Math.min(1, banner * 3);
-      box(117, 78, 126, 28, 14, "#090e24db");
-      label("Wave " + wave, 180, 92, 16, accent);
-      ctx.globalAlpha = 1;
-    }
-    effects(ending ? dt * .6 : dt);
+    fx.drawWorld(ctx);
     ctx.restore();
-    if (ending && (delay -= dt) <= 0) {
+    const secs = Math.ceil(timeLeft);
+    hud(ctx, 360, theme, {
+      left: "Wave " + wave,
+      center: timed ? Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0") : combo > 1 ? combo + " combo" : "",
+      right: "×" + multiplier,
+      lives: classic ? { n: lives, max: D.lives } : undefined,
+    });
+    meters();
+    fx.drawOverlay(ctx, 360, height);
+    if (ending && (delay -= real) <= 0) {
       gameOver(ending);
       return;
     }
@@ -294,40 +169,28 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
   }
 
   let elapsed = 0, next = 0, combo = 0, multiplier = 1;
-  function begin() {
-    if (running) return;
-    running = true;
-    banner = 1.2;
-  }
-
   function advance(dt: number) {
     elapsed += dt;
     if (elapsed >= 16) {
       wave++;
       elapsed -= 16;
-      banner = 1.2;
+      fx.banner("WAVE " + wave, accent);
     }
     next -= dt;
     if (next <= 0) spawn();
   }
 
-  function hud() {
-    box(10, 10, 340, 42, 20, "#0b1026eb");
-    label("Wave " + wave, 58, 31, 15, accent);
-    label("♥".repeat(lives), 180, 31, 20, "#ff7095");
-    label("×" + multiplier, 301, 31, 19, multiplier > 1 ? "#ffe172" : "#d3dbf7");
-  }
-
   function spawn() {
     const roll = rand();
+    const bombCut = .17 + (.2 * D.bomb);
     let kind: Kind = roll < .08 ? "gold" : roll < .125 ? "clock" : roll < .17 ? "magnet"
-      : (wave > 1 || elapsed > 4) && roll < .37 ? "bomb" : "fruit";
+      : mode !== "zen" && (wave > 1 || elapsed > 4) && roll < bombCut ? "bomb" : "fruit";
     if (nextPower <= 0) {
       kind = types[powerIndex++ % 5];
-      nextPower = 15 + rand() * 4;
+      nextPower = D.power + rand() * 4;
     }
     drops.push({ kind, x: 24 + rand() * 312, y: -20, index: Math.floor(rand() * fruit.length) });
-    next = Math.max(.54, 1.15 - wave * .075 - elapsed * .004);
+    next = Math.max(.54, 1.15 - wave * .075 - elapsed * .004) * D.spawn;
   }
 
   function collect(d: Drop) {
@@ -335,10 +198,20 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     if (d.kind === "bomb") {
       shock = 1;
       explosion = d.x;
-      burst(d.x, rim, "#ffb894", 16, true);
-      if (!active.shield) return finish("Caught a bomb!", d.x, rim);
-      impact(d.x);
-      return announce("Blocked", boosts.shield[2], d.x, rim);
+      fx.burst(d.x, rim, "#ffb894", 16);
+      if (active.shield) {
+        fx.impact(d.x, rim, boosts.shield[2], .5);
+        pulse = 1;
+        return fx.pickup(d.x, rim, "Blocked", boosts.shield[2]);
+      }
+      if (mode === "rush") {
+        timeLeft = Math.max(0, timeLeft - 5);
+        combo = 0;
+        multiplier = 1;
+        fx.impact(d.x, rim, C.bad, .8);
+        return fx.popup(d.x, rim - 40, "−5s", C.bad, true);
+      }
+      return finish("Caught a bomb!", d.x, rim);
     }
     if (d.kind !== "fruit" && d.kind !== "gold") return power(d.kind, d.x, rim);
     const golden = d.kind === "gold";
@@ -347,12 +220,15 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     const points = (golden ? 5 : 1) * multiplier * (fever ? 2 : 1);
     setScore(score += points);
     if (golden || combo % 5 === 0) {
-      if (combo % 10) impact(d.x);
-      if (golden && !notice) announce("Gold ×5", accent, d.x, rim);
-      if (combo % 5 === 0) float(combo + " combo", x, rim - 62, accent);
+      if (combo % 10) {
+        fx.impact(d.x, rim, accent, .4);
+        pulse = 1;
+      }
+      if (golden) fx.popup(d.x, rim - 56, "GOLD ×5!", accent, true);
+      if (combo % 5 === 0) fx.popup(x, rim - 82, "COMBO x" + combo, accent, true);
     }
-    burst(d.x, rim, golden ? accent : juice[d.index], golden ? 36 : 16);
-    float("+" + points, d.x, rim - 28, golden ? accent : "#ffffff");
+    fx.burst(d.x, rim, golden ? accent : juice[d.index], golden ? 30 : 14);
+    fx.popup(d.x, rim - 28, "+" + points, golden ? accent : C.ink);
   }
 
   function update(dt: number) {
@@ -367,7 +243,7 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     }
     const step = active.clock ? dt * .52 : dt;
     advance(step);
-    const speed = height * Math.min(.62, .27 + wave * .032 + elapsed * .002);
+    const speed = height * Math.min(.62, .27 + wave * .032 + elapsed * .002) * D.speed;
     for (let i = drops.length - 1; i >= 0; i--) {
       const d = drops[i];
       d.y += speed * step;
@@ -381,10 +257,12 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
       else if (!d.bonus && (d.kind === "fruit" || d.kind === "gold")) {
         combo = 0;
         multiplier = 1;
-        shake = 5;
-        burst(d.x, rim, "#ff6281", 16);
-        float("−1 ♥", d.x, rim - 15, "#ff7999");
-        if (--lives === 0) finish("Missed three fruits", d.x, rim);
+        fx.shake(5);
+        fx.burst(d.x, rim, C.bad, 16);
+        if (classic) {
+          fx.popup(d.x, rim - 15, "−1 ♥", C.bad);
+          if (--lives === 0) finish("Out of lives", d.x, rim);
+        } else fx.popup(d.x, rim - 15, "MISS", C.bad);
       }
       if (ending) return;
     }
@@ -402,7 +280,7 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
       box(-3, -21, 7, 8, 2, "#be9d82");
       dot(2, -22, 3 + 3 * blink, "#ff984b");
       dot(2, -22, 2, "#fff5c2");
-      label("!", 0, 1, 21, "#ff6581");
+      text(ctx, "!", 0, 1, 21, C.bad);
     } else if (kind === "gold") {
       dot(0, 0, 23 + Math.sin(time * 6) * 2, "#ffd25135");
       dot(-6, 1, 13, "#ffaa25");
@@ -410,15 +288,12 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
       dot(-5, -2, 12, "#ffda40");
       dot(5, -2, 12, "#ffda40");
       box(0, -20, 11, 6, 3, "#c9f978");
-      label("★", 0, 1, 17, "#fffbe2");
+      text(ctx, "★", 0, 1, 17, "#fffbe2");
     } else {
-      if (kind === "fruit") label(fruit[index], 0, 0, 34);
+      if (kind === "fruit") text(ctx, fruit[index], 0, 0, 34);
       else {
         const [, icon, color] = boosts[kind];
-        aura(0, 0, color, 19);
-        dot(0, 0, 18, color);
-        dot(0, 0, 15, "#16132e");
-        label(icon, 0, 0, 23, color);
+        powerOrb(ctx, 0, 0, 17, icon, color, time);
       }
     }
     ctx.restore();
@@ -460,23 +335,12 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     }
     for (const d of drops) {
       if (d.bonus) dot(d.x, d.y, 19, "#ff96bc44");
-      if (active.freeze) label("❄", d.x + 13, d.y - 15, 14, "#b2f4ff");
+      if (active.freeze) text(ctx, "❄", d.x + 13, d.y - 15, 14, "#b2f4ff");
       if (active.magnet && d.kind !== "bomb" && d.y > rim - 185) dot(d.x, d.y - 9, 15, "#ff8c7644");
       item(d.kind, d.x, d.y, d.index);
     }
     basket(x - offset());
     if (active.double) basket(x + offset());
-    if (running) hud();
-    else {
-      ctx.save();
-      ctx.translate(180, mid - 104);
-      ctx.scale(1.55, 1.55);
-      item("fruit", -42, Math.sin(time * 3) * 4, 3);
-      item("fruit", 42, Math.cos(time * 3) * 4, 4);
-      item("gold", 0, -13 + Math.sin(time * 3 + 1) * 5, 0);
-      ctx.restore();
-      title("Basket Bonanza", "Drag to catch fruit and dodge bombs");
-    }
   }
 
   let pointer: number | null = null, direction = 0;
@@ -487,7 +351,6 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     if (e.type === "pointerdown" && pointer === null) {
       pointer = e.pointerId;
       canvas.setPointerCapture(pointer);
-      begin();
     }
     if (e.pointerId !== pointer) return;
     if (e.type === "pointerup" || e.type === "pointercancel") {
@@ -499,7 +362,6 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
   function key(e: KeyboardEvent) {
     if (ending || !["ArrowLeft", "ArrowRight", " "].includes(e.key)) return;
     e.preventDefault();
-    if (e.type === "keydown") begin();
     if (e.key !== " ") direction = e.type === "keyup" ? 0 : e.key === "ArrowLeft" ? -1 : 1;
   }
 

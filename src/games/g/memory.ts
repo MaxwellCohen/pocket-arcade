@@ -1,10 +1,31 @@
-import type { StartGame } from "../types";
+import type { GameMeta, StartGame } from "../types";
+import { C, Fx, backdrop, bar, hit, hud, powerRow, reducedMotion, rrect, text, tray, type ActivePower, type Rect } from "../kit";
 
-const start: StartGame = ({ canvas, ctx, w, h, setScore, gameOver }) => {
+export const meta: GameMeta = {
+  modes: [
+    { id: "classic", name: "Classic", desc: "Three levels of growing boards. Faster clears earn a time bonus." },
+    { id: "timed", name: "Timed", desc: "Beat the clock on every board or the run ends." },
+    { id: "zen", name: "Zen", desc: "No timer and no penalties. Just match." },
+  ],
+  howTo: ["Tap two cards to find a pair.", "Memorize the board first, then match them all."],
+};
+
+// Difficulty table: look = extra memorize seconds, wait = mismatch flip-back delay, secPer = seconds per card on the clock,
+// penalty = seconds lost on a mismatch (clock modes), start = starting powers [peek, auto, freeze, protect],
+// earn = when a match also earns a power-up.
+const CFG = {
+  easy: { look: 1.2, wait: 0.8, secPer: 3, penalty: 0, start: [1, 0, 0, 1], earn: (p: number, s: number) => p === 1 || s % 2 === 0 || p % 3 === 0 },
+  normal: { look: 0, wait: 0.52, secPer: 2, penalty: 0, start: [0, 0, 0, 0], earn: (p: number, s: number) => p === 1 || s % 2 === 0 },
+  hard: { look: -0.5, wait: 0.38, secPer: 1.5, penalty: 2, start: [0, 0, 0, 0], earn: (_p: number, s: number) => s % 3 === 0 },
+} as const;
+
+const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+  const events = new AbortController();
+  const { signal } = events;
+  const cfg = CFG[difficulty];
+  const fx = new Fx();
+  const zen = mode === "zen", timed = mode === "timed";
   const faces = ["🐳", "🍓", "🌻", "🥝", "🐙", "🦊", "🌙", "🍄", "🦋", "💎", "🥑", "🌈", "🐸", "🚀", "🎸"];
-  const bg = ctx.createRadialGradient(w * .4, h * .4, 0, w / 2, h / 2, Math.max(w, h) * .6);
-  bg.addColorStop(0, "#332c61");
-  bg.addColorStop(1, "#0d0f1a");
   const back = ctx.createLinearGradient(-45, -45, 45, 45);
   back.addColorStop(0, "#896cf6");
   back.addColorStop(.45, "#5544ba");
@@ -14,136 +35,32 @@ const start: StartGame = ({ canvas, ctx, w, h, setScore, gameOver }) => {
   front.addColorStop(1, "#ffd49e");
   type Card = { face: string; turn: number; matched: boolean; pop: number };
   const deck: Card[] = [];
-  const trayY = 0;
-  let unit = 1, freeze = 0, protect = false, looking = false, earned = 0, fever = 0;
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let stop = 0, slow = 0, pulse = 0, flash = 0, tint = "#ffffff";
-  const rings = Array.from({ length: 16 }, () => ({ x: 0, y: 0, color: "", life: 0, radius: 0 }));
-  let ringIndex = 0;
-  function ring(x: number, y: number, color: string, radius = 68) {
-    const r = rings[ringIndex++ % rings.length];
-    r.x = x;
-    r.y = y;
-    r.color = color;
-    r.life = .42;
-    r.radius = radius;
-  }
-  function waves(dt: number) {
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-    for (const r of rings) {
-      if (r.life <= 0) continue;
-      const t = r.life / .42;
-      ctx.globalAlpha = t * .7;
-      ctx.strokeStyle = r.color;
-      ctx.lineWidth = 1 + 3 * t;
-      ctx.beginPath();
-      ctx.arc(r.x, r.y, r.radius * (1 - t * t), 0, Math.PI * 2);
-      ctx.stroke();
-      r.life -= dt;
-    }
-    ctx.restore();
-  }
-  const sparks = Array.from({ length: 220 }, () => ({ x: 0, y: 0, vx: 0, vy: 0, color: "", life: 0, kind: 0 }));
-  let live = 0;
-  function burst(cx: number, cy: number, color: string, count: number, speed = 150, kind = 1) {
-    for (let j = 0; j < count && live < sparks.length; j++) {
-      const a = Math.random() * 6.28, v = (.35 + Math.random()) * speed;
-      const p = sparks[live++];
-      p.x = cx;
-      p.y = cy;
-      p.vx = Math.cos(a) * v;
-      p.vy = Math.sin(a) * v - 60;
-      p.color = color;
-      p.life = .58;
-      p.kind = kind;
-    }
-  }
-  function particles(dt: number) {
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-    for (let i = live - 1; i >= 0; i--) {
-      const p = sparks[i];
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.vy += 280 * dt;
-      ctx.globalAlpha = Math.min(.86, p.life * 2);
-      if (p.kind) {
-        ctx.fillStyle = p.color;
-        ctx.font = "13px system-ui";
-        ctx.fillText("✦", p.x, p.y);
-      } else {
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = 1 + p.life * 3;
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.vx * .045, p.y - p.vy * .045);
-        ctx.stroke();
-      }
-      if ((p.life -= dt) <= 0) {
-        sparks[i] = sparks[--live];
-        sparks[live] = p;
-      }
-    }
-    ctx.restore();
-  }
-  function box(cx: number, cy: number, width: number, height: number, color: string) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.roundRect(cx - width / 2, cy - height / 2, width, height, 12);
-    ctx.fill();
-  }
-  function caption(text: string, cx: number, cy: number, size: number, color: string) {
-    ctx.fillStyle = color;
-    ctx.font = `800 ${size}px system-ui`;
-    ctx.fillText(text, cx, cy);
-  }
+  let freeze = 0, protect = false, looking = false, earned = 0, fever = 0, pulse = 0;
+  const reduced = reducedMotion();
   const powers = [
-    { name: "Peek", title: "Peek", icon: "◉", color: "#ffda79", count: 0 },
-    { name: "Auto-match", title: "Auto-match", icon: "✦", color: "#ff9bc8", count: 0 },
-    { name: "Freeze", title: "Freeze", icon: "❄", color: "#71eaff", count: 0 },
-    { name: "Protect", title: "Shuffle-protect", icon: "◆", color: "#98ffb7", count: 0 },
+    { name: "Peek", title: "Peek", icon: "◉", color: "#ffda79", count: cfg.start[0] },
+    { name: "Auto", title: "Auto-match", icon: "✦", color: "#ff9bc8", count: cfg.start[1] },
+    { name: "Freeze", title: "Freeze", icon: "❄", color: C.info, count: cfg.start[2] },
+    { name: "Protect", title: "Shuffle-protect", icon: "◆", color: "#98ffb7", count: cfg.start[3] },
   ];
-  let banner = "", bannerTime = 0;
-  function announce(id: number, earned = false) {
+  let rects: Rect[] = [];
+  function announce(id: number, earnedNow = false) {
     const p = powers[id];
-    if (earned) p.count++;
-    banner = (earned ? "+" : "") + p.title.toUpperCase() + "!";
-    bannerTime = 1.1;
-    tint = p.color;
-    flash = .08;
-    const cx = left + (45 + 90 * id) * unit, trayY = top + rows * cell + 31 * unit;
-    burst(cx, trayY, tint, 14, 90);
-    ring(cx, trayY, tint, 40);
+    if (earnedNow) p.count++;
+    fx.banner((earnedNow ? "+" : "") + p.title.toUpperCase() + "!", p.color);
+    fx.flash(p.color);
+    const r = rects[id];
+    if (r) {
+      fx.burst(r.x + r.w / 2, r.y + r.h / 2, p.color, 14, 90);
+      fx.ring(r.x + r.w / 2, r.y + r.h / 2, p.color, 40);
+    }
   }
 
-  function tray() {
-    for (let i = 0; i < powers.length; i++) {
-      const p = powers[i], cx = 45 + i * 90;
-      const remaining = i === 0 && looking ? peek / 1.5 : i === 2 ? freeze / 5 : i === 3 && protect ? 1 : 0;
-      const color = p.count || remaining ? p.color : "#9ca6c8";
-      if (p.count || remaining) box(cx, trayY, 90, 50, p.color + "42");
-      box(cx, trayY, 85, 45, remaining ? "#35355e" : "#202641");
-      if (p.count || remaining) {
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = 6;
-      }
-      caption(p.icon, cx, trayY - 8, 19, color);
-      ctx.shadowBlur = 0;
-      caption(p.name, cx, trayY + 10, 12, color);
-      if (p.count) caption(String(p.count), cx + 30, trayY - 10, 12, "#ffffff");
-      if (remaining) {
-        ctx.fillStyle = color;
-        ctx.fillRect(cx - 34, trayY + 19, 68 * remaining, 3);
-      }
-    }
-  }
-  let cols = 4, rows = 4, cell = 0, left = 0, top = 0;
+  let cols = 4, rows = 4, cell = 0, left = 0, top = 0, trayY = 0;
   let level = 0, score = 0, streak = 0, pairs = 0, moves = 0;
   let mismatch = false;
-  let first = -1, second = -1, wait = 0, peek = 0, cleared = 0, bonus = 0;
-  let time = 0, frame = 0, last = performance.now(), shake = 0;
-  let popup = 0, reward = 0, px = 0, py = 0;
+  let first = -1, second = -1, wait = 0, peek = 0, peekMax = 1, cleared = 0, bonus = 0;
+  let time = 0, frame = 0, last = performance.now(), wobble = 0, endT = 0, endMsg = "";
   const x = (i: number) => left + (i % cols + .5) * cell;
   const y = (i: number) => top + (Math.floor(i / cols) + .5) * cell;
 
@@ -151,12 +68,13 @@ const start: StartGame = ({ canvas, ctx, w, h, setScore, gameOver }) => {
     level++;
     cols = level === 3 ? 5 : 4;
     rows = level + 3;
-    cell = Math.min(w / (cols + .26), h / (rows + cols * .41));
-    unit = cell * cols / 360;
+    cell = Math.min((w - 16) / cols, (h - 92 - 8 - 84) / rows);
+    const block = rows * cell + 12 + 50 + 22;
+    top = 92 + Math.max(0, (h - 92 - 8 - block) / 2);
     left = (w - cols * cell) / 2;
-    top = (h - rows * cell) / 2 - 17 * unit;
-    deck.length = live = 0;
-    freeze = fever = bannerTime = 0;
+    trayY = top + rows * cell + 12;
+    deck.length = 0;
+    freeze = fever = 0;
     looking = false;
     for (let i = 0; i < cols * rows; i++) {
       deck.push({ face: faces[Math.floor(i / 2)], turn: 1, matched: false, pop: 0 });
@@ -165,9 +83,10 @@ const start: StartGame = ({ canvas, ctx, w, h, setScore, gameOver }) => {
       const j = Math.floor(Math.random() * (i + 1));
       [deck[i], deck[j]] = [deck[j], deck[i]];
     }
-    peek = 1.35 + .35 * level;
-    bonus = deck.length * 2;
-    moves = pairs = streak = cleared = popup = 0;
+    peekMax = peek = Math.max(0.8, 1.35 + .35 * level + cfg.look);
+    bonus = zen ? 0 : deck.length * cfg.secPer;
+    moves = pairs = streak = cleared = 0;
+    fx.banner(`LEVEL ${level}`, theme.a, "Memorize the pairs");
   }
 
   function usePower(id: number) {
@@ -177,6 +96,7 @@ const start: StartGame = ({ canvas, ctx, w, h, setScore, gameOver }) => {
     announce(id);
     if (id === 0) {
       peek = 1.5;
+      peekMax = 1.5;
       looking = true;
     } else if (id === 1) {
       if (first < 0) first = deck.findIndex(c => !c.matched);
@@ -190,10 +110,10 @@ const start: StartGame = ({ canvas, ctx, w, h, setScore, gameOver }) => {
 
   function flip(e: PointerEvent) {
     e.preventDefault();
-    if (second >= 0 || cleared || peek > 0) return;
-    const cx = (e.offsetX - left) / unit;
-    if (cx >= 0 && cx < 360 && Math.abs((e.offsetY - top - rows * cell) / unit - 31) <= 24) {
-      usePower(Math.floor(cx / 90));
+    if (second >= 0 || cleared || peek > 0 || endT > 0) return;
+    const b = rects.findIndex(r => hit(r, e.offsetX, e.offsetY));
+    if (b >= 0) {
+      usePower(b);
       return;
     }
     const col = Math.floor((e.offsetX - left) / cell), row = Math.floor((e.offsetY - top) / cell);
@@ -210,187 +130,153 @@ const start: StartGame = ({ canvas, ctx, w, h, setScore, gameOver }) => {
   function resolve(automatic = false) {
     if (deck[first].face !== deck[second].face) {
       mismatch = true;
-      if (protect) {
+      if (zen) wait = .45;
+      else if (protect) {
         protect = false;
-        banner = "STREAK SAVED!";
-        bannerTime = .9;
-        tint = powers[3].color;
+        fx.banner("STREAK SAVED!", powers[3].color);
         wait = .18;
-        for (const i of [first, second]) ring(x(i), y(i), tint, cell * .65);
+        for (const i of [first, second]) fx.ring(x(i), y(i), powers[3].color, cell * .65);
       } else {
         streak = 0;
-        shake = .34;
-        wait = .52;
+        wobble = .34;
+        fx.shake(7);
+        if (timed || !zen) bonus = Math.max(0, bonus - cfg.penalty);
+        wait = cfg.wait;
       }
       return;
     }
     pairs++;
     streak++;
-    if (!automatic && (pairs === 1 || streak % 2 === 0)) announce(earned++ % 4, true);
-    if (streak % 4 === 0) fever = 4;
+    if (!automatic && cfg.earn(pairs, streak)) announce(earned++ % 4, true);
+    if (streak % 4 === 0) {
+      fever = 4;
+      fx.banner("FEVER!", C.pink);
+    }
     pulse = .3;
-    reward = 50 * Math.min(5, streak) * (fever ? 2 : 1);
+    const reward = 50 * Math.min(5, streak) * (fever ? 2 : 1);
     score += reward;
-    popup = .73;
-    px = (x(first) + x(second)) / 2;
-    py = (y(first) + y(second)) / 2;
+    fx.popup((x(first) + x(second)) / 2, (y(first) + y(second)) / 2, `+${reward}`, fever ? C.pink : C.warn, true);
     if (pairs * 2 === deck.length) {
       cleared = 1.05;
       bonus = Math.ceil(bonus);
       score += bonus * 10;
-      shake = .18;
-      slow = .26;
+      fx.shake(5);
+      fx.slowMo(.26);
+      if (level < 3) fx.banner("CLEAR!", C.good);
     }
     setScore(score);
     for (const i of [first, second]) {
       deck[i].matched = true;
       deck[i].pop = .65;
-      ring(x(i), y(i), "#91ffe6", cell * .75);
-      burst(x(i), y(i), "#fff49c", cleared ? 48 : 12, cell * 1.6);
+      fx.ring(x(i), y(i), "#91ffe6", cell * .75);
+      fx.burst(x(i), y(i), "#fff49c", cleared ? 48 : 12, cell * 1.6);
     }
-    if (cleared || streak > 1) stop = .05;
+    if (cleared || streak > 1) fx.hitStop(.05);
     first = second = -1;
-  }
-
-  function label(text: string, cx: number, cy: number, size: number, color: string) {
-    ctx.fillStyle = color;
-    ctx.font = `800 ${size * cell}px system-ui`;
-    ctx.fillText(text, cx, cy);
   }
 
   function card(i: number) {
     const c = deck[i];
-    const bad = mismatch && (first === i || second === i);
+    const bad = !zen && mismatch && (first === i || second === i);
     const progress = c.matched ? 1 - c.pop / .65 : 0;
     const fly = reduced ? Number(c.matched) : Math.max(0, (progress - .26) / .74) ** 2;
     const bounce = (1 + .12 * Math.sin(progress * Math.PI * 2)) * (1 - .78 * fly);
     const cx = x(i) + (left + .17 * cell - x(i)) * fly;
     const cy = y(i) + (top - .39 * cell - y(i)) * fly - Math.sin(fly * Math.PI) * cell * .5;
-    if (fly > 0 && fly < 1 && c.pop > 0) burst(cx, cy, "#84ffdf", 1, 24);
+    if (fly > 0 && fly < 1 && c.pop > 0) fx.burst(cx, cy, "#84ffdf", 1, 24);
     ctx.save();
-    ctx.translate(cx + (bad && !reduced ? Math.sin(time * 75) * shake * cell * .22 : 0), cy);
+    ctx.translate(cx + (bad && !reduced ? Math.sin(time * 75) * wobble * cell * .22 : 0), cy);
     if (c.matched) ctx.rotate(fly * (i % 2 ? .16 : -.16));
     ctx.scale(Math.max(.025, Math.abs(Math.cos(c.turn * Math.PI))) * bounce * cell / 100, bounce * cell / 100);
+    rrect(ctx, -45, -42, 90, 90, 16);
     ctx.fillStyle = "#090b2199";
-    ctx.beginPath();
-    ctx.roundRect(-45, -42, 90, 90, 16);
     ctx.fill();
     ctx.fillStyle = c.turn < .5 ? back : bad ? "#ff9ba9" : c.matched ? "#86f3d9" : front;
     ctx.strokeStyle = c.matched ? "#defff8" : looking ? powers[0].color : protect ? powers[3].color : freeze ? powers[2].color : "#ffffff50";
     ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(-45, -45, 90, 90, 16);
+    rrect(ctx, -45, -45, 90, 90, 16);
     ctx.fill();
     ctx.stroke();
     if (c.turn >= .5) {
       ctx.fillStyle = "#271945";
       ctx.font = "53px system-ui";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
       ctx.fillText(c.face, 0, 2);
-      if (c.matched) {
-        ctx.fillStyle = "#09665d";
-        ctx.font = "900 16px system-ui";
-        ctx.fillText("✓", 31, -29);
-      }
+      if (c.matched) text(ctx, "✓", 31, -29, 16, "#09665d", { weight: 900 });
     } else {
       ctx.rotate(Math.PI / 4);
-      ctx.beginPath();
-      ctx.roundRect(-23, -23, 46, 46, 8);
+      rrect(ctx, -23, -23, 46, 46, 8);
       ctx.stroke();
       ctx.rotate(-Math.PI / 4);
-      ctx.fillStyle = "#e6dfff";
-      ctx.font = "36px system-ui";
-      ctx.fillText("✦", 0, 1);
+      text(ctx, "✦", 0, 1, 36, "#e6dfff", { weight: 400 });
     }
     ctx.restore();
   }
 
-  function draw(dt: number) {
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-    ctx.globalAlpha = fever || freeze ? .15 : .04 + (reduced ? 0 : pulse * .3);
-    ctx.fillStyle = freeze ? powers[2].color : fever ? "#ff63c5" : powers[level].color;
-    ctx.fillRect(0, 0, w, h);
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = "#c5b8ff55";
-    for (let i = 0; i < 45; i++) ctx.fillRect(i * 113 % w, (i * 137 + time * (5 + i % 7)) % h, 2, 2);
+  function draw() {
+    backdrop(ctx, w, h, time, theme, { level, pulse: reduced ? 0 : pulse });
+    if (fever || freeze) {
+      ctx.globalAlpha = .12;
+      ctx.fillStyle = freeze ? powers[2].color : C.pink;
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalAlpha = 1;
+    }
+    const below = hud(ctx, w, theme, {
+      left: `Level ${level}`,
+      center: `${pairs} / ${deck.length / 2} pairs`,
+      right: zen ? `${moves} moves` : `${Math.ceil(bonus)}s`,
+    });
+    const items: ActivePower[] = [];
+    if (looking && peek > 0) items.push({ icon: powers[0].icon, color: powers[0].color, frac: peek / 1.5 });
+    if (freeze) items.push({ icon: powers[2].icon, color: powers[2].color, frac: freeze / 5 });
+    if (protect) items.push({ icon: powers[3].icon, color: powers[3].color, frac: 1 });
+    if (fever) items.push({ icon: "★", color: C.pink, frac: fever / 4 });
+    if (items.length) powerRow(ctx, w / 2, below + 15, items);
+    bar(ctx, left, top - 7, cell * cols, peek > 0 ? peek / peekMax : pairs * 2 / deck.length, C.good, 4);
     ctx.save();
-    if (!reduced && shake) {
-      ctx.translate(w / 2 + shake * Math.sin(time * 77) * 7, h / 2);
-      ctx.scale(1 + shake * .06, 1 + shake * .06);
-      ctx.translate(-w / 2, -h / 2);
-    }
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    const bottom = top + rows * cell;
-    label(`Level ${level}`, left + cell * .78, top - .44 * cell, .21, "#bcacff");
-    label(`${pairs} / ${deck.length / 2} pairs`, w / 2, top - .44 * cell, .21, "#ffffff");
-    label(`${Math.ceil(bonus)}s`, w - left - .4 * cell, top - .44 * cell, .21, freeze ? powers[2].color : bonus < 6 ? "#ff7896" : "#ffdc87");
-    ctx.fillStyle = "#343054";
-    ctx.fillRect(left, top - .17 * cell, cell * cols, 3);
-    ctx.fillStyle = "#66f5d6";
-    ctx.fillRect(left, top - .17 * cell, cell * cols * (peek > 0 ? peek / (looking ? 1.5 : 1.35 + .35 * level) : pairs * 2 / deck.length), 3);
-    if (fever) {
-      ctx.fillStyle = "#ff86c8";
-      ctx.fillRect(left, top - .11 * cell, cell * cols * fever / 4, 3);
-    }
+    fx.camera(ctx, w / 2, h / 2);
     let pile = -1;
     for (let i = 0; i < deck.length; i++) {
       if (!deck[i].matched) card(i);
       else {
+        rrect(ctx, x(i) - .44 * cell, y(i) - .44 * cell, cell * .88, cell * .88, cell * .13);
         ctx.fillStyle = "#15162b85";
-        ctx.beginPath();
-        ctx.roundRect(x(i) - .44 * cell, y(i) - .44 * cell, cell * .88, cell * .88, cell * .13);
         ctx.fill();
         if (!deck[i].pop) pile = i;
       }
     }
     if (pile >= 0) card(pile);
     for (let i = 0; i < deck.length; i++) if (deck[i].pop) card(i);
-    ctx.save();
-    ctx.translate(left, bottom + 31 * unit);
-    ctx.scale(unit, unit);
-    tray();
-    const hint = cleared ? `Time bonus  +${bonus * 10}` : bannerTime > 0 ? banner : peek > 0 ? "Remember the pairs" :
+    fx.drawWorld(ctx);
+    ctx.restore();
+    const active = (i: number) => (i === 0 && looking && peek > 0) || (i === 2 && freeze > 0) || (i === 3 && protect);
+    rects = tray(ctx, w, trayY, theme, powers.map((p, i) => ({
+      icon: p.icon, label: p.name, count: p.count, color: p.color, active: active(i), disabled: !p.count && !active(i),
+    })));
+    const hint = cleared ? (bonus > 0 ? `Time bonus  +${bonus * 10}` : "Board cleared") : peek > 0 ? "Remember the pairs" :
       `${moves} moves   ·   ${streak ? `Streak ×${Math.min(5, streak)}` : "Find a pair"}${fever ? "  ·  FEVER ×2" : ""}`;
-    caption(hint, 180, 46, 16, bannerTime > 0 ? tint : fever ? "#ff97d3" : streak ? "#80ffdb" : "#e0ddff");
-    ctx.restore();
-    waves(dt);
-    particles(dt);
-    if (popup > 0) {
-      const cy = py - (.73 - popup) * cell;
-      ctx.globalAlpha = Math.min(1, popup * 4);
-      ctx.translate(px, cy);
-      if (!reduced) ctx.rotate(-.1);
-      const bounce = 1 + Math.max(0, popup - .55) * 1.6 + Math.min(streak, 5) * .035;
-      ctx.scale(bounce, bounce);
-      box(0, 0, .94 * cell, .36 * cell, "#181436ef");
-      label(`+${reward}`, 0, 0, .24, fever ? "#ff96cd" : "#ffeb83");
-    }
-    ctx.restore();
-    if (!reduced && flash > 0) {
-      ctx.save();
-      ctx.globalAlpha = flash * 1.7;
-      ctx.fillStyle = tint;
-      ctx.fillRect(0, 0, w, h);
-      ctx.restore();
-    }
+    text(ctx, hint, w / 2, trayY + 50 + 18, 15, fever ? C.pink : streak ? C.good : C.muted, { weight: 700 });
+    fx.drawOverlay(ctx, w, h);
   }
 
   function tick(now: number) {
     const real = Math.max(0, Math.min(.05, (now - last) / 1000));
-    const dt = stop > 0 ? 0 : slow > 0 ? real * .52 : real;
-    stop -= real;
-    slow -= real;
-    pulse = Math.max(0, pulse - real);
-    flash -= real;
-    bannerTime -= dt;
-    fever = Math.max(0, fever - dt);
+    const dt = fx.step(real);
     last = now;
+    pulse = Math.max(0, pulse - real);
+    fever = Math.max(0, fever - dt);
     freeze = Math.max(0, freeze - dt);
     time += dt;
-    shake = Math.max(0, shake - dt);
-    popup -= dt;
-    if (cleared) {
+    wobble = Math.max(0, wobble - dt);
+    fx.danger = !zen && !freeze && bonus > 0 && bonus < 6 && !cleared && peek <= 0 && endT <= 0 ? .5 : 0;
+    if (endT > 0) {
+      if ((endT -= real) <= 0) {
+        cleanup();
+        gameOver(endMsg);
+        return;
+      }
+    } else if (cleared) {
       cleared -= dt;
       if (cleared <= 0) {
         if (level === 3) {
@@ -404,7 +290,13 @@ const start: StartGame = ({ canvas, ctx, w, h, setScore, gameOver }) => {
       peek -= dt;
       if (peek <= 0) looking = false;
     } else {
-      if (!freeze) bonus = Math.max(0, bonus - dt);
+      if (!zen && !freeze) bonus = Math.max(0, bonus - dt);
+      if (timed && bonus <= 0) {
+        endT = .9;
+        endMsg = "Out of time";
+        fx.banner("TIME!", C.warn);
+        fx.flash(C.warn);
+      }
       if (second >= 0 && (wait -= dt) <= 0) {
         if (mismatch) {
           first = second = -1;
@@ -418,15 +310,15 @@ const start: StartGame = ({ canvas, ctx, w, h, setScore, gameOver }) => {
       c.turn = up ? Math.min(1, c.turn + dt * 5) : Math.max(0, c.turn - dt * 5);
       c.pop = Math.max(0, c.pop - dt);
     }
-    draw(dt);
+    draw();
     frame = requestAnimationFrame(tick);
   }
   function cleanup() {
+    events.abort();
     cancelAnimationFrame(frame);
-    canvas.removeEventListener("pointerdown", flip);
   }
   deal();
-  canvas.addEventListener("pointerdown", flip);
+  canvas.addEventListener("pointerdown", flip, { signal });
   frame = requestAnimationFrame(tick);
   return cleanup;
 };

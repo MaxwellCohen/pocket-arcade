@@ -1,158 +1,83 @@
-import type { StartGame } from "../types";
+import type { GameMeta, StartGame } from "../types";
+import { C, Fx, accent, backdrop, hit, hud, panel, pill, powerRow, reducedMotion, rrect, text, tray, type ActivePower, type Rect } from "../kit";
 
-const start: StartGame = ({ canvas, ctx, w, h, setScore, gameOver }) => {
+export const meta: GameMeta = {
+  modes: [
+    { id: "classic", name: "Classic", desc: "Three fields of growing size. Clear them all." },
+    { id: "big", name: "Big Board", desc: "One huge 16x16 minefield." },
+    { id: "speed", name: "Speed", desc: "Clear a 9x9 field fast. Faster means a bigger score." },
+  ],
+  howTo: ["Tap to reveal, hold to flag.", "Numbers count the mines next to a tile."],
+};
+
+// Difficulty table: mines = mine count multiplier, time = time-bonus multiplier, first/step = opened tiles for the first power
+// and between powers, start = starting powers [radar, detector, shield, auto-flag], safe = first tap also clears its neighbors.
+const CFG = {
+  easy: { mines: 0.8, time: 1.4, first: 6, step: 10, start: [1, 0, 1, 0], safe: true },
+  normal: { mines: 1, time: 1, first: 8, step: 14, start: [0, 0, 0, 0], safe: true },
+  hard: { mines: 1.25, time: 0.7, first: 12, step: 20, start: [0, 0, 0, 0], safe: false },
+} as const;
+
+const DW = 384, DH = 596;
+const BX = 12, BY = 94, BOARD = 360, TOGGLE_Y = 466, TRAY_Y = 516;
+
+const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver }) => {
   const events = new AbortController();
   const { signal } = events;
-  const scale = Math.min(w / 384, h / 590);
-  const left = w / 2 - 180 * scale, top = h / 2 - 223 * scale;
-  const bg = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, Math.max(w, h) * .64);
-  bg.addColorStop(0, "#183b50");
-  bg.addColorStop(1, "#0d0f1a");
+  const cfg = CFG[difficulty];
+  const fx = new Fx();
+  const big = mode === "big", speed = mode === "speed";
+  const maxLevel = big || speed ? 1 : 3;
+  const scale = Math.min(w / DW, h / DH);
+  const ox = w / 2 - (DW / 2) * scale, oy = h / 2 - (DH / 2) * scale;
+  const reduced = reducedMotion();
   const colors = ["", "#75bfff", "#61ecc2", "#ff7997", "#b79aff", "#ffc467", "#76efff", "#ff97e6", "#ffffff"];
   const xs = (i: number) => (i % side + .5) * cell;
   const ys = (i: number) => (Math.floor(i / side) + .5) * cell;
   const mines = new Set<number>(), flags = new Set<number>(), open = new Set<number>();
   const neighbors: number[][] = [], counts: number[] = [], revealAt: number[] = [];
-  const trayY = 454;
   let radar = false, detector = 0, shield = false, earned = 0, fever = 0;
-  const planted = new Float32Array(121);
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let stop = 0, slow = 0, pulse = 0, flash = 0, tint = "#ffffff";
-  const rings = Array.from({ length: 16 }, () => ({ x: 0, y: 0, color: "", life: 0, radius: 0 }));
-  let ringIndex = 0;
-  function ring(x: number, y: number, color: string, radius = 68) {
-    const r = rings[ringIndex++ % rings.length];
-    r.x = x;
-    r.y = y;
-    r.color = color;
-    r.life = .42;
-    r.radius = radius;
-  }
-  function waves(dt: number) {
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-    for (const r of rings) {
-      if (r.life <= 0) continue;
-      const t = r.life / .42;
-      ctx.globalAlpha = t * .7;
-      ctx.strokeStyle = r.color;
-      ctx.lineWidth = 1 + 3 * t;
-      ctx.beginPath();
-      ctx.arc(r.x, r.y, r.radius * (1 - t * t), 0, Math.PI * 2);
-      ctx.stroke();
-      r.life -= dt;
-    }
-    ctx.restore();
-  }
-  const sparks = Array.from({ length: 220 }, () => ({ x: 0, y: 0, vx: 0, vy: 0, color: "", life: 0, kind: 0 }));
-  let live = 0;
-  function burst(cx: number, cy: number, color: string, count: number, speed = 150, kind = 0) {
-    for (let j = 0; j < count && live < sparks.length; j++) {
-      const a = Math.random() * 6.28, v = (.35 + Math.random()) * speed;
-      const p = sparks[live++];
-      p.x = cx;
-      p.y = cy;
-      p.vx = Math.cos(a) * v;
-      p.vy = Math.sin(a) * v - 60;
-      p.color = color;
-      p.life = .58;
-      p.kind = kind;
-    }
-  }
-  function particles(dt: number) {
-    ctx.save();
-    ctx.globalCompositeOperation = "lighter";
-    for (let i = live - 1; i >= 0; i--) {
-      const p = sparks[i];
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.vy += 280 * dt;
-      ctx.globalAlpha = Math.min(.86, p.life * 2);
-      if (p.kind === 1) {
-        ctx.fillStyle = p.color;
-        ctx.fillRect(p.x, p.y, p.life * 8, p.life * 12);
-      } else if (p.kind === 2) {
-        ctx.globalAlpha = p.life * .19;
-        ctx.fillStyle = "#ffcc9d";
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 15 - p.life * 17, 0, Math.PI * 2);
-        ctx.fill();
-      } else {
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = 1 + p.life * 3;
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.vx * .045, p.y - p.vy * .045);
-        ctx.stroke();
-      }
-      if ((p.life -= dt) <= 0) {
-        sparks[i] = sparks[--live];
-        sparks[live] = p;
-      }
-    }
-    ctx.restore();
-  }
+  const planted = new Float32Array(256);
   const powers = [
-    { name: "Radar", title: "Radar", icon: "◎", color: "#64ffdb", count: 0 },
-    { name: "Detector", title: "Mine detector", icon: "✹", color: "#ff94b3", count: 0 },
-    { name: "Shield", title: "Shield", icon: "◆", color: "#9cb5ff", count: 0 },
-    { name: "Auto-flag", title: "Auto-flag", icon: "⚑", color: "#ffdc87", count: 0 },
+    { name: "Radar", title: "Radar", icon: "◎", color: "#64ffdb", count: cfg.start[0] },
+    { name: "Detector", title: "Mine detector", icon: "✹", color: "#ff94b3", count: cfg.start[1] },
+    { name: "Shield", title: "Shield", icon: "◆", color: "#9cb5ff", count: cfg.start[2] },
+    { name: "Auto-flag", title: "Auto-flag", icon: "⚑", color: "#ffdc87", count: cfg.start[3] },
   ];
-  let banner = "", bannerTime = 0;
-  function announce(id: number, earned = false) {
+  let rects: Rect[] = [];
+  const toggles: Rect[] = [{ x: 12, y: TOGGLE_Y, w: 180, h: 40 }, { x: 204, y: TOGGLE_Y, w: 168, h: 40 }];
+  /** Tray effects live in design space; fx draws in board space. */
+  function announce(id: number, earnedNow = false) {
     const p = powers[id];
-    if (earned) p.count++;
-    banner = (earned ? "+" : "") + p.title.toUpperCase() + "!";
-    bannerTime = 1.1;
-    tint = p.color;
-    flash = .08;
-    const cx = 45 + 90 * id;
-    burst(cx, trayY, tint, 14, 90);
-    ring(cx, trayY, tint, 40);
+    if (earnedNow) p.count++;
+    fx.banner((earnedNow ? "+" : "") + p.title.toUpperCase() + "!", p.color);
+    fx.flash(p.color);
+    const r = rects[id];
+    const cx = (r ? r.x + r.w / 2 : 45 + 90 * id) - BX, cy = (r ? r.y + r.h / 2 : TRAY_Y + 25) - BY;
+    fx.burst(cx, cy, p.color, 14, 90);
+    fx.ring(cx, cy, p.color, 40);
   }
 
-  function tray() {
-    for (let i = 0; i < powers.length; i++) {
-      const p = powers[i], cx = 45 + i * 90;
-      const remaining = i === 0 && radar ? 1 : i === 1 ? detector / .6 : i === 2 && shield ? 1 : 0;
-      const color = p.count || remaining ? p.color : "#9ca6c8";
-      if (p.count || remaining) box(cx, trayY, 90, 50, 12, p.color + "42");
-      box(cx, trayY, 85, 45, 12, remaining ? "#35355e" : "#202641");
-      if (p.count || remaining) {
-        ctx.shadowColor = p.color;
-        ctx.shadowBlur = 6;
-      }
-      label(p.icon, cx, trayY - 8, 19, color);
-      ctx.shadowBlur = 0;
-      label(p.name, cx, trayY + 10, 12, color);
-      if (p.count) label(String(p.count), cx + 30, trayY - 10, 12, "#ffffff");
-      if (remaining) {
-        ctx.fillStyle = color;
-        ctx.fillRect(cx - 34, trayY + 19, 68 * remaining, 3);
-      }
-    }
-  }
-  const rewards: { x: number; y: number; text: string; life: number }[] = [];
   let level = 0, side = 0, total = 0, cell = 0, score = 0, bonus = 0;
   let flagMode = false, pressed = -1, hold = 0, timer: number | undefined;
-  let time = 0, frame = 0, last = performance.now(), shake = 0;
+  let time = 0, frame = 0, last = performance.now();
   let state: "playing" | "lost" | "clear" = "playing", endAt = 0;
   let chain: number[] = [], blast = 0, nextBlast = 0;
-  const cover = ctx.createLinearGradient(0, 0, 0, 360);
-  cover.addColorStop(0, "#485880");
-  cover.addColorStop(1, "#303a61");
+  const cover = ctx.createLinearGradient(0, 0, 0, BOARD);
+  cover.addColorStop(0, C.violet + "70");
+  cover.addColorStop(1, C.violet + "38");
 
   function deal() {
     level++;
-    side = 8 + level;
-    total = [10, 16, 23][level - 1];
-    cell = 360 / side;
-    bonus = 60 + level * 30;
+    side = big ? 16 : speed ? 9 : 8 + level;
+    total = Math.round((big ? 40 : speed ? 10 : [10, 16, 23][level - 1]) * cfg.mines);
+    cell = BOARD / side;
+    bonus = (big ? 200 : speed ? 90 : 60 + level * 30) * cfg.time;
     mines.clear();
     flags.clear();
     open.clear();
-    neighbors.length = counts.length = revealAt.length = rewards.length = live = 0;
-    earned = detector = fever = bannerTime = 0;
+    neighbors.length = counts.length = revealAt.length = 0;
+    earned = fever = detector = 0;
     radar = false;
     state = "playing";
     flagMode = false;
@@ -168,10 +93,11 @@ const start: StartGame = ({ canvas, ctx, w, h, setScore, gameOver }) => {
       counts.push(0);
       revealAt.push(Infinity);
     }
+    if (level > 1) fx.banner(`LEVEL ${level}`, theme.a);
   }
 
   function plant(first: number) {
-    const pool = neighbors.map((_, i) => i).filter(i => i !== first && !neighbors[first].includes(i));
+    const pool = neighbors.map((_, i) => i).filter(i => i !== first && (!cfg.safe || !neighbors[first].includes(i)));
     while (mines.size < total) {
       const i = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
       mines.add(i);
@@ -184,7 +110,7 @@ const start: StartGame = ({ canvas, ctx, w, h, setScore, gameOver }) => {
       flags.add(i);
       planted[i] = time;
     }
-    burst(xs(i), ys(i), "#ffd581", 5, 80, 1);
+    fx.burst(xs(i), ys(i), "#ffd581", 4, 80);
   }
 
   function usePower(id: number) {
@@ -195,14 +121,14 @@ const start: StartGame = ({ canvas, ctx, w, h, setScore, gameOver }) => {
     }
     if (id === 1) {
       detector = .6;
-      ring(180, 180, powers[id].color, 250);
+      fx.ring(BOARD / 2, BOARD / 2, powers[id].color, 250);
     } else if (id === 2) shield = true;
     else {
       let found = 0;
       for (const i of mines) {
         if (flags.has(i)) continue;
         flag(i);
-        ring(xs(i), ys(i), powers[id].color, cell);
+        fx.ring(xs(i), ys(i), powers[id].color, cell);
         if (++found === 3) break;
       }
       if (!found) return;
@@ -219,23 +145,21 @@ const start: StartGame = ({ canvas, ctx, w, h, setScore, gameOver }) => {
       radar = false;
       powers[0].count--;
       announce(0);
-      ring(xs(i), ys(i), powers[0].color, cell * 2.3);
+      fx.ring(xs(i), ys(i), powers[0].color, cell * 2.3);
     } else if (mines.has(i)) {
       if (shield) {
         shield = false;
         flag(i);
-        ring(xs(i), ys(i), powers[2].color, 90);
-        burst(xs(i), ys(i), powers[2].color, 25);
-        bannerTime = 1;
-        banner = "SHIELD SAVED YOU!";
-        tint = powers[2].color;
-        stop = .06;
+        fx.ring(xs(i), ys(i), powers[2].color, 90);
+        fx.burst(xs(i), ys(i), powers[2].color, 25);
+        fx.banner("SHIELD SAVED YOU!", powers[2].color);
+        fx.hitStop(.06);
         return;
       }
       state = "lost";
       const distance = (j: number) => Math.hypot(xs(i) - xs(j), ys(i) - ys(j));
-      stop = .06;
-      slow = .28;
+      fx.hitStop(.06);
+      fx.slowMo(.28);
       chain = [...mines].sort((a, b) => distance(a) - distance(b));
       blast = 0;
       nextBlast = time;
@@ -267,154 +191,140 @@ const start: StartGame = ({ canvas, ctx, w, h, setScore, gameOver }) => {
     }
     const multiplier = Math.min(3, 1 + Math.floor(queue.length / 8));
     if (queue.length >= 8) {
-      pulse = .36;
-      shake = .15;
-      stop = .05;
-      ring(xs(i), ys(i), "#72f6d5", 105);
-      if (queue.length >= 16) fever = 4;
+      fx.shake(5);
+      fx.hitStop(.05);
+      fx.ring(xs(i), ys(i), "#72f6d5", 105);
+      if (queue.length >= 16) {
+        if (fever <= 0) fx.banner("FEVER!", C.warn);
+        fever = 4;
+      }
     }
-    let names = "";
-    while (open.size >= 8 + earned * 14) {
+    let names = "", lastColor: string = C.warn;
+    while (open.size >= cfg.first + earned * cfg.step) {
       const id = earned++ % 4;
       announce(id, true);
+      lastColor = powers[id].color;
       names += (names ? " + " : "") + powers[id].name;
     }
-    if (names) banner = names.toUpperCase() + "!";
+    if (names) fx.banner(names.toUpperCase() + "!", lastColor);
     const reward = queue.length * multiplier * (fever ? 2 : 1);
     score += reward;
-    burst(xs(i), ys(i), "#72f6d5", 5 * multiplier);
-    rewards.push({ x: Math.min(317, Math.max(43, xs(i))), y: ys(i), text: `+${reward}`, life: .7 });
+    fx.burst(xs(i), ys(i), "#72f6d5", 5 * multiplier);
+    fx.popup(Math.min(BOARD - 43, Math.max(43, xs(i))), ys(i), `+${reward}`, fever ? C.warn : C.good, reward >= 16);
     if (open.size === side * side - total) {
       state = "clear";
       endAt = time + 1.15;
       bonus = Math.ceil(bonus);
-      score += bonus;
-      shake = .16;
-      stop = .06;
-      slow = .24;
-      for (let k = 0; k < 9; k++) burst(20 + 40 * k, 220, colors[k % 8 + 1], 17);
+      score += bonus * (speed ? 10 : 1);
+      fx.shake(5);
+      fx.hitStop(.06);
+      fx.slowMo(.24);
+      fx.banner("CLEARED!", C.good, `+${bonus * (speed ? 10 : 1)} time bonus`);
+      for (let k = 0; k < 9; k++) fx.burst(20 + 40 * k, 220, colors[k % 8 + 1], 14);
     }
     setScore(score);
   }
 
-  function box(cx: number, cy: number, width: number, height: number, radius: number, color: string | CanvasGradient) {
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.roundRect(cx - width / 2, cy - height / 2, width, height, radius);
-    ctx.fill();
-  }
-  function label(text: string, cx: number, cy: number, size: number, color: string) {
-    ctx.font = `800 ${size}px system-ui`;
-    ctx.fillStyle = color;
-    ctx.fillText(text, cx, cy);
-  }
-
-  function draw(dt: number) {
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, w, h);
-    ctx.globalAlpha = fever ? .16 : .035 + (reduced ? 0 : pulse * .35);
-    ctx.fillStyle = fever ? "#ffb647" : powers[level].color;
-    ctx.fillRect(0, 0, w, h);
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = "#72e9ff44";
-    for (let i = 0; i < 40; i++) ctx.fillRect(i * 113 % w, (i * 89 + time * (3 + i % 6)) % h, 2, 2);
-    ctx.save();
-    ctx.translate(left, top);
-    ctx.scale(scale, scale);
-    ctx.textBaseline = "middle";
-    ctx.textAlign = "center";
-    label(`Level ${level}`, 38, -39, 19, "#8cf7e0");
-    label(`${Math.ceil(bonus)}s bonus`, 179, -39, 17, "#dbe5ff");
-    label(`⚑ ${flags.size} / ${total}`, 313, -39, 17, "#ffdc87");
-    ctx.save();
-    if (!reduced && shake > 0) {
-      ctx.translate(180 + shake * 12 * Math.sin(time * 112), 180 - shake * 8);
-      ctx.scale(1 + shake * .1, 1 + shake * .1);
-      ctx.translate(-180, -180);
+  function draw() {
+    backdrop(ctx, w, h, time, theme, { level, pulse: reduced ? 0 : fever > 0 ? 1 : 0 });
+    if (fever > 0) {
+      ctx.globalAlpha = .1;
+      ctx.fillStyle = C.warn;
+      ctx.fillRect(0, 0, w, h);
+      ctx.globalAlpha = 1;
     }
-    if (shield || radar) box(180, 180, 374, 374, 13, shield ? powers[2].color : powers[0].color);
-    box(180, 180, 368, 368, 10, "#0c1022");
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.scale(scale, scale);
+    const below = hud(ctx, DW, theme, {
+      left: big ? "Big" : speed ? "Speed" : `Level ${level}`,
+      center: `${Math.ceil(bonus)}s`,
+      right: `⚑ ${flags.size} / ${total}`,
+    });
+    const items: ActivePower[] = [];
+    if (radar) items.push({ icon: powers[0].icon, color: powers[0].color, frac: 1 });
+    if (detector) items.push({ icon: powers[1].icon, color: powers[1].color, frac: detector / .6 });
+    if (shield) items.push({ icon: powers[2].icon, color: powers[2].color, frac: 1 });
+    if (fever > 0) items.push({ icon: "★", color: C.warn, frac: fever / 4 });
+    if (items.length) powerRow(ctx, DW / 2, below + 15, items);
+    ctx.save();
+    ctx.translate(BX, BY);
+    fx.camera(ctx, BOARD / 2, BOARD / 2);
+    panel(ctx, -6, -6, BOARD + 12, BOARD + 12, { r: 13, fill: C.bgDeep, border: shield ? powers[2].color : radar ? powers[0].color : C.line, alpha: 1 });
+    if (shield || radar) {
+      rrect(ctx, -6, -6, BOARD + 12, BOARD + 12, 13);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = shield ? powers[2].color : powers[0].color;
+      ctx.stroke();
+    }
+    const size = cell - 2, rad = Math.min(5, cell / 4);
+    const cellBox = (cx: number, cy: number, fill: string | CanvasGradient, s = size) => {
+      rrect(ctx, cx - s / 2, cy - s / 2, s, s, rad);
+      ctx.fillStyle = fill;
+      ctx.fill();
+    };
     for (let i = 0; i < side * side; i++) {
-      const cx = xs(i), cy = ys(i), age = time - revealAt[i], size = cell - 2;
+      const cx = xs(i), cy = ys(i), age = time - revealAt[i];
       if (age < 0) {
-        box(cx, cy, size, size, 5, pressed === i ? "#6b81ae" : flags.has(i) ? "#6c4a47" : cover);
-        box(cx, cy - size / 2 + 2, size - 6, 1.5, 1, "#ffffff30");
+        cellBox(cx, cy, pressed === i ? C.violet + "a0" : cover);
+        if (flags.has(i)) cellBox(cx, cy, C.gold + "33");
+        rrect(ctx, cx - size / 2 + 3, cy - size / 2 + 1, size - 6, 1.5, 1);
+        ctx.fillStyle = "#ffffff30";
+        ctx.fill();
         if (detector && mines.has(i)) {
-          box(cx, cy, size, size, 5, "#923450");
-          label("✹", cx, cy, cell * .71, powers[1].color);
+          cellBox(cx, cy, C.bad + "bb");
+          text(ctx, "✹", cx, cy, cell * .71, powers[1].color);
         } else if (flags.has(i)) {
           const t = Math.min(1, (time - planted[i]) / .34);
           const bounce = reduced ? 0 : Math.sin(t * Math.PI * 2) * (1 - t);
-          label("⚑", cx, cy - bounce * 6, cell * (.63 + .22 * bounce), "#ffdb7f");
+          text(ctx, "⚑", cx, cy - bounce * 6, cell * (.63 + .22 * bounce), C.gold);
         }
-        if (pressed === i) box(cx, cy + cell * .3, size * Math.min(1, (time - hold) / .4), 3, 1, "#ffdc87");
+        if (pressed === i) {
+          rrect(ctx, cx - size / 2, cy + cell * .3 - 1.5, size * Math.min(1, (time - hold) / .4), 3, 1);
+          ctx.fillStyle = C.gold;
+          ctx.fill();
+        }
       } else {
         const t = Math.min(1, age / .22), mine = mines.has(i);
-        box(cx, cy, size, size, 5, mine ? "#b63258" : counts[i] ? "#1d2741" : "#141d31");
+        cellBox(cx, cy, mine ? C.bad : counts[i] ? C.panel : "#10152a");
         if (t < 1) {
           ctx.globalAlpha = 1 - t;
-          box(cx, cy, size, size, 5, mine ? "#ffcc77" : "#7cffe4");
+          cellBox(cx, cy, mine ? "#ffcc77" : "#7cffe4");
           ctx.globalAlpha = 1;
         }
-        if (mine) label("✹", cx, cy, cell * (.7 + .3 * (1 - t)), "#fff3b6");
-        else if (counts[i]) label(String(counts[i]), cx, cy, cell * .55 * (1 - (1 - t) ** 3), colors[counts[i]]);
+        if (mine) text(ctx, "✹", cx, cy, cell * (.7 + .3 * (1 - t)), "#fff3b6");
+        else if (counts[i]) text(ctx, String(counts[i]), cx, cy, cell * .55 * (1 - (1 - t) ** 3), colors[counts[i]]);
       }
     }
     if (radar && pressed >= 0) {
       ctx.fillStyle = "#64ffdb40";
       for (const n of neighbors[pressed]) ctx.fillRect(xs(n) - cell / 2, ys(n) - cell / 2, cell, cell);
     }
+    fx.drawWorld(ctx);
     ctx.restore();
-    if (fever) {
-      ctx.fillStyle = "#ffdc87";
-      ctx.fillRect(0, -15, 360 * fever / 4, 3);
-    }
-    box(87, 397, 174, 42, 15, flagMode || radar ? "#273452" : "#80f1d8");
-    box(273, 397, 174, 42, 15, flagMode && !radar ? "#ffdc87" : "#273452");
-    label("Reveal", 87, 397, 18, flagMode || radar ? "#bdc9e9" : "#0e3039");
-    label("⚑  Flag", 273, 397, 18, flagMode && !radar ? "#382330" : "#bdc9e9");
-    tray();
-    const hint = state === "clear" ? `Cleared!   +${bonus} time bonus` : radar ? "Tap to scan a 3×3 area" :
-      bannerTime > 0 ? banner : fever ? "FEVER ×2" : "Hold to flag  ·  Clear 8+ at once for ×2";
-    label(hint, 180, 497, Math.min(15, 510 / hint.length), bannerTime > 0 ? tint : fever ? "#ffdc87" : "#ced6f7");
-    waves(dt);
-    particles(dt);
-    for (let j = rewards.length - 1; j >= 0; j--) {
-      const p = rewards[j];
-      p.y -= dt * 60;
-      ctx.globalAlpha = Math.min(1, p.life * 3);
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      if (!reduced) ctx.rotate(-.1);
-      const bounce = 1 + Math.max(0, p.life - .53) * 1.5;
-      ctx.scale(bounce, bounce);
-      box(0, 0, 64, 26, 13, "#101529e6");
-      label(p.text, 0, 0, fever ? 20 : 17, fever ? "#ffdc87" : "#85ffe1");
-      ctx.restore();
-      if ((p.life -= dt) <= 0) rewards.splice(j, 1);
-    }
+    const revealOn = !(flagMode || radar), flagOn = flagMode && !radar;
+    if (revealOn) pill(ctx, toggles[0].x, toggles[0].y, toggles[0].w, toggles[0].h, accent(ctx, theme, toggles[0].x, toggles[0].x + toggles[0].w));
+    else panel(ctx, toggles[0].x, toggles[0].y, toggles[0].w, toggles[0].h, { r: 20 });
+    if (flagOn) pill(ctx, toggles[1].x, toggles[1].y, toggles[1].w, toggles[1].h, C.gold);
+    else panel(ctx, toggles[1].x, toggles[1].y, toggles[1].w, toggles[1].h, { r: 20 });
+    text(ctx, "Reveal", toggles[0].x + toggles[0].w / 2, TOGGLE_Y + 21, 17, revealOn ? C.bg : C.muted);
+    text(ctx, "⚑  Flag", toggles[1].x + toggles[1].w / 2, TOGGLE_Y + 21, 17, flagOn ? C.bg : C.muted);
+    rects = tray(ctx, DW, TRAY_Y, theme, powers.map((p, i) => {
+      const on = (i === 0 && radar) || (i === 1 && detector > 0) || (i === 2 && shield);
+      return { icon: p.icon, label: p.name, count: p.count, color: p.color, active: on, disabled: !p.count && !on };
+    }));
+    const hint = radar ? "Tap to scan a 3×3 area" : fever > 0 ? "FEVER ×2" : "Hold to flag  ·  Clear 8+ at once for ×2";
+    text(ctx, hint, DW / 2, TRAY_Y + 50 + 22, Math.min(15, 510 / hint.length), fever > 0 ? C.warn : C.muted, { weight: 700 });
+    fx.drawOverlay(ctx, DW, DH);
     ctx.restore();
-    if (!reduced && flash > 0) {
-      ctx.save();
-      ctx.globalAlpha = flash * 1.7;
-      ctx.fillStyle = tint;
-      ctx.fillRect(0, 0, w, h);
-      ctx.restore();
-    }
   }
 
   function tick(now: number) {
     const real = Math.max(0, Math.min(.05, (now - last) / 1000));
-    const dt = stop > 0 ? 0 : slow > 0 ? real * .52 : real;
-    stop -= real;
-    slow -= real;
-    pulse = Math.max(0, pulse - real);
-    flash -= real;
-    bannerTime -= dt;
-    fever = Math.max(0, fever - dt);
+    const dt = fx.step(real);
     last = now;
+    fever = Math.max(0, fever - dt);
     time += dt;
-    shake = Math.max(0, shake - dt);
     detector = Math.max(0, detector - dt);
     if (state === "playing" && mines.size) bonus = Math.max(0, bonus - dt);
     if (state === "lost") {
@@ -422,23 +332,19 @@ const start: StartGame = ({ canvas, ctx, w, h, setScore, gameOver }) => {
         const i = chain[blast++];
         revealAt[i] = time;
         nextBlast += .68 / chain.length;
-        shake = blast === 1 ? .36 : .13;
-        if (blast === 1) {
-          flash = .08;
-          tint = "#ff465f";
-        }
+        fx.shake(blast === 1 ? 12 : 5);
+        if (blast === 1) fx.flash(C.bad);
         const color = colors[1 + blast % 8];
-        ring(xs(i), ys(i), color, cell * 1.7);
-        burst(xs(i), ys(i), color, 9, 180);
-        burst(xs(i), ys(i), "#ffcf86", 3, 100, 1);
-        burst(xs(i), ys(i), color, 2, 50, 2);
+        fx.ring(xs(i), ys(i), color, cell * 1.7);
+        fx.burst(xs(i), ys(i), color, 7, 180);
+        fx.debris(xs(i), ys(i), "#ffcf86", 2);
       }
     }
-    draw(dt);
+    draw();
     if (state !== "playing" && time >= endAt) {
-      if (state === "lost" || level === 3) {
+      if (state === "lost" || level === maxLevel) {
         cleanup();
-        gameOver(state === "lost" ? "Boom!" : "All fields cleared!");
+        gameOver(state === "lost" ? "Boom!" : speed ? "Field cleared!" : "All fields cleared!");
         return;
       }
       deal();
@@ -446,8 +352,10 @@ const start: StartGame = ({ canvas, ctx, w, h, setScore, gameOver }) => {
     frame = requestAnimationFrame(tick);
   }
 
+  const design = (e: PointerEvent) => ({ x: (e.offsetX - ox) / scale, y: (e.offsetY - oy) / scale });
   function index(e: PointerEvent) {
-    const col = Math.floor((e.offsetX - left) / (scale * cell)), row = Math.floor((e.offsetY - top) / (scale * cell));
+    const p = design(e);
+    const col = Math.floor((p.x - BX) / cell), row = Math.floor((p.y - BY) / cell);
     return col >= 0 && col < side && row >= 0 && row < side ? row * side + col : -1;
   }
   function cancel() {
@@ -464,14 +372,16 @@ const start: StartGame = ({ canvas, ctx, w, h, setScore, gameOver }) => {
     e.preventDefault();
     if (!e.isPrimary || state !== "playing") return;
     cancel();
-    const cx = (e.offsetX - left) / scale, cy = (e.offsetY - top) / scale;
-    if (cx >= 0 && cx < 360 && Math.abs(cy - trayY) <= 24) {
-      usePower(Math.floor(cx / 90));
+    const p = design(e);
+    const b = rects.findIndex(r => hit(r, p.x, p.y));
+    if (b >= 0) {
+      usePower(b);
       return;
     }
-    if (cx >= 0 && cx <= 360 && Math.abs(cy - 397) <= 22) {
+    const t = toggles.findIndex(r => hit(r, p.x, p.y));
+    if (t >= 0) {
       radar = false;
-      flagMode = cx > 180;
+      flagMode = t === 1;
       return;
     }
     const i = index(e);

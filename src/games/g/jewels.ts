@@ -1,4 +1,39 @@
-import type { StartGame } from "../types";
+import { C, Combo, Fx, TAU, backdrop, bar, font, hit as inRect, hud, powerRow, rrect, text, tray } from "../kit";
+import type { Rect, TrayButton } from "../kit";
+import type { GameMeta, StartGame } from "../types";
+
+export const meta: GameMeta = {
+  modes: [
+    { id: "classic", name: "Classic", desc: "Beat the clock. Combos and time crystals add seconds." },
+    { id: "moves", name: "Moves", desc: "A fixed number of moves, no timer. Make each one count." },
+    { id: "zen", name: "Zen", desc: "No timer, endless play. Auto-shuffles; tap Done when you like." },
+  ],
+  howTo: ["Swap neighbors to match 3 or more.", "Tap a power gem twice to fire it.", "Swap two power gems to combine them."],
+};
+
+const CFG = {
+  easy: { time: 75, moves: 38, colors: 3, hint: 3500, thunder: 5, rain: 4, hammer: 2000, bonus: 3, crystal: 1.6 },
+  normal: { time: 60, moves: 30, colors: 4, hint: 5000, thunder: 6, rain: 5, hammer: 3000, bonus: 2, crystal: 1 },
+  hard: { time: 50, moves: 24, colors: 5, hint: 8000, thunder: 8, rain: 7, hammer: 4500, bonus: 1, crystal: 0.5 },
+};
+
+const COMBOS: Record<string, { name: string; tint: string; mult: number }> = {
+  "line+line": { name: "CROSSFIRE!", tint: "#71ffbd", mult: 3 },
+  "bomb+line": { name: "MEGA CROSS!", tint: "#ff9eee", mult: 4 },
+  "bomb+bomb": { name: "BIG BANG!", tint: "#ff834c", mult: 4 },
+  "lightning+line": { name: "STORM!", tint: "#ffeb60", mult: 5 },
+  "bomb+lightning": { name: "STORM!", tint: "#ffeb60", mult: 5 },
+  "lightning+lightning": { name: "SUPERCELL!", tint: "#fff27a", mult: 6 },
+  "line+prism": { name: "LASER SHOW!", tint: "#5dffd0", mult: 5 },
+  "bomb+prism": { name: "CARPET BOMB!", tint: "#ff6a3d", mult: 5 },
+  "lightning+prism": { name: "TEMPEST!", tint: "#b9a8ff", mult: 6 },
+  "prism+prism": { name: "SUPERNOVA!", tint: "#ffffff", mult: 10 },
+};
+
+type Arc = { path: Path2D; d: number };
+type Vfx = { k: "row" | "col" | "ring" | "nova"; i: number; d: number; r: number };
+const isSpecial = (g: Gem) => !!g.power && g.power !== "time";
+const kind = (p: Power) => (p === "row" || p === "column" ? "line" : p);
 
 type Power = "row" | "column" | "bomb" | "prism" | "lightning" | "time";
 type Gem = { color: number; power?: Power };
@@ -73,50 +108,79 @@ function sprite(color: string, index: number) {
   return image;
 }
 
-const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
-  const wide = w > h * 1.24;
-  const scale = Math.min(w / (wide ? 544 : 360), h / (wide ? 360 : 480));
-  const left = (w - (wide ? 520 : size) * scale) / 2;
-  const top = (h - size * scale) / 2 + (wide ? 0 : 4 * scale);
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+  const cfg = CFG[difficulty];
+  const timed = mode === "classic";
+  const fx = new Fx();
+  const fever = new Combo(1e9, 3, 5);
   const controls = new AbortController();
   const images = [...colors, "#fffaff"].map(sprite);
   const board: Gem[] = [];
   const falls = new Uint8Array(64);
   const hit = new Set<number>();
+  const consumed = new Set<number>();
+  const delay = new Map<number, number>();
   const rewards = new Map<number, Gem>();
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const particles = Array.from({ length: 210 }, () => ({ x: 0, y: 0, vx: 0, vy: 0, color: "", life: 0 }));
-  const arcs: Path2D[] = [];
+  const arcs: Arc[] = [];
+  const vfx: Vfx[] = [];
   const names: Record<Power, string> = { row: "Line Gem", column: "Line Gem", bomb: "Bomb Gem", prism: "Prism",
     lightning: "Lightning Gem", time: "Time Crystal" };
   const tints: Record<Power, string> = { row: "#71ffbd", column: "#ff9eee", bomb: "#ff834c", prism: "#dfa1ff",
     lightning: "#ffeb60", time: "#63f5ff" };
   const randomPowers: Power[] = ["row", "column", "bomb", "prism"];
-  const hammerX = wide ? 436 : 284;
-  const hammerY = wide ? 193 : -48;
-  let particleIndex = 0;
+
+  // ---- layout: board + (powerRow, tray, note) either stacked or in a side column ----
+  const TOP = 56;
+  const colW = mode === "zen" ? 180 : 150;
+  const wideFit = Math.min((h - TOP - 8) / size, (w - 32 - colW) / size);
+  const stackFit = Math.min((w - 16) / size, (h - TOP - 34 - 66) / size);
+  const wide = w > h * 1.1 && wideFit >= stackFit;
+  const scale = Math.min(1.6, wide ? wideFit : stackFit);
+  let left: number, top: number, prX: number, prY: number, trX: number, trY: number, noteX: number, noteY: number, noteW: number;
+  if (wide) {
+    left = (w - (size * scale + 16 + colW)) / 2;
+    top = TOP + (h - TOP - 8 - size * scale) / 2;
+    prX = left + size * scale + 16 + colW / 2;
+    prY = top + 18;
+    trX = left + size * scale + 16;
+    trY = top + 46;
+    noteX = prX;
+    noteY = trY + 76;
+    noteW = colW;
+  } else {
+    left = (w - size * scale) / 2;
+    top = TOP + 34 + (h - 66 - TOP - 34 - size * scale) / 2;
+    prX = w / 2;
+    prY = TOP + 17;
+    trX = (w - colW) / 2;
+    trY = h - 58;
+    noteX = w / 2;
+    noteY = prY;
+    noteW = w - 24;
+  }
+  let trayRects: Rect[] = [];
+
   let moves = 0;
+  let movesLeft = cfg.moves;
+  let timeLeft = cfg.time;
+  let elapsed = 0;
   let matched = 0;
   let cascade = 0;
   let hammers = 0;
   let armed = false;
   let madeLightning = false;
   let madeCrystal = false;
-  let hintUntil = 0;
-  let feverUntil = 0;
-  let pauseUntil = 0;
-  let slowUntil = 0;
-  let flashUntil = 0;
-  let flashTint = "#fff";
-  let kick = 0;
-  let comboAt = 0;
-  const awards: { text: string; tint: string }[] = [];
-  let awardUntil = 0;
-  const popups: { x: number; y: number; text: string; life: number }[] = [];
+  let tipUntil = 0;
+  let tipped = false;
+  let clock = 0;
+  let zapN = 8;
+  let mult = 1;
+  let curTint = "#fff";
+  let pendingBlast = -1;
+  let clearBase = 0.18;
+  let finishMsg = "";
   let frame = 0;
   let last = performance.now();
-  let started = 0;
-  let deadline = 0;
   let score = 0;
   let level = 1;
   let combo = 0;
@@ -130,12 +194,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   let from = -1;
   let to = -1;
   let hint: number[] | undefined;
-  let idleSince = 0;
-  let shake = 0;
-  let banner = "";
-  let bannerUntil = 0;
+  let idleSince = last;
   let notice = "";
   let noticeUntil = 0;
+  const ncol = () => Math.min(colors.length, level + cfg.colors);
 
   function enter(next: Phase, seconds: number) {
     phase = next;
@@ -174,6 +236,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       for (const j of [i + 1, i + 8]) {
         if (j >= 64 || (j === i + 1 && i % 8 === 7)) continue;
         if (board[i].power === "prism" || board[j].power === "prism") return [i, j];
+        if (isSpecial(board[i]) && isSpecial(board[j])) return [i, j];
         if (board[i].color === board[j].color) continue;
         swap(i, j);
         const valid = runs().length > 0;
@@ -183,11 +246,20 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     }
   }
 
+  function specialPair() {
+    for (let i = 0; i < 64; i++) {
+      for (const j of [i + 1, i + 8]) {
+        if (j >= 64 || (j === i + 1 && i % 8 === 7)) continue;
+        if (isSpecial(board[i]) && isSpecial(board[j])) return [i, j];
+      }
+    }
+  }
+
   function deal() {
     do {
       for (let i = 0; i < 64; i++) {
         let color;
-        do color = pick(level + 4);
+        do color = pick(ncol());
         while ((i % 8 >= 2 && color === board[i - 1].color && color === board[i - 2].color) ||
           (i >= 16 && color === board[i - 8].color && color === board[i - 16].color));
         board[i] = { color };
@@ -207,17 +279,17 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     powers.forEach((power, i) => { board[i].power = power; });
   }
 
-  function announce(text: string, tint: string, i: number) {
-    if (!awards.some(a => a.text === text)) awards.push({ text, tint });
-    if (awards.length === 1) awardUntil = last + 950;
-    flashTint = tint;
-    flashUntil = last + 80;
-    burst(i, 12, tint);
+  function pop(i: number, count: number, tint?: string) {
+    fx.burst(x(i), y(i), tint ?? colors[board[i].color] ?? colors[pick(colors.length)], count, 170);
+  }
+
+  function announce(name: string, tint: string, i: number) {
+    fx.pickup(x(i), y(i), name, tint);
   }
 
   function createPower(i: number, power: Power) {
     rewards.set(i, { color: power === "prism" ? -1 : board[i].color, power });
-    announce(names[power] + "!", tints[power], i);
+    announce(names[power], tints[power], i);
   }
 
   function reward(lines: number[][]) {
@@ -255,62 +327,184 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     }
   }
 
-  function zap(origin: number) {
-    const available = [];
-    for (let i = 0; i < 64; i++) if (!hit.has(i)) available.push(i);
-    let start = origin;
-    const path = new Path2D();
-    path.moveTo(x(start), y(start));
-    for (let n = 0; n < 8 && available.length; n++) {
-      const j = available.splice(pick(available.length), 1)[0];
-      hit.add(j);
-      for (let k = 1; k < 7; k++) {
-        path.lineTo(x(start) + (x(j) - x(start)) * k / 7 + pick(15) - 7,
-          y(start) + (y(j) - y(start)) * k / 7 + pick(15) - 7);
-      }
-      path.lineTo(x(j), y(j));
-      start = j;
-    }
-    arcs.push(path);
+  /** Add a cell to the hit set; its clear animation starts `d` seconds in. */
+  function add(i: number, d = 0) {
+    if (i < 0 || i >= 64) return;
+    hit.add(i);
+    if (!delay.has(i)) delay.set(i, Math.min(d, 0.9));
   }
 
-  function mostCommon() {
+  function bolt(a: number, b: number, d: number) {
+    const path = new Path2D();
+    path.moveTo(x(a), y(a));
+    for (let k = 1; k < 7; k++) {
+      path.lineTo(x(a) + (x(b) - x(a)) * k / 7 + pick(15) - 7, y(a) + (y(b) - y(a)) * k / 7 + pick(15) - 7);
+    }
+    path.lineTo(x(b), y(b));
+    arcs.push({ path, d });
+  }
+
+  function zap(origin: number, d0: number, n: number) {
+    const available = [];
+    for (let i = 0; i < 64; i++) if (!hit.has(i)) available.push(i);
+    let prev = origin;
+    for (let k = 0; k < n && available.length; k++) {
+      const j = available.splice(pick(available.length), 1)[0];
+      bolt(prev, j, d0 + k * 0.04);
+      add(j, d0 + (k + 1) * 0.04);
+      prev = j;
+    }
+  }
+
+  function mostCommon(skip: number[] = []) {
     const counts = new Uint8Array(colors.length);
     let best = 0;
-    for (const gem of board) {
-      if (gem.color >= 0 && ++counts[gem.color] > counts[best]) best = gem.color;
-    }
+    board.forEach((gem, i) => {
+      if (gem.color >= 0 && !skip.includes(i) && ++counts[gem.color] > counts[best]) best = gem.color;
+    });
     return best;
   }
 
-  function resolve(fired = -1) {
+  function shuffled(list: number[]) {
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = pick(i + 1);
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+    return list;
+  }
+
+  /** Two power gems swapped into each other: build the combined effect. */
+  function merge() {
+    const pa = board[from].power!;
+    const pb = board[to].power!;
+    const key = [kind(pa), kind(pb)].sort().join("+");
+    const info = COMBOS[key];
+    const at = to;
+    const r = at >> 3;
+    const col = at % 8;
+    consumed.add(from).add(to);
+    add(from);
+    add(to);
+    const other = kind(pa) === "lightning" || kind(pa) === "prism" ? pb : pa;
+    // convert-and-fire: every cell in `cells` becomes `make()` and fires in sequence
+    const sequence = (cells: number[], make: () => Power, step: number) => {
+      cells.forEach((j, k) => {
+        board[j] = { ...board[j], power: make() };
+        add(j, 0.1 + k * step);
+      });
+    };
+    const rest = (skip: number[] = []) => {
+      const list: number[] = [];
+      for (let i = 0; i < 64; i++) if (i !== from && i !== to && !skip.includes(i)) list.push(i);
+      return shuffled(list);
+    };
+    const line = () => (Math.random() < 0.5 ? "row" : "column") as Power;
+    if (key === "line+line") {
+      for (let k = 0; k < 8; k++) {
+        add(r * 8 + k, Math.abs(k - col) * 0.03);
+        add(k * 8 + col, Math.abs(k - r) * 0.03);
+      }
+      vfx.push({ k: "row", i: at, d: 0, r: 12 }, { k: "col", i: at, d: 0, r: 12 });
+    } else if (key === "bomb+line") {
+      for (let dd = -1; dd <= 1; dd++) {
+        for (let k = 0; k < 8; k++) {
+          if (r + dd >= 0 && r + dd < 8) add((r + dd) * 8 + k, Math.abs(k - col) * 0.025);
+          if (col + dd >= 0 && col + dd < 8) add(k * 8 + col + dd, Math.abs(k - r) * 0.025);
+        }
+      }
+      vfx.push({ k: "row", i: at, d: 0, r: cell * 3 }, { k: "col", i: at, d: 0, r: cell * 3 });
+    } else if (key === "bomb+bomb") {
+      for (let rr = r - 2; rr <= r + 2; rr++) {
+        for (let cc = col - 2; cc <= col + 2; cc++) {
+          if (rr >= 0 && rr < 8 && cc >= 0 && cc < 8) add(rr * 8 + cc, Math.hypot(rr - r, cc - col) * 0.04);
+        }
+      }
+      vfx.push({ k: "ring", i: at, d: 0, r: 150 }, { k: "ring", i: at, d: 0.12, r: 110 });
+      pendingBlast = at;
+    } else if (key === "bomb+lightning" || key === "lightning+line") {
+      const picks = rest().slice(0, 8);
+      let prev = at;
+      picks.forEach((j, k) => {
+        bolt(prev, j, 0.08 + k * 0.08);
+        prev = j;
+      });
+      sequence(picks, () => (kind(other) === "line" ? line() : "bomb"), 0.08);
+      vfx.push({ k: "ring", i: at, d: 0, r: 90 });
+    } else if (key === "lightning+lightning") {
+      const picks = rest().slice(0, 16);
+      let prev = at;
+      picks.forEach((j, k) => {
+        bolt(prev, j, k * 0.045);
+        add(j, 0.05 + k * 0.045);
+        prev = j;
+      });
+      vfx.push({ k: "ring", i: at, d: 0, r: 120 }, { k: "ring", i: at, d: 0.2, r: 160 });
+    } else if (key === "line+prism" || key === "bomb+prism" || key === "lightning+prism") {
+      const color = mostCommon([from, to]);
+      const cells = shuffled(rest().filter(i => board[i].color === color));
+      const step = Math.min(0.07, 0.7 / Math.max(1, cells.length));
+      const o = kind(pa) === "prism" ? pb : pa;
+      if (key === "lightning+prism") zapN = 3;
+      sequence(cells, () => (kind(o) === "line" ? line() : (o as Power)), step);
+      vfx.push({ k: "ring", i: at, d: 0, r: 140 });
+    } else {
+      for (let i = 0; i < 64; i++) add(i, Math.hypot(x(i) - x(at), y(i) - y(at)) / 420);
+      vfx.push({ k: "nova", i: at, d: 0, r: size * 1.1 }, { k: "ring", i: at, d: 0.15, r: 200 });
+    }
+    mult = info.mult;
+    curTint = info.tint;
+    return info;
+  }
+
+  function resolve(fired = -1, blast = -1) {
     hit.clear();
     rewards.clear();
+    consumed.clear();
+    delay.clear();
     arcs.length = 0;
-    const prismSwap = phase === "swap" && (board[from].power === "prism" || board[to].power === "prism");
-    if (fired >= 0) hit.add(fired);
+    vfx.length = 0;
+    zapN = 8;
+    mult = 1;
+    let info: { name: string; tint: string; mult: number } | undefined;
+    const special2 = phase === "swap" && isSpecial(board[from]) && isSpecial(board[to]);
+    const prismSwap = phase === "swap" && !special2 && (board[from].power === "prism" || board[to].power === "prism");
+    if (blast >= 0) {
+      for (let rr = (blast >> 3) - 2; rr <= (blast >> 3) + 2; rr++) {
+        for (let cc = blast % 8 - 2; cc <= blast % 8 + 2; cc++) {
+          if (rr >= 0 && rr < 8 && cc >= 0 && cc < 8) add(rr * 8 + cc, Math.hypot(rr - (blast >> 3), cc - blast % 8) * 0.04);
+        }
+      }
+      vfx.push({ k: "ring", i: blast, d: 0, r: 170 });
+      mult = 3;
+      curTint = COMBOS["bomb+bomb"].tint;
+      info = { name: "BIG BANG!", tint: COMBOS["bomb+bomb"].tint, mult: 3 };
+    } else if (fired >= 0) add(fired);
+    else if (special2) info = merge();
     else if (prismSwap) {
-      hit.add(from).add(to);
+      add(from);
+      add(to);
       if (board[from].color === board[to].color) {
-        for (let i = 0; i < 64; i++) hit.add(i);
+        for (let i = 0; i < 64; i++) add(i);
       }
     } else reward(runs());
     if (!hit.size) return false;
     if (!combo) {
       moves++;
+      if (mode === "moves") movesLeft--;
       matched = 0;
       madeLightning = madeCrystal = false;
+      fever.reset();
     }
-    if (fired < 0 && !prismSwap) matched += hit.size;
+    if (fired < 0 && blast < 0 && !prismSwap && !special2) matched += hit.size;
     const focus = hit.has(to) && !combo ? to : hit.values().next().value!;
-    if (!madeLightning && matched >= 6) {
+    if (!madeLightning && matched >= cfg.thunder) {
       for (const i of hit) if (!rewards.has(i)) {
         createPower(i, "lightning");
         madeLightning = true;
         break;
       }
     }
-    if (!madeCrystal && combo >= 1 && Math.random() < (combo >= 2 ? 0.55 : 0.2)) {
+    if (timed && !madeCrystal && combo >= 1 && Math.random() < (combo >= 2 ? 0.55 : 0.2) * cfg.crystal) {
       for (const i of hit) if (!rewards.has(i)) {
         createPower(i, "time");
         madeCrystal = true;
@@ -318,59 +512,76 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       }
     }
 
-    let special = false;
+    let special = !!info;
     for (const i of hit) {
       const power = board[i].power;
-      if (!power) continue;
+      if (!power || consumed.has(i)) continue;
       special = true;
+      const d0 = delay.get(i) ?? 0;
       if (power === "time") {
-        deadline += 10000;
-        announce("Time Crystal +10s!", tints.time, i);
+        if (timed) timeLeft += 10;
+        announce("Time Crystal +10s", tints.time, i);
       } else if (power === "lightning") {
-        zap(i);
-        announce("Lightning!", tints.lightning, i);
+        zap(i, d0, zapN);
+        if (!info) announce("Lightning", tints.lightning, i);
       } else if (power === "prism") {
         const color = i === fired ? mostCommon() : prismSwap && (i === from || i === to)
           ? board[i === from ? to : from].color
           : board.find((gem, j) => gem.color >= 0 && !hit.has(j))?.color;
-        for (let j = 0; j < 64; j++) if (board[j].color === color) hit.add(j);
+        for (let j = 0; j < 64; j++) if (board[j].color === color) add(j, d0 + 0.05);
       } else if (power === "bomb") {
         for (let row = Math.max(0, (i >> 3) - 1); row <= Math.min(7, (i >> 3) + 1); row++) {
-          for (let col = Math.max(0, i % 8 - 1); col <= Math.min(7, i % 8 + 1); col++) hit.add(row * 8 + col);
+          for (let col = Math.max(0, i % 8 - 1); col <= Math.min(7, i % 8 + 1); col++) add(row * 8 + col, d0 + 0.04);
         }
       } else {
-        for (let k = 0; k < 8; k++) hit.add(power === "row" ? (i & 56) + k : i % 8 + k * 8);
+        for (let k = 0; k < 8; k++) {
+          const j = power === "row" ? (i & 56) + k : i % 8 + k * 8;
+          add(j, d0 + Math.abs(power === "row" ? k - i % 8 : k - (i >> 3)) * 0.025);
+        }
       }
     }
     combo++;
-    if (combo >= 3) deadline += 2000;
-    comboAt = last;
-    if (combo >= 3 && last >= feverUntil) {
-      feverUntil = last + 5000;
-      announce("FEVER ×2!", "#ff965e", focus);
+    if (timed && combo >= 3) timeLeft += cfg.bonus;
+    if (fever.hit()) {
+      fx.pickup(x(focus), y(focus), "Fever", "#ff965e");
     }
-    if (combo === 1 && moves % 5 === 0) {
+    if (combo === 1 && moves % cfg.rain === 0) {
       cascade += 3;
-      announce("Rainbow Cascade!", "#ffa5ea", focus);
+      announce("Rainbow Cascade", "#ffa5ea", focus);
     }
-    const points = hit.size * 10 * combo * (last < feverUntil ? 2 : 1);
-    const earnedHammers = Math.floor((score + points) / 3000) - Math.floor(score / 3000);
+    const feverOn = fever.fever > 0;
+    const points = hit.size * 10 * combo * (feverOn ? 2 : 1) * mult;
+    const earnedHammers = Math.floor((score + points) / cfg.hammer) - Math.floor(score / cfg.hammer);
     if (earnedHammers) {
       hammers += earnedHammers;
-      announce("Hammer!", "#ffc35e", focus);
+      announce("Hammer", "#ffc35e", focus);
     }
     setScore(score += points);
-    popups.push({ x: Math.max(38, Math.min(size - 38, x(focus))), y: y(focus), text: "+" + points, life: 1 });
-    notice = combo > 1 ? "Combo ×" + combo + "!" + (combo >= 3 ? "   +2s" : "") :
+    fx.popup(Math.max(38, Math.min(size - 38, x(focus))), y(focus), "+" + points, info?.tint ?? C.gold, !!info);
+    notice = combo > 1 ? "Combo ×" + combo + "!" + (timed && combo >= 3 ? "   +" + cfg.bonus + "s" : "") :
       hit.size === 64 ? "Board cleared!" : special ? "Chain reaction!" : "";
-    noticeUntil = last + 1100;
-    if (!reduced && (special || combo >= 3 || hit.size >= 5)) {
-      shake = special ? 4.5 : 2;
-      kick = (size / 2 - x(focus)) / size;
-      pauseUntil = last + (special ? 65 : 45);
-      if (combo >= 4 || hit.size >= 12) slowUntil = pauseUntil + 240;
+    noticeUntil = clock + 1100;
+    if (info) {
+      fx.banner(info.name, info.tint, "x" + info.mult + " points");
+      fx.flash(info.tint);
+      fx.hitStop(0.14);
+      fx.slowMo(0.9);
+      fx.punch(0.08);
+      fx.shake(12);
+      fx.ring(x(focus), y(focus), info.tint, 140);
+      fx.burst(x(focus), y(focus), info.tint, 30, 280);
+    } else if (special || combo >= 3 || hit.size >= 5) {
+      fx.shake(special ? 5 : 3);
+      fx.hitStop(special ? 0.065 : 0.045);
+      fx.punch(special ? 0.02 : 0.01);
+      if (combo >= 4 || hit.size >= 12) fx.slowMo(0.25);
     }
-    enter("clear", special ? 0.27 : 0.18);
+    clearBase = special ? 0.27 : 0.18;
+    let maxD = 0;
+    for (const d of delay.values()) maxD = Math.max(maxD, d);
+    for (const a of arcs) maxD = Math.max(maxD, a.d);
+    for (const v of vfx) maxD = Math.max(maxD, v.d);
+    enter("clear", clearBase + maxD + (arcs.length || vfx.length ? 0.12 : 0));
     return true;
   }
 
@@ -387,22 +598,27 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       const count = (dest >> 3) + 1;
       maxFall = Math.max(count, maxFall);
       for (; dest >= 0; dest -= 8) {
-        board[dest] = { color: pick(level + 4) };
+        board[dest] = { color: pick(ncol()) };
         falls[dest] = count;
       }
     }
     enter("drop", 0.18 + 0.032 * maxFall);
   }
 
-  function begin() {
-    idleSince = performance.now();
-    if (started) return;
-    started = idleSince;
-    deadline = started + 60000;
+  function finish(msg: string) {
+    finishMsg = msg;
+    enter("finish", 0.9);
+    fx.shake(5);
+    fx.banner(msg.toUpperCase(), theme.a);
+    selected = cursor = -1;
+    anchor = undefined;
   }
 
   function toggleHammer() {
-    if (!hammers) return;
+    if (!hammers) {
+      armed = false;
+      return;
+    }
     armed = !armed;
     selected = -1;
     anchor = undefined;
@@ -413,7 +629,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       if (armed) {
         hammers--;
         armed = false;
-        announce("Hammer!", "#ffc35e", i);
+        announce("Hammer", "#ffc35e", i);
       }
       selected = -1;
       from = to = i;
@@ -445,10 +661,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       return;
     }
     if (e.type === "pointerdown") {
-      begin();
       cursor = -1;
-      if (Math.abs((e.offsetX - left) / scale - hammerX) < 54 && Math.abs((e.offsetY - top) / scale - hammerY) < 20) {
-        toggleHammer();
+      for (let k = 0; k < trayRects.length; k++) {
+        if (!inRect(trayRects[k], e.offsetX, e.offsetY)) continue;
+        if (k === 0) toggleHammer();
+        else finish("Nice session!");
         return;
       }
       const col = Math.floor((e.offsetX - left) / (scale * cell));
@@ -478,7 +695,6 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   function key(e: KeyboardEvent) {
     if (phase !== "idle" || !(e.code in dirs || e.code === "Space" || e.code === "Enter" || e.code === "KeyH")) return;
     e.preventDefault();
-    begin();
     anchor = undefined;
     if (cursor < 0) cursor = 27;
     if (e.code === "Enter") {
@@ -488,52 +704,22 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     else cursor = neighbor(cursor, dirs[e.code]);
   }
 
-  function burst(i: number, count: number, tint?: string) {
-    for (let j = 0; j < count; j++) {
-      const angle = Math.random() * 2 * Math.PI;
-      const v = 60 + pick(115);
-      const p = particles[particleIndex++ % particles.length];
-      p.x = x(i); p.y = y(i);
-      p.vx = Math.cos(angle) * v; p.vy = Math.sin(angle) * v - 55;
-      p.life = 1;
-      p.color = j === 0 ? "#fff" : tint ?? colors[board[i].color] ?? colors[pick(colors.length)];
-    }
-  }
-
   function update(dt: number) {
-    if (awards.length && last >= awardUntil) {
-      awards.shift();
-      awardUntil = last + 850;
-    }
-    if (last < pauseUntil) return;
-    if (last < slowUntil) dt *= 0.48;
-    shake = Math.max(0, shake - dt * 15);
-    for (const p of particles) {
-      if (p.life <= 0) continue;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.vy += dt * 420;
-      p.life -= dt * 2.2;
-    }
-    for (let j = popups.length - 1; j >= 0; j--) {
-      const p = popups[j];
-      p.y -= 49 * dt;
-      p.life -= dt * 1.5;
-      if (p.life <= 0) popups.splice(j, 1);
-    }
+    clock += dt * 1000;
+    fever.tick(dt);
+    if (timed && phase !== "finish") timeLeft = Math.max(0, timeLeft - dt);
+    if (timed) elapsed += dt;
+    fx.danger = phase === "finish" ? 0 : timed && timeLeft <= 8 ? 1 : mode === "moves" && movesLeft <= 3 ? 0.6 : 0;
 
     if (phase === "idle") {
-      if (last >= deadline) {
-        enter("finish", 0.9);
-        if (!reduced) shake = 5;
-        selected = cursor = -1;
-        anchor = undefined;
-        banner = "Time’s up!";
-        bannerUntil = last + 1300;
-      } else if (level < 3 && last - started >= level * 20000) {
-        level++;
-        banner = "Level " + level + "  ·  " + (level + 4) + " colors";
-        bannerUntil = last + 950;
+      if (timed && timeLeft <= 0) finish("Time’s up!");
+      else if (mode === "moves" && movesLeft <= 0) finish("Out of moves!");
+      else {
+        const prog = timed ? elapsed / (cfg.time / 3) : mode === "moves" ? (moves / cfg.moves) * 3 : moves / 15;
+        if (level < 3 && 1 + Math.floor(prog) > level) {
+          level++;
+          fx.banner("LEVEL " + level, theme.a, ncol() + " colors");
+        }
       }
       return;
     }
@@ -542,14 +728,14 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     if (phase === "finish") {
       for (let i = 0; i < 64; i++) {
         const delay = Math.hypot(x(i) - size / 2, y(i) - size / 2) / 370;
-        if (before < delay && progress >= delay) burst(i, 3);
+        if (before < delay && progress >= delay) pop(i, 2);
       }
       return;
     }
     if (phase === "shuffle" && before < 0.5 && progress >= 0.5) shuffle();
     if (progress < 1) return;
     if (phase === "clear") {
-      for (const i of hit) burst(i, Math.min(9, Math.floor(192 / hit.size)));
+      for (const i of hit) pop(i, Math.max(1, Math.min(6, Math.floor(150 / hit.size))));
       drop();
       return;
     }
@@ -559,47 +745,43 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       return;
     }
     if (phase === "drop") {
+      if (pendingBlast >= 0) {
+        const at = pendingBlast;
+        pendingBlast = -1;
+        if (resolve(-1, at)) return;
+      }
       if (resolve()) return;
       hint = findMove();
-      if (!hint && last < deadline) {
-        banner = "No moves · Shuffling";
-        bannerUntil = last + 850;
-        deadline += 850;
+      if (!hint && (!timed || timeLeft > 0)) {
+        fx.banner("SHUFFLING", C.info, "No moves left");
+        if (timed) timeLeft += 0.85;
         enter("shuffle", 0.85);
         return;
       }
     }
     phase = "idle";
-    if (!hintUntil && board.some(gem => gem.power)) hintUntil = last + 5000;
+    if (!tipUntil && board.some(gem => gem.power)) tipUntil = clock + 5000;
+    if (!tipped) {
+      const pair = specialPair();
+      if (pair) {
+        tipped = true;
+        hint = pair;
+        notice = "Swap two power gems to combine them!";
+        noticeUntil = clock + 6000;
+      }
+    }
     idleSince = last;
   }
 
-  const sky = c.createRadialGradient(w / 2, h * 0.34, 0, w / 2, h / 2, Math.max(w, h) * 0.66);
-  sky.addColorStop(0, "#2c2058");
-  sky.addColorStop(0.62, "#11152d");
-  sky.addColorStop(1, "#0d0f1a");
-  const stars = Array.from({ length: 65 }, () => ({ x: pick(w), y: pick(h), r: 0.7 + Math.random() * 1.4 }));
-  const panel = c.createLinearGradient(0, 0, size, size);
-  panel.addColorStop(0, "#7df8ff");
-  panel.addColorStop(0.45, "#514d99");
-  panel.addColorStop(1, "#e37cff");
+  const frameFill = c.createLinearGradient(0, 0, size, size);
+  frameFill.addColorStop(0, theme.a);
+  frameFill.addColorStop(0.5, C.violet);
+  frameFill.addColorStop(1, theme.b);
 
   function box(px: number, py: number, width: number, height: number, r: number, fill: string | CanvasGradient) {
-    c.beginPath();
-    c.roundRect(px, py, width, height, r);
+    rrect(c, px, py, width, height, r);
     c.fillStyle = fill;
     c.fill();
-  }
-
-  function label(text: string, px: number, py: number, fontSize: number, color = "#fff", outline = false) {
-    c.font = "800 " + fontSize + "px system-ui";
-    if (outline) {
-      c.strokeStyle = "#100d2d";
-      c.lineWidth = 4;
-      c.strokeText(text, px, py);
-    }
-    c.fillStyle = color;
-    c.fillText(text, px, py);
   }
 
   function drawPower(power: Power) {
@@ -608,7 +790,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     c.fillStyle = "#120f32";
     c.beginPath();
     if (power === "bomb") {
-      c.arc(0, 1, 7, 0, Math.PI * 2);
+      c.arc(0, 1, 7, 0, TAU);
       c.fill();
       c.moveTo(1, -6);
       c.quadraticCurveTo(3, -13, 8, -9);
@@ -658,12 +840,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       py += (y(j) - py) * ease(progress);
       zoom += Math.sin(progress * Math.PI) * (i === from ? 0.13 : -0.14);
     } else if (phase === "clear" && hit.has(i)) {
-      zoom = 1 + 0.24 * Math.sin(progress * Math.PI) - ease(clamp((progress - 0.32) / 0.68));
+      const lp = clamp((progress * duration - (delay.get(i) ?? 0)) / clearBase);
+      zoom = 1 + 0.24 * Math.sin(lp * Math.PI) - ease(clamp((lp - 0.32) / 0.68));
     } else if (phase === "shuffle") {
       zoom = Math.abs(Math.cos(progress * Math.PI));
     } else if (phase === "finish") {
-      const delay = Math.hypot(px - size / 2, py - size / 2) / 370;
-      zoom = 1 - ease(clamp((progress - delay) * 5));
+      const d = Math.hypot(px - size / 2, py - size / 2) / 370;
+      zoom = 1 - ease(clamp((progress - d) * 5));
     }
     if (zoom <= 0) return;
     c.save();
@@ -676,53 +859,73 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
 
   function effects() {
     if (phase === "clear") {
-      c.globalAlpha = Math.sin(progress * Math.PI) * 0.55;
+      const t = progress * duration;
       for (const i of hit) {
-        const power = board[i].power;
-        if (power === "row") box(0, y(i) - 5, size, 10, 5, "#fff");
-        if (power === "column") box(x(i) - 5, 0, 10, size, 5, "#fff");
-        if (power === "bomb" || power === "prism") {
-          c.beginPath();
-          c.arc(x(i), y(i), progress * (power === "bomb" ? 63 : 170), 0, Math.PI * 2);
-          c.strokeStyle = "#fff";
-          c.lineWidth = 5;
-          c.stroke();
+        const d = delay.get(i) ?? 0;
+        const lp = clamp((t - d) / clearBase);
+        const lt = clamp((t - d) / 0.3);
+        const power = consumed.has(i) ? undefined : board[i].power;
+        if (lt > 0 && lt < 1) {
+          c.globalAlpha = Math.sin(lt * Math.PI) * 0.55;
+          if (power === "row") box(0, y(i) - 5, size, 10, 5, "#fff");
+          if (power === "column") box(x(i) - 5, 0, 10, size, 5, "#fff");
+          if (power === "bomb" || power === "prism") {
+            c.beginPath();
+            c.arc(x(i), y(i), lt * (power === "bomb" ? 63 : 170), 0, TAU);
+            c.strokeStyle = "#fff";
+            c.lineWidth = 5;
+            c.stroke();
+          }
         }
+        c.globalAlpha = Math.sin(lp * Math.PI) * 0.55;
         box(x(i) - 20, y(i) - 20, 40, 40, 8, "#ffffff88");
       }
-    }
-    for (const p of particles) {
-      c.globalAlpha = p.life;
-      c.fillStyle = p.color;
-      const r = p.life * 4;
-      c.beginPath();
-      c.moveTo(p.x, p.y - r);
-      c.lineTo(p.x + r, p.y + r);
-      c.lineTo(p.x - r, p.y + r * 0.4);
-      c.fill();
+      const tint = curTint;
+      for (const v of vfx) {
+        const lt = (t - v.d) / 0.4;
+        if (lt < 0 || lt > 1) continue;
+        c.globalAlpha = Math.sin(lt * Math.PI) * 0.75;
+        if (v.k === "row") box(0, y(v.i) - v.r / 2, size, v.r, v.r / 2, tint);
+        else if (v.k === "col") box(x(v.i) - v.r / 2, 0, v.r, size, v.r / 2, tint);
+        else {
+          c.beginPath();
+          c.arc(x(v.i), y(v.i), lt * v.r, 0, TAU);
+          c.strokeStyle = v.k === "nova" ? "#fff" : tint;
+          c.lineWidth = v.k === "nova" ? 26 * (1 - lt) + 4 : 7;
+          c.stroke();
+        }
+      }
+      c.lineWidth = 3;
+      c.lineJoin = "round";
+      c.strokeStyle = "#fff8b0";
+      for (const a of arcs) {
+        const lt = (t - a.d) / 0.3;
+        if (lt < 0 || lt > 1) continue;
+        c.globalAlpha = Math.sin(lt * Math.PI);
+        c.stroke(a.path);
+      }
     }
     c.globalAlpha = 1;
   }
 
   function drawBoard(pulse: number) {
     c.save();
-    if (shake > 0) c.translate(shake * Math.sin(last * 0.1), shake * Math.cos(last * 0.14));
-    box(-6, -6, size + 12, size + 12, 16, panel);
-    box(-4, -4, size + 8, size + 8, 14, "#101128");
-    const showHint = started && phase === "idle" && last - idleSince >= 5000;
+    box(-6, -6, size + 12, size + 12, 16, frameFill);
+    box(-4, -4, size + 8, size + 8, 14, C.bgDeep);
+    const showHint = phase === "idle" && last - idleSince >= cfg.hint;
     for (let i = 0; i < 64; i++) {
       const glow = showHint && hint?.includes(i);
       const active = i === selected || (anchor && i === origin);
       const px = x(i) - 20;
       const py = y(i) - 20;
-      box(px, py, 40, 40, 8, ((i >> 3) + i) % 2 ? "#222443" : "#1c1e3a");
+      box(px, py, 40, 40, 8, ((i >> 3) + i) % 2 ? C.panelHi : C.panel);
       if (active || glow || i === cursor) {
         c.save();
-        c.strokeStyle = active ? "#fff" : i === cursor ? "#ffd977" : "#63ffed";
+        c.strokeStyle = active ? "#fff" : i === cursor ? C.gold : C.info;
         c.lineWidth = 2;
         if (glow && !active) {
           c.globalAlpha = 0.35 + pulse * 0.65;
-          c.shadowColor = "#63ffed";
+          c.shadowColor = C.info;
           c.shadowBlur = 9;
         }
         c.stroke();
@@ -733,8 +936,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       if (active && board[i].power) {
         c.save();
         c.beginPath();
-        c.arc(x(i), y(i), 22 + pulse * 5, 0, Math.PI * 2);
-        c.strokeStyle = "#ffdc7c";
+        c.arc(x(i), y(i), 22 + pulse * 5, 0, TAU);
+        c.strokeStyle = C.gold;
         c.globalAlpha = 0.5 + pulse * 0.5;
         c.lineWidth = 3;
         c.stroke();
@@ -747,73 +950,68 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     for (let i = 0; i < 64; i++) drawGem(i, pulse);
     effects();
     c.restore();
-    for (const p of popups) {
-      c.globalAlpha = clamp(p.life * 3);
-      label(p.text, p.x, Math.max(-10, p.y), 22, "#fff9ae", true);
-    }
-    c.globalAlpha = 1;
-    if (last < bannerUntil) {
-      c.globalAlpha = clamp((bannerUntil - last) / 200);
-      box(33, 143, 270, 50, 16, "#0d0f24ee");
-      label(banner, size / 2, 168, 21, "#a3fffb");
-      c.globalAlpha = 1;
-    }
   }
 
-  function drawHud(pulse: number) {
-    const mid = wide ? 436 : size / 2;
-    const time = started ? Math.max(0, deadline - last) : 60000;
-    const ink = time <= 10000 ? "#ff7796" : "#7bf6ff";
-    const barWidth = wide ? 158 : size;
-    const barY = wide ? 146 : -22;
-    if (!started) {
-      label("Gemquake", wide ? mid : 99, (wide ? 65 : -48) - pulse * 3, wide ? 25 : 28);
-      label("60 seconds", wide ? mid : 276, wide ? 118 : -49, wide ? 20 : 17, ink);
-    } else {
-      label("Level " + level, wide ? mid : 37, wide ? 44 : -48, 18, "#d9c8ff");
-      label(Math.ceil(time / 1000) + "s", mid, wide ? 110 : -49, 28, ink);
-      label(String(score), wide ? mid : size - 39, wide ? 188 : -48, 20, "#ffe39a");
+  function note(str: string, cx: number, cy: number, maxW: number, color: string) {
+    font(c, 13, 700);
+    const lines: string[] = [];
+    let line = "";
+    for (const word of str.split(" ")) {
+      const next = line ? line + " " + word : word;
+      if (line && c.measureText(next).width > maxW) {
+        lines.push(line);
+        line = word;
+      } else line = next;
     }
-    box(mid - barWidth / 2, barY, barWidth, 6, 3, "#393961");
-    if (time > 0) box(mid - barWidth / 2, barY, barWidth * clamp(time / 60000), 6, 3, ink);
-    const row = wide ? 251 : 365;
-    if (!started) {
-      c.globalAlpha = 0.72 + pulse * 0.28;
-      label("Tap to start", mid, row, 21, "#87fff1");
-      c.globalAlpha = 1;
-    } else if (notice && last < noticeUntil) {
-      label(notice, mid, row, wide ? 16 : 21, "#ffdc7c");
-    } else {
+    lines.push(line);
+    lines.forEach((l, k) => text(c, l, cx, cy + (k - (lines.length - 1) / 2) * 16, 13, color, { weight: 700 }));
+  }
+
+  function drawUi() {
+    const feverOn = fever.fever > 0;
+    const center = timed ? Math.ceil(timeLeft) + "s" : mode === "moves" ? movesLeft + " moves" : "Zen";
+    hud(c, w, theme, {
+      left: "Level " + level,
+      center,
+      right: combo > 1 ? "Combo ×" + combo : mode === "zen" ? moves + " moves" : "",
+    });
+    if (timed) bar(c, 20, 51, w - 40, timeLeft / cfg.time, timeLeft <= 10 ? C.bad : theme.a, 4);
+    else if (mode === "moves") bar(c, 20, 51, w - 40, movesLeft / cfg.moves, movesLeft <= 3 ? C.bad : theme.a, 4);
+    if (feverOn) powerRow(c, prX, prY, [{ icon: "×2", color: "#ff965e", frac: fever.fever / 5 }]);
+    const buttons: TrayButton[] = [{ icon: "🔨", label: "Hammer", count: hammers, color: C.gold, active: armed, disabled: !hammers && !armed }];
+    if (mode === "zen") buttons.push({ icon: "✓", label: "Done", color: C.good });
+    c.save();
+    c.translate(trX, 0);
+    trayRects = tray(c, colW, trY, theme, buttons).map(r => ({ ...r, x: r.x + trX }));
+    c.restore();
+    if (wide || !feverOn) {
       const sel = board[selected]?.power;
-      const firstPower = hintUntil && last < hintUntil;
-      label(sel ? "Tap again to fire!" : selected >= 0 ? "Tap a neighbor" : firstPower ? "Double-tap a power gem to fire it" : "Match 3 or more",
-        mid, row, wide ? 16 : 18, sel || firstPower ? "#ffdc7c" : undefined);
+      const tip = notice && clock < noticeUntil ? notice :
+        sel ? "Tap again to fire!" : selected >= 0 ? "Tap a neighbor" :
+        tipUntil && clock < tipUntil ? "Double-tap a power gem to fire it" : armed ? "Tap a gem to smash it" : "Match 3 or more";
+      note(tip, noteX, noteY, noteW, notice && clock < noticeUntil || sel ? C.gold : C.muted);
     }
-    const power = board[selected]?.power;
-    const tip = power === "prism" ? "Fire: clears the most common color" : power === "bomb" ? "Fire: blasts 3 × 3" :
-      power ? "Fire: clears a " + power : wide ? "Swipe to swap" : "Swipe or tap two neighbors";
-    label(tip, mid, row + 25, wide ? 13 : 14, "#b5bee6");
   }
 
   function draw() {
     const pulse = 0.5 + Math.sin(last / 270) * 0.5;
-    c.fillStyle = sky;
-    c.fillRect(0, 0, w, h);
-    c.fillStyle = "#a6d9ff";
-    for (const s of stars) {
-      c.globalAlpha = 0.32 + 0.28 * Math.sin(last / 750 + s.x);
-      c.fillRect(s.x, (s.y + last / 300 * s.r) % h, s.r, s.r);
+    const feverOn = fever.fever > 0;
+    backdrop(c, w, h, last / 1000, theme, { level, pulse: feverOn ? 1 : 0 });
+    if (feverOn) {
+      c.globalAlpha = 0.07 + pulse * 0.05;
+      c.fillStyle = "#ff965e";
+      c.fillRect(0, 0, w, h);
+      c.globalAlpha = 1;
     }
-    c.globalAlpha = 1;
+    drawUi();
     c.save();
     c.translate(left, top);
     c.scale(scale, scale);
-    c.textAlign = "center";
-    c.textBaseline = "middle";
-    c.lineJoin = "round";
-    drawHud(pulse);
+    fx.camera(c, size / 2, size / 2);
     drawBoard(pulse);
+    fx.drawWorld(c);
     c.restore();
+    fx.drawOverlay(c, w, h);
   }
 
   function stop() {
@@ -823,13 +1021,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   }
 
   function tick(now: number) {
-    const dt = Math.max(0, Math.min(0.05, (now - last) / 1000));
+    const real = Math.max(0, Math.min(0.05, (now - last) / 1000));
     last = now;
-    if (started) update(dt);
+    update(fx.step(real));
     draw();
     if (phase === "finish" && progress >= 1) {
       stop();
-      gameOver("Time’s up!");
+      gameOver(finishMsg);
     } else frame = requestAnimationFrame(tick);
   }
 
@@ -839,6 +1037,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   canvas.addEventListener("pointerup", pointer, { signal });
   canvas.addEventListener("pointercancel", pointer, { signal });
   window.addEventListener("keydown", key, { signal });
+  fx.banner("GO!", theme.a);
   tick(last);
   return stop;
 };

@@ -1,12 +1,32 @@
-import type { StartGame } from "../types";
+import type { GameMeta, StartGame } from "../types";
+import { C, Fx, backdrop, bar, hit, hud, panel, powerRow, text, tray, type Rect } from "../kit";
 
-const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
-  const scale = Math.min(w / 360, h / 480);
+export const meta: GameMeta = {
+  modes: [
+    { id: "classic", name: "Classic", desc: "Three boards: 3x3, 4x4, then 5x5. Fewer moves earn more stars." },
+    { id: "timed", name: "Timed", desc: "Solve 4x4 boards against a shared clock. Each solve adds time." },
+    { id: "expert", name: "Expert", desc: "Three 5x5 boards. No easy warm-up." },
+  ],
+  howTo: ["Tap a tile in the gap's row or column to slide it.", "Put the numbers in order, 1 first.", "Swap, Auto, Freeze and Ghost are one-shot helpers."],
+};
+
+// charges are [Swap, Auto, Freeze, Ghost]; par scales the move/time targets;
+// scramble scales shuffle depth; freeze/ghost are power durations in seconds;
+// clock/bonus are the Timed-mode start time and per-solve refill.
+const DIFF = {
+  easy: { charges: [2, 2, 2, 2], par: 1.4, scramble: .6, freeze: 16, ghost: 12, clock: 120, bonus: 30 },
+  normal: { charges: [1, 1, 1, 1], par: 1, scramble: 1, freeze: 12, ghost: 8, clock: 90, bonus: 20 },
+  hard: { charges: [1, 1, 0, 0], par: .75, scramble: 1.4, freeze: 8, ghost: 5, clock: 60, bonus: 12 },
+};
+
+const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+  const D = DIFF[difficulty];
+  const scale = Math.min(w / 360, h / 520);
   const height = Math.min(780, h / scale);
   const left = (w - 360 * scale) / 2, top = (h - height * scale) / 2;
   const mid = height / 2;
   canvas.style.touchAction = "none";
-  ctx.fillStyle = "#0d0f1a";
+  ctx.fillStyle = C.bg;
   ctx.fillRect(0, 0, w, h);
   ctx.save();
   ctx.translate(left, top);
@@ -14,37 +34,13 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
   ctx.beginPath();
   ctx.rect(0, 0, 360, height);
   ctx.clip();
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
 
-  let frame = 0, last = performance.now(), time = 0, shake = 0, flash = 0;
+  const fx = new Fx();
+  let frame = 0, last = performance.now(), time = 0, pulse = 0, fever = 0;
+  let over = false, ending = 0;
   const rand = Math.random;
   const tau = Math.PI * 2;
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let stop = 0, slowMo = 0, pulse = 0, kick = 0, fever = 0;
-  let message = "", tint = "#ffffff", notice = 0;
-
-  function announce(name: string, color: string, px: number, py: number) {
-    message = name + "!";
-    tint = color;
-    notice = 1.05;
-    flash = .12;
-    burst(px, py, color, 22);
-  }
-
-  function impact(px: number, big = false) {
-    shake = big ? 8 : 5;
-    kick = (180 - px) / 45;
-    stop = big ? .07 : .045;
-    if (big) slowMo = .23;
-    pulse = 1;
-  }
-
-  function label(text: string, x: number, y: number, size: number, color = "#f8faff") {
-    ctx.font = "800 " + size + "px system-ui";
-    ctx.fillStyle = color;
-    ctx.fillText(text, x, y);
-  }
 
   function box(x: number, y: number, width: number, height: number, r: number, color: string | CanvasGradient) {
     ctx.fillStyle = color;
@@ -60,145 +56,46 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     ctx.fill();
   }
 
-  const accent = "#77ffe1";
-  const sky = ctx.createRadialGradient(180, mid * .75, 15, 180, mid, mid * 1.25);
-  sky.addColorStop(0, "#29375d");
-  sky.addColorStop(.75, "#11172c");
-  sky.addColorStop(1, "#0d0f1a");
+  const accent = theme.a;
 
-  function background(dt: number) {
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, 360, height);
-    ctx.fillStyle = fever ? "#ff568e24" : ["#65fff210", "#9b6eff16", "#ff926b12"][level % 3];
-    ctx.globalAlpha = .45 + pulse * .55;
-    ctx.fillRect(0, 0, 360, height);
-    ctx.globalAlpha = 1;
-    for (let i = 1; i <= 45; i++) {
-      const y = (i * 139 + time * (3 + i % 9)) % height;
-      dot((i * 223) % 360, y, 1 + i % 3 * .55, i % 4 ? "#ffffff25" : accent + "50");
-    }
-    shake = Math.max(0, shake - dt * 30);
-    ctx.save();
-    if (shake && !reduced) {
-      ctx.translate(180 + (rand() - .5) * shake + kick * pulse, mid + (rand() - .5) * shake);
-      ctx.scale(1 + shake * .002, 1 + shake * .002);
-      ctx.translate(-180, -mid);
-    }
-  }
-
-  const finalLevel = 3;
+  const rounds = mode === "timed" ? Infinity : 3;
   const targets = [0, 26, 90, 190], times = [0, 45, 150, 300];
+  const shape = () => mode === "timed" ? 2 : mode === "expert" ? 3 : level;
+  const goalMoves = () => Math.round(targets[shape()] * D.par);
+  const goalTime = () => Math.round(times[shape()] * D.par);
+  let clock = D.clock;
   let n = 3, size = 320 / n, gap = 8, elapsed = 0, combo = 0;
   let tiles: number[] = [];
   let freeze = 0, ghost = 0, first = -1, odd = false;
-  const danger = ctx.createRadialGradient(180, mid, 95, 180, mid, mid);
-  danger.addColorStop(0, "#ff274000");
-  danger.addColorStop(1, "#ff27406a");
   const marked = new Set<number>();
   const positions = Array.from({ length: 25 }, () => ({ x: 0, y: 0, glow: 0 }));
   const colors: CanvasGradient[] = [];
 
-  const sparks = Array.from({ length: 220 }, () => ({
-    x: 0, y: 0, vx: 0, vy: 0, life: 0, color: "", kind: 0
-  }));
-  let live = 0;
-  const labels: { text: string; x: number; y: number; life: number; color: string }[] = [];
-
-  function burst(x: number, y: number, color: string, count: number) {
-    for (let i = 0; i < count && live < sparks.length; i++) {
-      const a = rand() * tau, v = 35 + rand() * 170;
-      const s = sparks[live++];
-      s.x = x;
-      s.y = y;
-      s.vx = Math.cos(a) * v;
-      s.vy = Math.sin(a) * v - 55;
-      s.life = .35 + rand() * .4;
-      s.color = i % 4 ? color : "#ffffff";
-      s.kind = i % 3;
-    }
-  }
-
-  function float(text: string, x: number, y: number, color: string) {
-    labels.push({ text, x: Math.max(44, Math.min(316, x)), y: Math.max(92, y), color, life: .78 });
-  }
-
-  function effects(dt: number) {
-    for (let i = live - 1; i >= 0; i--) {
-      const s = sparks[i];
-      if ((s.life -= dt) <= 0) {
-        sparks[i] = sparks[--live];
-        sparks[live] = s;
-        continue;
-      }
-      s.x += s.vx * dt;
-      s.y += s.vy * dt;
-      s.vy += 430 * dt;
-      ctx.globalAlpha = Math.min(1, s.life * 3);
-      if (!s.kind) {
-        ctx.beginPath();
-        ctx.moveTo(s.x, s.y);
-        ctx.lineTo(s.x - s.vx * .045, s.y - s.vy * .045);
-        ctx.strokeStyle = s.color;
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      } else dot(s.x, s.y, 1 + s.life * 4, s.color);
-    }
-    for (let i = labels.length - 1; i >= 0; i--) {
-      const p = labels[i];
-      if ((p.life -= dt) <= 0) { labels.splice(i, 1); continue; }
-      p.y -= 48 * dt;
-      ctx.globalAlpha = Math.min(1, p.life * 4);
-      const punch = reduced ? 0 : Math.max(0, 1 - Math.abs(p.life - .68) * 8);
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.rotate(-.09 * punch);
-      const size = 17 + 6 * punch + Math.min(combo, 6);
-      label(p.text, 0, 2, size, "#0d0f1a");
-      label(p.text, 0, 0, size, fever && p.text.startsWith("+") ? "#ffe257" : p.color);
-      ctx.restore();
-    }
-    if (notice > 0) {
-      ctx.globalAlpha = Math.min(1, notice * 5);
-      box(79, boardY - 30, 202, 22, 11, "#0c112bdd");
-      label(message, 180, boardY - 19, 14, tint);
-      notice -= dt;
-    }
-    if (flash > 0 && !reduced) {
-      ctx.globalAlpha = flash;
-      ctx.fillStyle = notice > 0 ? tint : "#ffffff";
-      ctx.fillRect(0, 0, 360, height);
-      flash = Math.max(0, flash - dt * 1.5);
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  const boardY = mid - 166;
+  const boardY = 104 + Math.max(0, (height - 104 - 404) / 2);
   const tools = ["Swap", "Auto", "Freeze", "Ghost"];
   const icons = ["⇄", "✦", "❄", "◌"];
-  const hues = ["#ff99dc", "#ffce62", "#72f3ee", "#b6a3ff"];
-  const charges = [1, 1, 1, 1];
+  const hues = [C.pink, C.gold, C.info, C.violet];
+  const charges = D.charges.slice();
   let armed = -1;
-  function tray(help: string) {
-    label(help, 180, boardY + 340, 13, "#d2d9f3");
-    for (let i = 0; i < 4; i++) {
-      const px = 20 + i * 81, py = boardY + 353;
-      const progress = i === 2 ? freeze / 12 : i === 3 ? ghost / 8 : armed === i ? 1 : 0;
-      const ready = charges[i] || progress;
-      const icon = icons[i];
-      const color = ready ? hues[i] : "#75809e";
-      if (ready) box(px - 2, py - 2, 81, 47, 13, color + "26");
-      box(px, py, 77, 43, 11, progress ? color : "#1c2644");
-      const ink = progress ? "#111a38" : color;
-      label(icon, px + 27, py + 12, 18, ink);
-      label(String(charges[i]), px + 52, py + 12, 12, ink);
-      label(tools[i], px + 38, py + 30, 12, ink);
-      if (progress) box(px + 4, py + 39, 69 * progress, 3, 1, "#fff");
-    }
-    if (fever) box(20, boardY - 6, 320 * fever / 5, 3, 1, "#ffca57");
+  let trayRects: Rect[] = [];
+  function drawTray(help: string) {
+    text(ctx, help, 180, boardY + 338, 13, "#d2d9f3");
+    trayRects = tray(
+      ctx,
+      360,
+      boardY + 350,
+      theme,
+      tools.map((name, i) => {
+        const prog = i === 2 ? freeze > 0 : i === 3 ? ghost > 0 : armed === i;
+        return { icon: icons[i], label: name, count: charges[i], color: hues[i], active: prog, disabled: !charges[i] && !prog };
+      }),
+    );
+    if (freeze > 0) bar(ctx, trayRects[2].x + 8, trayRects[2].y + 44, trayRects[2].w - 16, freeze / D.freeze, hues[2], 3);
+    if (ghost > 0) bar(ctx, trayRects[3].x + 8, trayRects[3].y + 44, trayRects[3].w - 16, ghost / D.ghost, hues[3], 3);
   }
 
   function activate(i: number) {
-    announce(tools[i], hues[i], 58 + i * 81, boardY + 364);
+    fx.pickup(trayRects[i] ? trayRects[i].x + trayRects[i].w / 2 : 180, boardY + 375, tools[i], hues[i]);
     charges[i]--;
     armed = -1;
   }
@@ -211,7 +108,7 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     stars = rating;
     totalStars += stars;
     streak = stars === 3 ? Math.min(3, streak + 1) : 0;
-    if (level < finalLevel) {
+    if (level < rounds) {
       charges[3]++;
       charges[2]++;
       if (stars >= 2) charges[1]++;
@@ -220,58 +117,80 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     const bonus = stars * 100 * Math.max(1, streak) * (fever ? 2 : 1);
     setScore(score += bonus);
     won = 1.65;
-    impact(180, true);
-    flash = .12;
-    burst(75, mid, accent, 40);
-    burst(285, mid, "#ffc958", 40);
-    float("+" + bonus, 180, mid - 54, "#ffdc73");
+    fx.impact(180, mid, accent, 1.2);
+    fx.flash(accent);
+    fx.burst(75, mid, accent, 30);
+    fx.burst(285, mid, C.gold, 30);
+    fx.popup(180, mid - 54, "+" + bonus, C.gold, true);
+    if (mode === "timed") {
+      clock += D.bonus;
+      fx.popup(180, mid - 80, "+" + D.bonus + "s", C.good, true);
+    }
+  }
+
+  function finish(message: string) {
+    if (over) return;
+    over = true;
+    gameOver(message);
   }
 
   function tick(now: number) {
     const real = Math.min(.05, (now - last) / 1000);
     last = now;
-    if (stop > 0 && !reduced) {
-      stop -= real;
-      frame = requestAnimationFrame(tick);
-      return;
-    }
-    const dt = slowMo > 0 && !reduced ? real * .5 : real;
-    slowMo -= real;
+    const dt = fx.step(real);
     pulse = Math.max(0, pulse - dt * 2);
     fever = Math.max(0, fever - dt);
     time += dt;
     entrance = Math.max(0, entrance - dt * 3);
-    background(dt);
-    label("Level " + level, 62, boardY - 42, 19, accent);
-    label(moves + " moves", 180, boardY - 42, 16);
+    backdrop(ctx, 360, height, time, theme, { level, pulse });
+    if (fever > 0) {
+      ctx.fillStyle = "#ff568e24";
+      ctx.fillRect(0, 0, 360, height);
+    }
+    ctx.save();
+    fx.camera(ctx, 180, mid);
     ctx.save();
     ctx.translate(0, 15 * entrance ** 2);
-    box(15, boardY - 5, 330, 330, 21, "#090f20d9");
-    draw(dt);
+    panel(ctx, 15, boardY - 5, 330, 330, { r: 21, fill: "#090f20", alpha: .85 });
+    draw(ending ? 0 : dt);
     ctx.restore();
     if (won > 0) {
       const lift = 40 * Math.max(0, (won - 1.35) / .3) ** 3;
-      if (level < finalLevel) label(stars === 3 ? "+1 of each power" : stars === 2 ?
+      if (level < rounds) text(ctx, stars === 3 ? "+1 of each power" : stars === 2 ?
         "+1 Auto, Freeze & Ghost" : "+1 Freeze & Ghost", 180, mid + 83, 15, accent);
-      box(50, mid - 45 + lift, 260, 100, 22, "#0b1026f5");
-      label("Level " + level + " clear" + (streak > 1 ? "  ×" + streak : ""), 180, mid - 15 + lift, 21);
+      panel(ctx, 50, mid - 45 + lift, 260, 100, { r: 22, fill: "#0b1026", alpha: .96 });
+      text(ctx, "Level " + level + " clear" + (streak > 1 ? "  ×" + streak : ""), 180, mid - 15 + lift, 21);
       for (let i = 0; i < 3; i++) {
         const bounce = Math.max(0, 1 - Math.abs(won - 1.28 + i * .13) * 7);
         const lit = i < stars && won < 1.43 - i * .13;
-        label("★", 133 + i * 47, mid + 25 + lift, 32 + bounce * 9, lit ? "#ffce50" : "#394364");
+        text(ctx, "★", 133 + i * 47, mid + 25 + lift, 32 + bounce * 9, lit ? C.gold : "#394364");
       }
     }
-    effects(dt);
+    fx.drawWorld(ctx);
     ctx.restore();
+    const shown = mode === "timed" ? Math.max(0, Math.ceil(clock)) : Math.floor(elapsed);
+    hud(ctx, 360, theme, {
+      left: (mode === "timed" ? "Board " : "Level ") + level,
+      center: Math.floor(shown / 60) + ":" + String(shown % 60).padStart(2, "0"),
+      right: moves + (moves === 1 ? " move" : " moves"),
+    });
+    const badges = [];
+    if (freeze > 0) badges.push({ icon: "❄", color: hues[2], frac: freeze / D.freeze });
+    if (ghost > 0) badges.push({ icon: "◌", color: hues[3], frac: ghost / D.ghost });
+    if (fever > 0) badges.push({ icon: "×2", color: C.gold, frac: fever / 5 });
+    if (badges.length) powerRow(ctx, 180, 71, badges);
+    fx.drawOverlay(ctx, 360, height);
+    if (ending > 0 && (ending -= real) <= 0) return finish("Time's up!  ★ " + totalStars);
     if (won > 0 && (won -= dt) <= 0) {
-      if (level === finalLevel) {
+      if (level === rounds) {
         won = Infinity;
-        gameOver("All levels clear!  ★ " + totalStars + "/" + finalLevel * 3);
+        finish("All levels clear!  ★ " + totalStars + "/" + rounds * 3);
         return;
       }
       won = 0;
       level++;
       puzzle();
+      fx.banner((mode === "timed" ? "BOARD " : "LEVEL ") + level, accent);
     }
     frame = requestAnimationFrame(tick);
   }
@@ -286,7 +205,7 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
   }
 
   function puzzle() {
-    n = level + 2;
+    n = mode === "timed" ? 4 : mode === "expert" ? 5 : level + 2;
     size = 320 / n;
     gap = n * n - 1;
     tiles = Array.from({ length: n * n }, (_, i) => (i + 1) % (n * n));
@@ -297,7 +216,7 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     marked.clear();
     let previous = -1;
     do {
-      for (let i = 0; i < [0, 16, 72, 160][level]; i++) {
+      for (let i = 0; i < Math.round([0, 16, 72, 160][shape()] * D.scramble); i++) {
         const options = [gap + n, gap - n];
         if (gap % n) options.push(gap - 1);
         if (gap % n < n - 1) options.push(gap + 1);
@@ -318,25 +237,27 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
   }
 
   function draw(dt: number) {
-    if (moves && !won) {
-      if (!freeze) elapsed += dt;
+    if (moves && !won && !ending) {
+      if (!freeze) {
+        elapsed += dt;
+        if (mode === "timed") clock -= dt;
+      }
       freeze = Math.max(0, freeze - dt);
     }
     ghost = Math.max(0, ghost - dt);
-    if (times[level] - elapsed < 10 && elapsed < times[level] && !freeze && !won) {
-      ctx.globalAlpha = reduced ? .25 : .35 + .16 * Math.sin(time * 8);
-      ctx.fillStyle = danger;
-      ctx.fillRect(0, 0, 360, height);
-      ctx.globalAlpha = 1;
+    const left_ = mode === "timed" ? clock : goalTime() - elapsed;
+    fx.danger = left_ < 10 && left_ > 0 && !freeze && !won && moves ? 1 - left_ / 10 : 0;
+    if (mode === "timed" && clock <= 0 && !ending && !won) {
+      clock = 0;
+      ending = .9;
+      fx.banner("TIME'S UP!", C.bad);
+      fx.shake(8);
+      fx.flash(C.bad);
     }
-    if (freeze) box(254, boardY - 56, 84, 28, 12, "#227f9a");
-    if (fever) label("FEVER ×2", 181, boardY - 18, 13, "#ffce62");
-    label(Math.floor(elapsed / 60) + ":" + String(Math.floor(elapsed % 60)).padStart(2, "0"),
-      296, boardY - 42, 17, freeze ? "#ffffff" : "#bfcbff");
-    tray(armed === 0 ? (first < 0 ? "Choose two numbered tiles to swap" : "Choose the second tile") :
+    drawTray(armed === 0 ? (first < 0 ? "Choose two numbered tiles to swap" : "Choose the second tile") :
       ghost ? "Corner numbers show the solved positions" :
       odd ? "Final reversed pair fixes itself · Finish in order" :
-      "Order 1–" + (n * n - 1) + "   ★★★   " + targets[level] + " moves  ·  " + times[level] + "s");
+      "Order 1–" + (n * n - 1) + "   ★★★   " + goalMoves() + " moves  ·  " + goalTime() + "s");
     const k = 1 - Math.exp(-dt * 24);
     for (let i = 0; i < tiles.length; i++) {
       const v = tiles[i];
@@ -372,16 +293,16 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
         ctx.fillRect(-r, -r, size, size);
         ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = "source-over";
-        if (correct) label("✦", r - 14, -r + 16, 14 + 16 * Math.max(wave, p.glow), "#fff");
+        if (correct) text(ctx, "✦", r - 14, -r + 16, 14 + 16 * Math.max(wave, p.glow), "#fff");
       }
-      label(String(v), 0, 1, Math.round(size * .39), "#141933");
-      if (first === i) label("⇄", 0, r - 9, 15, "#69194b");
+      text(ctx, String(v), 0, 1, Math.round(size * .39), "#141933");
+      if (first === i) text(ctx, "⇄", 0, r - 9, 15, "#69194b");
       ctx.restore();
     }
     if (ghost) for (let i = 0; i < tiles.length; i++) {
       const x = cx(i) - size / 2 + 17, y = cy(i) - size / 2 + 17;
       dot(x, y, 11, "#1f1543");
-      label(i === tiles.length - 1 ? "○" : String(i + 1), x, y, 12, "#e9ddff");
+      text(ctx, i === tiles.length - 1 ? "○" : String(i + 1), x, y, 12, "#e9ddff");
     }
   }
 
@@ -392,11 +313,11 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
       const distance = Math.abs(a % n - b % n) + Math.abs(Math.floor(a / n) - Math.floor(b / n));
       if (distance % 2 === 0) odd = !odd;
     } else odd = !odd;
-    impact(cx(a));
+    fx.impact(cx(a), cy(a), accent, .4);
   }
 
   function tool(i: number) {
-    if (won || i < 0 || i > 3 || !charges[i]) return;
+    if (won || ending || i < 0 || i > 3 || !charges[i]) return;
     first = -1;
     if (i === 0) {
       armed = armed === 0 ? -1 : 0;
@@ -404,8 +325,8 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
     }
     if (i === 2 && freeze || i === 3 && ghost) return;
     activate(i);
-    if (i === 2) freeze = 12;
-    if (i === 3) ghost = 8;
+    if (i === 2) freeze = D.freeze;
+    if (i === 3) ghost = D.ghost;
     if (i === 1) {
       const to = tiles.findIndex((v, j) => j < tiles.length - 1 && v !== j + 1);
       exchange(to, tiles.indexOf(to + 1));
@@ -414,7 +335,7 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
   }
 
   function play(i: number) {
-    if (won || i < 0 || i >= tiles.length || i === gap) return;
+    if (won || ending || i < 0 || i >= tiles.length || i === gap) return;
     if (armed === 0) {
       if (first === i) { first = -1; return; }
       if (first < 0) { first = i; return; }
@@ -445,25 +366,28 @@ const start: StartGame = ({ ctx, canvas, w, h, setScore, gameOver }) => {
       combo = Math.min(4, combo + 1);
       if (combo === 3 && !fever) {
         fever = 5;
-        announce("Fever ×2", "#ffce62", cx(j), cy(j));
-        impact(cx(j), true);
+        fx.banner("FEVER!", C.gold);
+        fx.impact(cx(j), cy(j), C.gold, 1);
       }
       const points = combo * (fever ? 20 : 10);
       gained += points;
-      burst(cx(j), cy(j), accent, 12);
-      float("+" + points, cx(j), cy(j), accent);
+      fx.burst(cx(j), cy(j), accent, 12);
+      fx.popup(cx(j), cy(j), "+" + points, accent);
     });
     if (gained) setScore(score += gained);
     else combo = 0;
-    if (solved) celebrate(1 + Number(moves <= targets[level]) + Number(elapsed <= times[level]));
+    if (solved) celebrate(1 + Number(moves <= goalMoves()) + Number(elapsed <= goalTime()));
   }
 
   function tap(e: PointerEvent) {
     e.preventDefault();
     const rect = canvas.getBoundingClientRect();
-    const px = (e.clientX - rect.left - left) / scale - 20;
-    const py = (e.clientY - rect.top - top) / scale - boardY;
-    if (py >= 351 && py <= 398) return tool(Math.floor(px / 81));
+    const ax = (e.clientX - rect.left - left) / scale;
+    const ay = (e.clientY - rect.top - top) / scale;
+    const px = ax - 20;
+    const py = ay - boardY;
+    const ti = trayRects.findIndex((r) => hit(r, ax, ay));
+    if (ti >= 0) return tool(ti);
     const x = Math.floor(px / size);
     const y = Math.floor(py / size);
     if (x >= 0 && x < n && y >= 0 && y < n) play(y * n + x);

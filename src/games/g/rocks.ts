@@ -1,54 +1,49 @@
-import type { StartGame } from "../types";
+import { C, Combo, Fx, backdrop, hud, powerOrb, powerRow, reducedMotion, text } from "../kit";
+import type { ActivePower } from "../kit";
+import type { GameMeta, StartGame } from "../types";
 
-const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
+export const meta: GameMeta = {
+  modes: [
+    { id: "classic", name: "Classic", desc: "Dodge the rocks and survive as long as you can." },
+    { id: "onehit", name: "One Hit", desc: "No shields, one life, double score." },
+    { id: "stars", name: "Star Hunt", desc: "Grab as many stars as you can in the time limit." },
+  ],
+  howTo: ["Drag to steer your ship.", "Skim close to rocks for bonus points.", "Grab orbs for power-ups."],
+};
+
+const CFG = {
+  easy: { lives: 3, speed: 0.85, spawn: 1.3, pickup: 0.7, slack: -3, grace: 2, time: 105 },
+  normal: { lives: 2, speed: 1, spawn: 1, pickup: 1, slack: 0, grace: 1.6, time: 90 },
+  hard: { lives: 1, speed: 1.2, spawn: 0.8, pickup: 1.5, slack: 2, grace: 1.2, time: 75 },
+};
+
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+  const cfg = CFG[difficulty];
+  const maxLives = mode === "onehit" ? 1 : cfg.lives;
   const scale = Math.min(w / 360, h / 600);
   const left = (w - 360 * scale) / 2;
   const top = (h - 600 * scale) / 2;
-  c.fillStyle = "#0d0f1a";
-  c.fillRect(0, 0, w, h);
-  c.save();
-  c.translate(left, top);
-  c.scale(scale, scale);
-  c.beginPath();
-  c.rect(0, 0, 360, 600);
-  c.clip();
-  c.textAlign = "center";
-  c.textBaseline = "middle";
+  const minY = Math.max(67, (100 - top) / scale);
   const controls = new AbortController();
+  const fx = new Fx();
+  const cb = new Combo(4, 8, 5);
+  const reduced = reducedMotion();
   let frame = 0;
   let last = performance.now();
-  let running = false;
-
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const sparks = Array.from({ length: 210 }, () => ({ x: 0, y: 0, dx: 0, dy: 0, life: 0, color: "", mode: 0 }));
-  const rings = Array.from({ length: 10 }, () => ({ x: 0, y: 0, r: 0, life: 0, color: "" }));
-  let sparkIndex = 0;
-  let ringIndex = 0;
-  let freezeFrame = 0;
-  let slowMotion = 0;
-  let kickX = 0;
-  let flashTint = "#fff";
-  let message = "";
-  let messageColor = "";
-  let messageTime = 0;
-  let punch = 0;
-  const danger = c.createRadialGradient(180, 300, 135, 180, 300, 330);
-  danger.addColorStop(0, "#ff214a00");
-  danger.addColorStop(1, "#ff214a99");
+  let ready = 1.1;
+  let went = false;
 
   function power(name: string, icon: string, color: string, duration = 0) {
-    return { name, short: name.split(" ")[0], icon, color, duration, left: 0 };
+    return { name, icon, color, duration, left: 0 };
   }
-  const fever = power("FEVER ×2", "✦", "#ffbb42", 5);
 
-  const notices: { x: number; y: number; text: string; color: string; life: number }[] = [];
   let time = 0;
-  let shake = 0;
-  let flash = 0;
-  let banner = 0;
   let end = "";
   let outro = 0;
   let score = 0;
+  let lives = maxLives;
+  let timeLeft = cfg.time;
+  let starsGot = 0;
 
   function gradient(y: number, height: number, a: string, b: string) {
     const fill = c.createLinearGradient(0, y, 0, y + height);
@@ -71,174 +66,43 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     c.fill();
   }
 
-  function label(text: string, x: number, y: number, size: number, color: string | CanvasGradient = "#f5faff") {
-    c.fillStyle = color;
-    c.font = "900 " + size + "px system-ui";
-    c.fillText(text, x, y);
+  const mult = () => 1 + Math.min(4, Math.floor(cb.count / 3));
+  const scoreMul = () => (cb.fever > 0 ? 2 : 1) * (twice.left ? 2 : 1) * (mode === "onehit" ? 2 : 1);
+
+  function award(x: number, y: number, points: number, color: string, tag = "") {
+    points *= scoreMul();
+    if (points) setScore(score += points);
+    fx.popup(Math.max(55, Math.min(305, x)), Math.max(110, y), tag + (points ? " +" + points : ""), color);
   }
 
-  function spark(x: number, y: number, dx: number, dy: number, color: string, life: number, mode: number) {
-    const p = sparks[sparkIndex++ % sparks.length];
-    p.x = x; p.y = y; p.dx = dx; p.dy = dy; p.color = color; p.life = life; p.mode = mode;
-  }
-
-  function ring(x: number, y: number, color: string, r: number) {
-    const wave = rings[ringIndex++ % rings.length];
-    wave.x = x; wave.y = y; wave.color = color; wave.life = 1; wave.r = r;
-  }
-
-  function burst(x: number, y: number, color: string, count: number) {
-    for (let i = 0; i < count; i++) {
-      const a = Math.random() * 6.28;
-      const v = 40 + Math.random() * 155;
-      spark(x, y, Math.cos(a) * v, Math.sin(a) * v, color, 0.22 + Math.random() * 0.36,
-        i % 9 === 8 ? 2 : i % 3 === 0 ? 1 : 0);
+  function impact(strength: number, color = "#fff") {
+    fx.shake(strength);
+    if (strength >= 4) {
+      fx.flash(color);
+      fx.hitStop(strength >= 7 ? 0.075 : 0.05);
+    }
+    if (strength >= 7) {
+      fx.slowMo(0.32);
+      fx.punch(0.03);
     }
   }
 
-  function award(x: number, y: number, points: number, color: string, tag = "") {
-    if (fever.left) points *= 2;
-    if (twice.left) points *= 2;
-    if (points) setScore(score += points);
-    const text = tag + (points ? " +" + points : "");
-    if (notices.length >= 5) notices.shift();
-    notices.push({ x: Math.max(55, Math.min(305, x)), y: Math.max(86, y), text, color, life: 0.8 });
-  }
-
-  function impact(strength: number, x = 180, color = "#fff") {
-    if (reduced) return;
-    shake = Math.max(shake, strength);
-    kickX = (180 - x) / 180;
-    flashTint = color;
-    flash = Math.min(0.14, strength * 0.025);
-    if (strength >= 4) freezeFrame = strength >= 7 ? 0.075 : 0.05;
-    if (strength >= 7) slowMotion = 0.32;
-  }
-
-  function activate(item: typeof fever, x: number, y: number) {
+  function activate(item: typeof star, x: number, y: number) {
     item.left = item.duration;
-    message = item.name + "!";
-    messageTime = 1.05;
-    messageColor = item.color;
-    ring(x, y, item.color, 60);
-    burst(x, y, item.color, 24);
-    impact(4, x, item.color);
+    if (item === star) {
+      fx.ring(x, y, item.color, 40);
+      fx.burst(x, y, item.color, 10, 160);
+      return;
+    }
+    fx.pickup(x, y, item.name, item.color);
+    impact(4, item.color);
   }
 
   function comboHit(x: number, y: number) {
-    combo = chain > 0 ? Math.min(combo + 1, 5) : 1;
-    punch = 0.36;
-    if (combo === 5 && !fever.left) {
-      activate(fever, x, y);
-      impact(7, x, fever.color);
+    if (cb.hit()) {
+      fx.pickup(x, y, "Fever", "#ffbb42");
+      impact(7, "#ffbb42");
     }
-  }
-
-  function badge(item: typeof fever, x: number, y: number) {
-    c.save();
-    c.globalCompositeOperation = "lighter";
-    c.globalAlpha = reduced ? 0.18 : 0.18 + 0.07 * Math.sin(time * 7);
-    disc(x, y, 19, item.color);
-    disc(x, y, 16, item.color);
-    c.restore();
-    disc(x, y, 13, item.color);
-    label(item.icon, x, y, 15, "#10152c");
-  }
-
-  function hud() {
-    let count = 0;
-    for (const item of powers) if (item.left) count++;
-    const width = Math.min(92, 348 / count);
-    let px = 180 - width * (count - 1) / 2;
-    for (const item of powers) {
-      if (!item.left) continue;
-      const half = width / 2 - 3;
-      box(px - half, 570, half * 2, 28, 7, "#0b1026eb");
-      label((width < 75 ? item.icon : item.short) + (item.duration ? " " + Math.ceil(item.left) : ""), px, 581, 12, item.color);
-      box(px - half + 3, 591, (width - 12) * (item.duration ? item.left / item.duration : 1), 3, 2, item.color);
-      px += width;
-    }
-    if (!messageTime && (banner || chain <= 0 || combo < 2)) return;
-    c.save();
-    c.translate(180, 19);
-    const t = reduced ? 0 : messageTime ? Math.max(0, messageTime - 0.78) : punch;
-    const zoom = 1 + Math.sin(t * 12) * t * 0.58;
-    c.scale(zoom, zoom);
-    c.rotate(-t * 0.22);
-    if (messageTime) {
-      box(-89, -15, 178, 30, 12, "#10152c");
-      label(message, 0, 0, 14, messageColor);
-    } else label("×" + combo + " combo", 0, 0, 13 + combo, combo >= 5 ? "#ff9274" : combo >= 3 ? "#ffdc72" : "#91ffed");
-    c.restore();
-  }
-
-  function background(level: number, risk: boolean) {
-    if (level > 1 || punch > 0 || fever.left) {
-      c.globalAlpha = 0.07 + (reduced ? 0 : punch * 0.23) + (fever.left ? 0.09 : 0);
-      c.fillStyle = fever.left ? "#ff426b" : "hsl(" + (185 + level * 41) + " 95% 60%)";
-      c.fillRect(0, 0, 360, 600);
-    }
-    if (risk) {
-      c.globalAlpha = reduced ? 0.3 : 0.32 + 0.16 * Math.sin(time * 6);
-      c.fillStyle = danger;
-      c.fillRect(0, 0, 360, 600);
-    }
-    c.globalAlpha = 1;
-  }
-
-  function effects(dt: number, flashDelta: number) {
-    c.globalCompositeOperation = "lighter";
-    for (const wave of rings) {
-      if (wave.life <= 0 || (wave.life -= dt * 2.6) <= 0) continue;
-      c.globalAlpha = wave.life * 0.7;
-      c.strokeStyle = wave.color;
-      c.lineWidth = 1 + wave.life * 2;
-      c.beginPath();
-      c.arc(wave.x, wave.y, wave.r * (1 - wave.life ** 2), 0, 6.29);
-      c.stroke();
-    }
-    for (const p of sparks) {
-      if (p.life <= 0 || (p.life -= dt) <= 0) continue;
-      p.x += p.dx * dt;
-      p.y += p.dy * dt;
-      p.dy += 180 * dt;
-      c.globalAlpha = Math.min(0.85, p.life * 3);
-      if (p.mode === 2) {
-        c.globalAlpha *= 0.09;
-        disc(p.x, p.y, 14 - p.life * 16, p.color);
-        disc(p.x, p.y, 9 - p.life * 11, p.color);
-      } else if (p.mode === 1) {
-        c.strokeStyle = p.color;
-        c.lineWidth = 1.8;
-        c.beginPath();
-        c.moveTo(p.x, p.y);
-        c.lineTo(p.x - p.dx * 0.055, p.y - p.dy * 0.055);
-        c.stroke();
-      } else {
-        c.fillStyle = p.color;
-        c.fillRect(p.x, p.y, 2 + p.life * 6, 2 + p.life * 6);
-      }
-    }
-    c.globalCompositeOperation = "source-over";
-
-    for (let i = notices.length - 1; i >= 0; i--) {
-      const n = notices[i];
-      n.life -= dt;
-      if (n.life <= 0) { notices.splice(i, 1); continue; }
-      n.y -= dt * 52;
-      c.globalAlpha = Math.min(1, n.life * 4);
-      label(n.text, n.x, n.y + 2, 15, "#090b1b");
-      label(n.text, n.x, n.y, 15, n.color);
-    }
-    c.globalAlpha = 1;
-    if (flash > 0) {
-      c.globalAlpha = flash;
-      c.fillStyle = flashTint;
-      c.fillRect(0, 0, 360, 600);
-      c.globalAlpha = 1;
-    }
-    shake = Math.max(0, shake - dt * 32);
-    flash = Math.max(0, flash - 1.8 * flashDelta);
   }
 
   let x = 180;
@@ -250,7 +114,6 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     if (!e.isPrimary) return;
     if (e.type === "pointerdown") {
       canvas.setPointerCapture(e.pointerId);
-      begin();
       drag = e;
     }
     if (drag && e.type !== "pointercancel") {
@@ -265,10 +128,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   function key(e: KeyboardEvent) {
     if (!e.code.startsWith("Arrow") && e.code !== "Space") return;
     e.preventDefault();
-    if (e.type === "keydown") {
-      begin();
-      keys.add(e.code);
-    } else keys.delete(e.code);
+    if (e.type === "keydown") keys.add(e.code);
+    else keys.delete(e.code);
   }
 
   let y = 495;
@@ -288,8 +149,9 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   const nova = power("Nova Bomb", "✹", "#ff974a");
   const twice = power("Score ×2", "×2", "#ff84e0", 8);
   const star = power("Star", "★", "#ffe070");
-  const powers = [star, laser, mini, phase, nova, twice, shield, slow, fever];
-  let nextPower = 1 + Math.floor(Math.random() * 7);
+  const powers = [star, laser, mini, phase, nova, twice, shield, slow];
+  const pool = powers.filter(p => p !== star && !(mode === "onehit" && p === shield));
+  let nextPower = Math.floor(Math.random() * pool.length);
   let zap = 0;
   let beamX = 0;
   let beamY = 0;
@@ -297,10 +159,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   const echoes = Array.from({ length: 8 }, () => ({ x: 0, y: 0, life: 0 }));
   let echoIndex = 0;
   let echoDelay = 0;
-  let chain = 0;
-  let combo = 0;
   let exhaust = 0;
-  const stars = Array.from({ length: 95 }, () => ({ x: 360 * Math.random(), y: 600 * Math.random(), z: Math.random() }));
+  const stars = Array.from({ length: 95 }, () => ({ x: Math.random(), y: Math.random(), z: Math.random() }));
   const rocks: { x: number; y: number; vx: number; vy: number; r: number; angle: number; spin: number; near: boolean; passed: boolean }[] = [];
   const fragments: { x: number; y: number; vx: number; r: number; life: number }[] = [];
   const pickups: { x: number; y: number; kind: number }[] = [];
@@ -313,21 +173,15 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   }
   shape.closePath();
 
-  function begin() {
-    if (!running) banner = 1;
-    running = true;
-  }
-
   function clamp() {
     targetX = Math.max(16, Math.min(344, targetX));
-    targetY = Math.max(67, Math.min(568, targetY));
+    targetY = Math.max(minY, Math.min(568, targetY));
   }
 
   function bonus(px: number, py: number, points: number, tag: string, tint: string) {
     comboHit(px, py);
-    chain = 4;
-    award(px, py, points * combo, tint, tag);
-    burst(px, py, tint, 14);
+    award(px, py, points * mult(), tint, tag);
+    fx.burst(px, py, tint, 14, 155);
   }
 
   function rock(px: number, py: number, r: number, speed: number) {
@@ -337,8 +191,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
 
   function breakRock(i: number, split: boolean) {
     const a = rocks.splice(i, 1)[0];
-    burst(a.x, a.y, "#ffbb8e", 16);
-    ring(a.x, a.y, "#ffbb8e", a.r * 1.6);
+    fx.burst(a.x, a.y, "#ffbb8e", 16, 155);
+    fx.ring(a.x, a.y, "#ffbb8e", a.r * 1.6);
     for (let side = -1; side <= 1; side += 2) {
       if (split && a.r >= 16) {
         rock(a.x + side * a.r * 0.48, a.y, a.r * 0.48, a.vy * 0.86);
@@ -382,26 +236,28 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     clamp();
     const before = Math.floor(elapsed * 10);
     elapsed += dt;
-    if (Math.floor(elapsed * 10) > before) setScore(score += (twice.left ? 2 : 1) * (fever.left ? 2 : 1));
+    if (mode === "stars") {
+      if ((timeLeft -= dt) <= 0) return "Time’s up!";
+    } else if (Math.floor(elapsed * 10) > before) setScore(score += scoreMul());
     if (elapsed >= wave * 15) {
       wave++;
-      banner = 1.1;
+      fx.banner("WAVE " + wave, theme.a);
       award(180, 370, 50, star.color, "Wave clear");
     }
-    chain -= dt;
     const world = dt * (slow.left ? 0.48 : 1);
-    const difficulty = Math.min(1, (wave - 1) * 0.12 + elapsed / 420);
+    const hardness = Math.min(1, (wave - 1) * 0.12 + elapsed / 420);
     if ((spawn -= world) <= 0) {
       const r = 12 + Math.random() * 20;
-      rock(r + Math.random() * (360 - 2 * r), -r, r, 125 + Math.random() * 68 + difficulty * 155);
-      spawn += 0.65 - difficulty * 0.44;
+      rock(r + Math.random() * (360 - 2 * r), -r, r, (125 + Math.random() * 68 + hardness * 155) * cfg.speed);
+      spawn += (0.65 - hardness * 0.44) * cfg.spawn;
     }
     if ((pickup -= world) <= 0) {
       pickupCount++;
-      const kind = pickupCount % 3 === 2 ? nextPower : 0;
-      if (kind) nextPower = nextPower % 7 + 1;
+      const hunt = mode === "stars";
+      const special = hunt ? pickupCount % 5 === 4 : pickupCount % 3 === 2;
+      const kind = special ? powers.indexOf(pool[nextPower++ % pool.length]) : 0;
       pickups.push({ x: 25 + Math.random() * 310, y: -15, kind });
-      pickup += 2.35;
+      pickup += (hunt ? 0.95 : 2.35) * (special || !hunt ? cfg.pickup : 1);
     }
     const steps = Math.max(1, Math.ceil(dt * 120));
     for (let step = 0; step < steps; step++) {
@@ -417,9 +273,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
         if (Math.hypot(p.x - x, p.y - y) < 26) {
           const item = powers[p.kind];
           activate(item, x, y);
-          bonus(x, y - 20, 25, "", item.color);
+          if (item === star) starsGot++;
+          bonus(x, y - 20, item === star && mode === "stars" ? 100 : 25, "", item.color);
           if (item === nova) {
-            ring(x, y, nova.color, 175);
+            fx.ring(x, y, nova.color, 175);
             let cleared = 0;
             for (let j = rocks.length - 1; j >= 0; j--) {
               const a = rocks[j];
@@ -428,7 +285,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
               cleared++;
             }
             if (cleared) award(x, y - 50, cleared * 30, nova.color);
-            impact(7, x, nova.color);
+            impact(7, nova.color);
           }
           pickups.splice(i, 1);
         } else if (p.y > 618) pickups.splice(i, 1);
@@ -441,11 +298,18 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
         if (a.x < a.r || a.x > 360 - a.r) a.vx = a.x < a.r ? Math.abs(a.vx) : -Math.abs(a.vx);
         const gap = Math.hypot(a.x - x, a.y - y) - a.r - (mini.left ? 5 : 9);
         if (gap < 36 && !shield.left && !phase.left) dangerClose = true;
-        if (!phase.left && gap < (shield.left ? 13 : 0)) {
-          if (!shield.left) return "Impact!";
+        if (!phase.left && gap < (shield.left ? 13 : cfg.slack)) {
+          if (!shield.left) {
+            if (--lives <= 0) return "Impact!";
+            breakRock(i, false);
+            impact(6, "#ff547e");
+            cb.reset();
+            shield.left = cfg.grace;
+            continue;
+          }
           breakRock(i, false);
           bonus(a.x, a.y, 30, "Smash!", shield.color);
-          impact(4, a.x, shield.color);
+          impact(4, shield.color);
           continue;
         }
         if (gap < 12) a.near = true;
@@ -476,16 +340,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   }
 
   function draw() {
-    if (!running) {
-      asteroid(56, 96 + Math.sin(time) * 8, 29, time * 0.45);
-      asteroid(290, 171 + Math.sin(time * 2) * 6, 18, -time * 0.65);
-      asteroid(88, 406 + Math.sin(time) * 8, 14, time * 0.65);
-      asteroid(306, 526 + Math.sin(time * 2) * 5, 32, -time * 0.4);
-    }
     for (const f of fragments) asteroid(f.x, f.y, f.r * f.life * 2, f.vx * f.life * 0.1);
     for (const a of rocks) asteroid(a.x, a.y, a.r, a.angle);
     for (const p of pickups) {
-      badge(powers[p.kind], p.x, p.y);
+      const item = powers[p.kind];
+      powerOrb(c, p.x, p.y, p.kind ? 13 : 11, item.icon, item.color, time);
     }
     if (zap > 0.21) {
       c.save();
@@ -526,7 +385,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       if (phase.left) disc(0, 0, 22, "#839fff66");
       if (mini.left) c.scale(0.58, 0.58);
       if (laser.left) disc(0, -17, 5, laser.color);
-      if (twice.left) label("×2", 22, -8, 12, twice.color);
+      if (twice.left) text(c, "×2", 22, -8, 12, twice.color);
       const flame = 26 + 6 * Math.sin(time * 36);
       box(-4, 8, 8, flame, 4, "#3b84ff");
       box(-2, 8, 4, flame * 0.7, 2, "#bfffff");
@@ -542,72 +401,70 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       box(9, 5, 4, 10, 2, "#ff688d");
       c.restore();
     }
-    box(0, 0, 360, 40, 0, "#0d0f1adb");
-    if (!banner) label("Wave " + wave, 46, 19, 15);
-    label(Math.floor(elapsed) + "s", 316, 19, 15);
   }
 
-  const sky = gradient(0, 600, "#261b46", "#0d0f1a");
-  const ink = gradient(-22, 46, "#ffffff", "#80faff");
-
-  function overlay() {
-    if (end) return;
-    if (!running) {
-      c.save();
-      c.translate(180, 259 + Math.sin(time * 2.4) * 4);
-      c.shadowColor = "#80faff";
-      c.shadowBlur = 13;
-      label("METEOR MAMBO", 0, 0, 36, ink);
-      c.shadowBlur = 0;
-      label("Drag to dodge  ·  Skim rocks for points", 0, 35, 14, "#cad5ee");
-      c.globalAlpha = 0.84 + Math.sin(time * 4) * 0.16;
-      box(-77, 58, 154, 38, 19, "#80faff");
-      label("Tap to start", 0, 77, 17, "#10152c");
-      c.restore();
-    } else if (banner > 0) {
-      c.globalAlpha = Math.min(1, banner * 3);
-      box(90, 0, 180, 40, 20, "#10122a");
-      label("Wave " + wave, 180, 18 + banner * 3, 20, "#80faff");
-      c.globalAlpha = 1;
+  function drawHud() {
+    const center = mode === "stars" ? "★ " + starsGot + "  ·  " + Math.ceil(timeLeft) + "s" : Math.floor(elapsed) + "s";
+    hud(c, w, theme, {
+      left: "Wave " + wave,
+      center,
+      ...(maxLives > 1
+        ? { lives: { n: lives, max: maxLives } }
+        : { right: cb.count >= 2 ? "×" + mult() * (cb.fever > 0 ? 2 : 1) : mode === "onehit" ? "Score ×2" : "" }),
+    });
+    const active: ActivePower[] = [];
+    for (const item of powers) {
+      if (item.duration && item.left > 0) active.push({ icon: item.icon, color: item.color, frac: item.left / item.duration });
     }
+    if (cb.fever > 0) active.push({ icon: "✦", color: "#ffbb42", frac: cb.fever / 5 });
+    if (active.length) powerRow(c, w / 2, 73, active);
   }
 
   function stop() {
     if (controls.signal.aborted) return;
     controls.abort();
     cancelAnimationFrame(frame);
-    c.restore();
   }
 
   function tick(now: number) {
     const real = Math.max(0, Math.min(0.05, (now - last) / 1000));
     last = now;
-    const dt = freezeFrame > 0 ? 0 : slowMotion > 0 ? real * 0.42 : real;
-    if (freezeFrame > 0) freezeFrame -= real;
-    else slowMotion -= real;
-    messageTime = Math.max(0, messageTime - real);
-    punch = Math.max(0, punch - dt);
+    const dt = fx.step(real);
     for (const item of powers) if (item.duration && item.left) item.left = Math.max(0, item.left - dt);
     time += dt;
-    banner = Math.max(0, banner - dt);
+    cb.tick(dt);
     if (end) outro += dt;
-    else if (running && dt > 0) {
+    else if (ready > 0) {
+      ready -= dt;
+      if (ready < 0.55 && !went) {
+        went = true;
+        fx.banner("GO!", C.good);
+      }
+    } else if (dt > 0) {
       end = update(dt) ?? "";
       if (end) {
         impact(9);
-        burst(x, y, "#fff2b0", 55);
-        burst(x, y, "#ff785b", 54);
+        fx.burst(x, y, "#fff2b0", 40, 200);
+        fx.burst(x, y, "#ff785b", 40, 200);
       }
     }
-    c.fillStyle = sky;
-    c.fillRect(0, 0, 360, 600);
-    background(wave, dangerClose);
-    if (slow.left) box(0, 0, 360, 600, 0, "#b970ff18");
+    fx.danger = dangerClose && !end ? 0.8 : 0;
+    backdrop(c, w, h, time, theme, { level: wave, pulse: cb.fever > 0 ? 1 : 0, stars: false });
+    if (cb.fever > 0) {
+      c.globalAlpha = reduced ? 0.06 : 0.09;
+      c.fillStyle = "#ff426b";
+      c.fillRect(0, 0, w, h);
+      c.globalAlpha = 1;
+    }
+    if (slow.left) {
+      c.fillStyle = "#b970ff18";
+      c.fillRect(0, 0, w, h);
+    }
     const warp = phase.left && !reduced;
-    travel += dt * (end ? 12 : !running ? 38 : warp ? 690 : slow.left ? 65 : 140 + Math.min(180, 22 * wave));
+    travel += dt * (end ? 12 : ready > 0 ? 38 : warp ? 690 : slow.left ? 65 : 140 + Math.min(180, 22 * wave));
     for (const s of stars) {
       c.fillStyle = s.z > 0.7 ? "#b0c7f3" : "#615d95";
-      c.fillRect(s.x, (s.y + travel * (0.2 + s.z)) % 600, 1 + s.z, 1 + s.z ** 4 * (warp ? 64 : running ? 10 : 3));
+      c.fillRect(s.x * w, (s.y * h + travel * (0.2 + s.z)) % h, 1 + s.z, 1 + s.z ** 4 * (warp ? 64 : ready <= 0 ? 10 : 3));
     }
     for (let i = fragments.length - 1; i >= 0; i--) {
       const f = fragments[i];
@@ -616,20 +473,18 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       if ((f.life -= dt) <= 0) fragments.splice(i, 1);
     }
     if (!end && (exhaust -= dt) <= 0) {
-      spark(x, y + (mini.left ? 14 : 23), Math.random() * 32 - 16, 110, phase.left ? phase.color : "#59e5ff", 0.23, 1);
-      exhaust = 0.022;
+      fx.burst(x, y + (mini.left ? 14 : 23), phase.left ? phase.color : "#59e5ff", 1, 70);
+      exhaust = 0.04;
     }
     c.save();
-    if (shake) {
-      c.translate(180 + (Math.random() - 0.5 + kickX) * shake, 300 + (Math.random() - 0.5) * shake);
-      c.scale(1 + shake * 0.003, 1 + shake * 0.003);
-      c.translate(-180, -300);
-    }
+    c.translate(left, top);
+    c.scale(scale, scale);
+    fx.camera(c, 180, 300);
     draw();
+    fx.drawWorld(c);
     c.restore();
-    effects(dt, real);
-    overlay();
-    hud();
+    drawHud();
+    fx.drawOverlay(c, w, h);
     if (outro >= 0.85) {
       stop();
       gameOver(end);
@@ -643,6 +498,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   canvas.addEventListener("pointercancel", pointer, { signal });
   window.addEventListener("keydown", key, { signal });
   window.addEventListener("keyup", key, { signal });
+  fx.banner("READY", theme.a);
   tick(last);
   return stop;
 };

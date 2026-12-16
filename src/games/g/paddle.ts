@@ -1,103 +1,109 @@
-import type { StartGame } from "../types";
+import type { GameMeta, StartGame } from "../types";
+import { C, Combo, Fx, TAU, backdrop, hud, powerRow, rrect, text } from "../kit";
 
-const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
-  const scale = Math.min(w / 360, h / 600), left = (w - 360 * scale) / 2;
-  c.translate(left, (h - 600 * scale) / 2);
-  c.scale(scale, scale);
-  c.textAlign = "center";
-  c.textBaseline = "middle";
-  const aqua = "#5df7e0", coral = "#ff7890", gold = "#ffda72";
-  const court = c.createLinearGradient(0, 0, 0, 600);
-  court.addColorStop(0, "#391c36");
-  court.addColorStop(.48, "#12172e");
-  court.addColorStop(1, "#103945");
+export const meta: GameMeta = {
+  modes: [
+    { id: "classic", name: "Classic", desc: "First to 7 goals wins the match." },
+    { id: "survival", name: "Survival", desc: "One goal against ends the run. Score = rallies." },
+    { id: "chaos", name: "Chaos", desc: "Always multi-ball. Defend two or three at once." },
+  ],
+  howTo: ["Drag left and right to move your paddle.", "Hit the ball past the CPU paddle at the top.", "Grab glowing orbs for power-ups."],
+};
+
+const DIFF = {
+  easy: { speed: 0.86, cpu: 0.78, err: 56, pad: 1.22, cool: 0.55, lives: 2 },
+  normal: { speed: 1, cpu: 1, err: 29, pad: 1, cool: 1, lives: 1 },
+  hard: { speed: 1.12, cpu: 1.22, err: 8, pad: 0.84, cool: 1.8, lives: 1 },
+};
+const WIN = 7;
+const OY = 56; // court offset below the HUD
+const LH = 656; // logical height
+
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver }) => {
+  const D = DIFF[difficulty];
+  const survival = mode === "survival", chaos = mode === "chaos";
+  const scale = Math.min(w / 360, h / LH), left = (w - 360 * scale) / 2, top = (h - LH * scale) / 2;
+  const fx = new Fx();
+  const combo = new Combo(99, 8, 5);
+  const aqua = theme.a, coral = C.bad, gold = C.gold;
   const keys = new Set<string>();
   const clamp = (v: number, r: number) => Math.max(r, Math.min(360 - r, v));
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const sparks = Array.from({ length: 200 }, () => ({
-    x: 0, y: 0, vx: 0, vy: 0, life: 0, color: "",
-  }));
-  let live = 0, freeze = 0;
+  type Ball = ReturnType<typeof ball>;
   function ball(x: number, y: number, vx: number, vy: number) {
     return { x, y, vx, vy, trail: new Float32Array(28), length: 0, hold: 0, origin: 0, bend: 1 };
   }
-  const balls = [ball(180, 300, 0, 0)];
+  const balls: Ball[] = [ball(180, 300, 0, 0)];
   const powers = ["Wide paddle", "Overdrive", "Twin ball", "Curve shot", "Ghost ball", "Wall", "Magnet paddle", "Fireball"];
   const icons = ["↔", "»", "••", "↶", "◌", "▥", "∪", "✹"];
-  const colors = [gold, "#78beff", aqua, "#e493ff", "#b2acff", "#88ff93", "#ff8cbd", "#ff884a"];
+  const colors = [gold, "#78beff", theme.b, C.pink, C.violet, C.good, "#ff9cc6", "#ff884a"];
   const durations = [7, 5, 8, 7, 7, 9, 8, 9], timers = new Float32Array(8);
   const order = [3, 5, 6, 7, 4, 0, 1, 2];
-  let cooldown = 0, shrink = 0, notice = 0, acquired = 0, fever = 0;
-  let ripple = 1, ringX = 0, ringY = 0, ringColor = aqua;
+  let cooldown = 0, shrink = 0;
+  const baseR = 42 * D.pad;
   const cpuRadius = () => shrink > 0 ? 24 : 42;
   const ghost = () => timers[4] > 0 && Math.sin(time * 6) < .25;
-  const danger = c.createRadialGradient(180, 300, 152, 180, 300, 348);
-  danger.addColorStop(0, "#ff245500");
-  danger.addColorStop(1, "#ff24558c");
-  let player = 180, target = 180, cpu = 180, points = 0, opponent = 0, score = 0;
-  let rally = 0, level = 1, radius = 42, pickup = -1, power = 0, px = 0;
-  let bottomHit = 0, topHit = 0, shake = 0, pop = "", popTime = 0, popY = 0;
-  let goalColor = aqua;
-  let time = 0, last = performance.now(), frame = 0, delay = 0, pointer = -1;
-  let started = false, finished = false;
+  let player = 180, target = 180, cpu = 180, points = 0, opponent = 0, score = 0, hits = 0, lives = D.lives;
+  let level = 1, radius = baseR, pickup = -1, power = 0, px = 0;
+  let bottomHit = 0, topHit = 0;
+  let time = 0, last = performance.now(), frame = 0, delay = 0, pointer = -1, pulse = 0;
+  let intro = true, finished = false, result = "";
 
-  function burst(x: number, y: number, color: string, n: number) {
-    for (let i = 0; i < n && live < sparks.length; i++) {
-      const a = Math.random() * Math.PI * 2, speed = Math.random() * (n > 30 ? 390 : 180);
-      const p = sparks[live++];
-      p.x = x; p.y = y; p.color = color;
-      p.vx = Math.cos(a) * speed; p.vy = Math.sin(a) * speed; p.life = .25 + Math.random() * .4;
-    }
-  }
-
-  function popup(s: string, y: number) {
-    pop = s;
-    popY = y;
-    popTime = .78;
+  function addScore(n: number) {
+    if (survival) return;
+    score += n;
+    setScore(score);
   }
 
   function serve(direction: number) {
-    rally = timers[2] = 0;
+    combo.reset();
+    timers[2] = 0;
     pickup = -1;
-    level = 1 + Math.floor((points + opponent) / 2);
-    const speed = 305 + level * 19;
-    const vx = (Math.random() < .5 ? -1 : 1) * (100 + Math.random() * 85);
+    const prev = level;
+    level = survival ? 1 + Math.floor(hits / 10) : 1 + Math.floor((points + opponent) / 2);
+    if (level > prev && !intro) fx.banner("LEVEL " + level, theme.a);
+    const speed = (305 + level * 19) * D.speed;
     balls.length = 0;
-    balls.push(ball(180, 300, vx, direction * Math.sqrt(speed * speed - vx * vx)));
+    const n = chaos ? (difficulty === "hard" ? 3 : 2) : 1;
+    for (let i = 0; i < n; i++) {
+      const dir = i % 2 ? -direction : direction;
+      const vx = (Math.random() < .5 ? -1 : 1) * (100 + Math.random() * 85);
+      balls.push(ball(180, 300, vx, dir * Math.sqrt(speed * speed - vx * vx)));
+    }
     delay = .93;
   }
 
-  function goal(b: ReturnType<typeof ball>) {
+  function goal(b: Ball) {
     const won = b.y < 0;
-    freeze = .07;
-    shake = .32;
-    goalColor = won ? aqua : coral;
-    burst(b.x, won ? 18 : 582, goalColor, 95);
-    impact(b.x, won ? 18 : 582, goalColor);
-    const value = fever > 0 ? 200 : 100;
+    const gc = won ? aqua : coral;
+    fx.impact(b.x, won ? 18 : 582, gc, 2);
+    fx.burst(b.x, won ? 18 : 582, gc, 60, 380);
+    fx.slowMo(.35);
+    const value = combo.fever > 0 ? 200 : 100;
     if (won) {
       points++;
-      score += value;
-      setScore(score);
-    } else opponent++;
-    popup(won ? "Goal!  +" + value : "CPU scores", 390);
-    if (points === 7 || opponent === 7) {
+      addScore(value);
+      fx.popup(180, 330, survival ? "GOAL!" : "GOAL! +" + value, C.gold, true);
+    } else {
+      opponent++;
+      fx.shake(10);
+      fx.flash(C.bad);
+      if (survival) lives--;
+      fx.popup(180, 330, "CPU SCORES", C.bad, true);
+    }
+    if (survival ? lives <= 0 : points === WIN || opponent === WIN) {
       finished = true;
+      result = survival ? hits + " rallies" : points === WIN ? "You win!" : "CPU wins";
       delay = .92;
       balls.length = 0;
       pickup = -1;
     } else serve(won ? -1 : 1);
   }
 
-  function impact(x: number, y: number, color: string) {
-    ripple = 0; ringX = x; ringY = y; ringColor = color;
-  }
-
-  function aimAngle(b: ReturnType<typeof ball>) {
+  function aimAngle(b: Ball) {
     return Math.max(-1, Math.min(1, (player - b.origin) / 72));
   }
 
-  function update(b: ReturnType<typeof ball>, dt: number) {
+  function update(b: Ball, dt: number) {
     if (b.hold > 0) {
       b.x = player;
       b.y = 532;
@@ -126,20 +132,25 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       b.x = b.x < 8 ? 16 - b.x : 704 - b.x;
       b.vx *= -1;
       b.bend *= -1;
-      burst(b.x, b.y, "#b5cbff", 5);
+      fx.burst(b.x, b.y , "#b5cbff", 5, 120);
     }
     const down = b.vy > 0, wall = down ? 533 : 57;
     const offset = b.x - (down ? player : cpu);
     const reach = (down ? radius : cpuRadius()) + 6;
     if ((down ? prev <= wall && b.y >= wall : prev >= wall && b.y <= wall) && Math.abs(offset) <= reach) {
       b.y = 2 * wall - b.y;
-      const speed = Math.min(685, Math.hypot(b.vx, b.vy) * 1.052);
+      const speed = Math.min(685 * D.speed, Math.hypot(b.vx, b.vy) * 1.052);
       const angle = offset / reach * 1.08;
       b.vx = speed * Math.sin(angle);
       b.vy = (down ? -1 : 1) * speed * Math.cos(angle);
       if (down) {
         bottomHit = .18;
         b.bend = offset < 0 ? 1 : -1;
+        hits++;
+        if (survival) {
+          score = hits;
+          setScore(score);
+        }
         if (timers[6]) {
           b.hold = .85;
           b.origin = player;
@@ -150,16 +161,16 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
         if (timers[7]) shrink = timers[7];
       }
       const ink = down ? aqua : timers[7] ? colors[7] : coral;
-      impact(b.x, wall, ink);
-      burst(b.x, wall, ink, 18);
-      rally++;
-      if (rally % 8 === 0) fever = 5;
+      fx.ring(b.x, wall , ink, 70);
+      fx.burst(b.x, wall , ink, 18);
+      fx.shake(3);
+      const rally = combo.count + 1;
+      if (combo.hit()) fx.banner("FEVER!", C.warn);
       if (rally % 4 === 0) {
-        freeze = .045;
-        const bonus = Math.min(5, rally / 4) * (fever > 0 ? 20 : 10);
-        score += bonus;
-        setScore(score);
-        popup("Rally ×" + rally + "  +" + bonus, 438);
+        fx.hitStop(.045);
+        const bonus = Math.min(5, rally / 4) * (combo.fever > 0 ? 20 : 10);
+        addScore(bonus);
+        fx.popup(180, 400, "RALLY x" + rally + (survival ? "" : " +" + bonus), combo.fever > 0 ? C.warn : C.gold);
       }
       if (down && pickup < 0 && cooldown <= 0 && !b.hold) {
         pickup = order[power++ % order.length];
@@ -170,31 +181,23 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     if (timers[5] && down && prev < 559 && b.y >= 559) {
       b.y = 1118 - b.y;
       b.vy = -b.vy;
-      impact(b.x, 567, colors[5]);
-      burst(b.x, 567, colors[5], 30);
-      freeze = .045;
+      fx.ring(b.x, 567 , colors[5], 70);
+      fx.burst(b.x, 567 , colors[5], 30);
+      fx.hitStop(.045);
     }
     if (pickup >= 0 && (b.x - px) ** 2 + (b.y - 300) ** 2 < 28 ** 2) {
-      acquired = pickup;
       timers[pickup] = durations[pickup];
-      cooldown = 7 + Math.random() * 4;
-      notice = 1.05;
-      burst(px, 300, colors[pickup], 30);
-      impact(px, 300, colors[pickup]);
+      cooldown = (7 + Math.random() * 4) * D.cool;
+      fx.pickup(px, 300 , powers[pickup], colors[pickup]);
       if (pickup === 2) balls.push(ball(b.x, b.y, Math.abs(b.vx) < 75 ? 160 : -b.vx, b.vy));
       pickup = -1;
     }
     if (b.y < -8 || b.y > 608) goal(b);
   }
 
-  function label(s: string, x: number, y: number, size: number, color = "#fff") {
-    c.fillStyle = color;
-    c.font = "800 " + size + "px system-ui";
-    c.fillText(s, x, y);
-  }
   function disc(x: number, y: number, r: number, color: string) {
     c.beginPath();
-    c.arc(x, y, r, 0, 6.29);
+    c.arc(x, y, r, 0, TAU);
     c.fillStyle = color;
     c.fill();
   }
@@ -214,36 +217,23 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     c.restore();
   }
 
-  function draw(dt: number) {
-    c.fillStyle = "#0d0f1a";
-    c.fillRect(-left / scale, 300 - h / scale / 2, w / scale, h / scale);
+  function draw() {
+    backdrop(c, w, h, time, theme, { pulse });
     c.save();
-    if (!reduced) {
-      const hit = bottomHit - topHit;
-      c.translate(shake * (17 * Math.sin(time * 96) - 10), shake * (20 * Math.cos(time * 77) - 16) + hit * 12);
-      c.scale(1 + shake * .055, 1 + shake * .055);
-    }
+    c.translate(left, top);
+    c.scale(scale, scale);
+    c.save();
+    c.translate(0, OY);
+    fx.camera(c, 180, 300);
     c.beginPath();
     c.roundRect(0, 0, 360, 600, 16);
+    c.save();
     c.clip();
-    c.fillStyle = court;
+    c.fillStyle = "#0d0f1acc";
     c.fillRect(0, 0, 360, 600);
-    if (opponent === 6) {
-      c.globalAlpha = reduced ? .4 : .4 + Math.sin(time * 5) * .17;
-      c.fillStyle = danger;
+    if (combo.fever > 0) {
+      c.fillStyle = "#ffd84d18";
       c.fillRect(0, 0, 360, 600);
-      c.globalAlpha = 1;
-    }
-    if (fever > 0 || (!reduced && notice > .97) || level > 1) {
-      c.fillStyle = !reduced && notice > .97 ? colors[acquired] + "27" :
-        fever > 0 ? "#ff954527" : colors[level % 8] + "0b";
-      c.fillRect(0, 0, 360, 600);
-    }
-    if (shake > 0 && !reduced) {
-      c.globalAlpha = shake * .6;
-      c.fillStyle = goalColor;
-      c.fillRect(0, 0, 360, 600);
-      c.globalAlpha = 1;
     }
     c.fillStyle = "#bbdcff0c";
     for (let i = 0; i < 360; i += 36) c.fillRect(i, 0, 1, 600);
@@ -251,7 +241,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     c.strokeStyle = "#bdc9ff30";
     c.lineWidth = 2;
     c.beginPath();
-    c.arc(180, 300, 62, 0, Math.PI * 2);
+    c.arc(180, 300, 62, 0, TAU);
     c.stroke();
     c.fillStyle = "#bdc9ff52";
     for (let i = 4; i < 360; i += 16) c.fillRect(i, 299, 8, 2);
@@ -261,42 +251,23 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       c.fillStyle = colors[5] + "40"; c.fillRect(0, 561, 360, 10);
       c.fillStyle = colors[5]; c.fillRect(0, 565, 360, 3);
     }
-    if (!started) {
-      label("PING", 180, 142 + Math.sin(time * 2) * 4, 39, coral);
-      label("SHOWDOWN", 180, 186 + Math.sin(time * 2) * 4, 39, aqua);
-      c.globalAlpha = .82 + .18 * Math.sin(time * 4);
-      label("Tap to start", 180, 421, 23);
-      c.globalAlpha = 1;
-      label("Drag to move  ·  First to 7", 180, 458, 16, "#bdcee9");
-      balls[0].x = 180 + 42 * Math.sin(time * 2);
-      balls[0].y = 300 + 37 * Math.cos(time * 2);
-    } else {
-      label("CPU   " + opponent, 180, 91, 21, coral);
-      label("YOU   " + points, 180, 498, 21, aqua);
-      label("Level " + level, 46, 584, 14, "#c6ceff");
-      label("Rally " + rally, 314, 584, 14, "#c6ceff");
-      let slot = 0;
-      for (let i = 0; i < 8; i++) if (timers[i]) {
-        const cx = 122 + slot++ * 57;
-        label(icons[i] + " " + Math.ceil(timers[i]), cx, 581, 15, colors[i]);
-        c.fillStyle = colors[i];
-        c.fillRect(cx - 22, 592, 44 * timers[i] / durations[i], 3);
-      }
-      if (fever > 0) {
-        label("FEVER ×2", 180, 15, 15, gold);
-        c.fillStyle = gold; c.fillRect(141, 26, fever * 15.6, 3);
-      }
-      if (notice > 0) label(powers[acquired] + "!", 180, 142, 21, colors[acquired]);
-      if (delay > 0 && !finished) label("Level " + level, 180, 210, 23);
-      if (pickup >= 0) {
-        disc(px, 300, 23 + 2 * Math.sin(time * 6), colors[pickup] + "45");
-        disc(px, 300, 17, colors[pickup]);
-        label(icons[pickup], px, 299, 20, "#291c38");
-      }
+    if (!survival) {
+      text(c, "CPU  " + opponent, 180, 91, 21, coral, { alpha: .85 });
+      text(c, "YOU  " + points, 180, 498, 21, aqua, { alpha: .85 });
+    }
+    if (pickup >= 0) {
+      c.globalCompositeOperation = "lighter";
+      disc(px, 300, 23 + 2 * Math.sin(time * 6), colors[pickup] + "45");
+      c.globalCompositeOperation = "source-over";
+      disc(px, 300, 17, C.panel);
+      c.lineWidth = 2.5;
+      c.strokeStyle = colors[pickup];
+      c.stroke();
+      text(c, icons[pickup], px, 301, 18, colors[pickup]);
     }
     for (const b of balls) {
       if (b.hold > 0) {
-        label("Drag to aim", 180, 429, 17, colors[6]);
+        text(c, "DRAG TO AIM", 180, 429, 16, colors[6]);
         const angle = aimAngle(b);
         for (let n = 1; n < 9; n++) disc(player + n * 11 * Math.sin(angle), 532 - n * 11 * Math.cos(angle), 2.5, colors[6]);
       }
@@ -313,62 +284,51 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       c.globalAlpha = 1;
       c.globalCompositeOperation = "source-over";
     }
-    c.save();
-    c.globalCompositeOperation = "lighter";
-    if (ripple < .42) {
-      c.globalAlpha = 1 - ripple / .42;
-      c.strokeStyle = ringColor;
-      c.lineWidth = 3;
-      c.beginPath(); c.arc(ringX, ringY, 9 + ripple * 225, 0, 6.29); c.stroke();
-    }
-    for (let i = live - 1; i >= 0; i--) {
-      const p = sparks[i];
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      c.globalAlpha = Math.min(1, p.life * 3);
-      c.strokeStyle = p.color;
-      c.lineWidth = 2.5;
-      c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x - p.vx * .038, p.y - p.vy * .038); c.stroke();
-      if ((p.life -= dt) <= 0) {
-        sparks[i] = sparks[--live];
-        sparks[live] = p;
-      }
-    }
+    fx.drawWorld(c);
     c.restore();
-    if (popTime > 0) {
-      c.globalAlpha = Math.min(1, popTime * 4);
-      c.translate(180, popY - (.78 - popTime) * 34);
-      const punch = Math.max(0, popTime - .57);
-      c.rotate(reduced ? 0 : -punch * .32);
-      label(pop, 0, 0, 20 + punch * 29 + Math.min(5, rally / 4), fever > 0 ? "#ff9558" : gold);
-    }
+    c.strokeStyle = C.line;
+    c.lineWidth = 1;
+    rrect(c, 0, 0, 360, 600, 16);
+    c.stroke();
+    c.restore();
+    const pr: { icon: string; color: string; frac: number }[] = [];
+    for (let i = 0; i < 8; i++) if (timers[i]) pr.push({ icon: icons[i], color: colors[i], frac: timers[i] / durations[i] });
+    hud(c, 360, theme, {
+      left: "Level " + level,
+      center: survival ? "Rally " + combo.count : "YOU " + points + " · CPU " + opponent,
+      right: combo.fever > 0 ? "FEVER x2" : survival ? undefined : "Rally " + combo.count,
+      lives: survival ? { n: lives, max: D.lives } : undefined,
+    });
+    if (pr.length) powerRow(c, 180, OY + 22, pr);
+    fx.drawOverlay(c, 360, LH);
     c.restore();
   }
 
   function tick(now: number) {
     const elapsed = Math.min(.033, (now - last) / 1000);
-    const dt = freeze > 0 ? 0 : elapsed * (shake > .16 ? .54 : 1);
-    freeze -= elapsed;
     last = now;
+    const dt = fx.step(elapsed);
     time += dt;
+    pulse = combo.fever > 0 ? 1 : 0;
+    fx.danger = !survival && !finished && opponent === WIN - 1 ? 1 : 0;
     delay -= dt;
-    notice -= dt; ripple += dt;
+    if (intro && delay < .5 && delay + dt >= .5) fx.banner("GO!", C.good);
+    if (intro && delay <= 0) intro = false;
     if (delay <= 0) {
-      cooldown -= dt; fever -= dt; shrink -= dt;
+      cooldown -= dt; shrink -= dt;
+      combo.tick(dt);
       for (let j = 0; j < timers.length; j++) timers[j] = Math.max(0, timers[j] - dt);
-      if (!timers[2] && balls.length > 1) balls.length = 1;
+      if (!chaos && !timers[2] && balls.length > 1) balls.length = 1;
     }
-    shake = Math.max(0, shake - dt);
-    popTime -= dt;
     topHit = Math.max(0, topHit - dt);
     bottomHit = Math.max(0, bottomHit - dt);
     if (finished && delay <= 0) {
       cleanup();
-      gameOver(points === 7 ? "You win!" : "CPU wins");
+      gameOver(result);
       return;
     }
-    if (started && !finished) {
-      radius += ((timers[0] ? 68 : 42) - radius) * (1 - Math.exp(-dt * 16));
+    if (!finished) {
+      radius += ((timers[0] ? 68 * D.pad : baseR) - radius) * (1 - Math.exp(-dt * 16));
       const steer = Number(keys.has("ArrowRight")) - Number(keys.has("ArrowLeft"));
       target = clamp(target + steer * 510 * dt, radius);
       player = clamp(player + (target - player) * (1 - Math.exp(-dt * 35)), radius);
@@ -376,27 +336,21 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       for (const b of balls) {
         if (b.vy < 0 && b.y < closest && !b.hold && !ghost()) {
           closest = b.y;
-          aim = b.x + (29 - level * 2) * Math.sin(time * 4);
+          aim = b.x + Math.max(3, D.err - level * 2) * Math.sin(time * 4);
         }
       }
-      const step = (178 + level * 15) * dt;
+      const step = (178 + level * 15) * D.cpu * dt;
       cpu = clamp(cpu + Math.max(-step, Math.min(step, aim - cpu)), cpuRadius());
       if (delay <= 0) for (let i = balls.length - 1; i >= 0 && delay <= 0; i--) update(balls[i], dt);
     }
-    draw(dt);
+    draw();
     frame = requestAnimationFrame(tick);
-  }
-  function begin() {
-    if (started) return;
-    started = true;
-    serve(1);
   }
   function drag(e: PointerEvent) {
     e.preventDefault();
     if (e.type === "pointerdown") {
       pointer = e.pointerId;
       canvas.setPointerCapture(pointer);
-      begin();
     }
     if (pointer !== e.pointerId) return;
     if (e.type === "pointerup" || e.type === "pointercancel") pointer = -1;
@@ -405,10 +359,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   function key(e: KeyboardEvent) {
     if (!["ArrowLeft", "ArrowRight", " "].includes(e.key)) return;
     e.preventDefault();
-    if (e.type === "keydown") {
-      keys.add(e.key);
-      begin();
-    } else keys.delete(e.key);
+    if (e.type === "keydown") keys.add(e.key);
+    else keys.delete(e.key);
   }
   const events = ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const;
   function cleanup() {
@@ -420,6 +372,9 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   for (const event of events) canvas.addEventListener(event, drag);
   window.addEventListener("keydown", key);
   window.addEventListener("keyup", key);
+  serve(1);
+  delay = 1.15;
+  fx.banner("READY", C.warn);
   frame = requestAnimationFrame(tick);
   return cleanup;
 };

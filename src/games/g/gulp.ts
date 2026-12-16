@@ -1,4 +1,26 @@
-import type { StartGame } from "../types";
+import type { Difficulty, GameMeta, StartGame } from "../types";
+import { C, Combo, Fx, actionButton, backdrop, hit, hud, panel, powerOrb, powerRow, reducedMotion, text, type Rect } from "../kit";
+
+export const meta: GameMeta = {
+  modes: [
+    { id: "classic", name: "Classic", desc: "Grow forever. One bite from a bigger blob ends the run." },
+    { id: "hunted", name: "Hunted", desc: "Bigger hunters, about twice your mass, stalk you from the start." },
+    { id: "timed", name: "Timed", desc: "Biggest mass in 3 minutes. Getting eaten costs half your mass." },
+  ],
+  howTo: ["Drag or use arrow keys to move. Eat smaller, flee bigger.", "Double-tap, Space or the button to dash."],
+};
+
+const CFG: Record<Difficulty, { hunt: number; sight: number; hunterMass: number; hunters: number; bonus: [number, number]; recharge: number }> = {
+  easy: { hunt: 0.86, sight: 0.7, hunterMass: 0.9, hunters: -1, bonus: [10, 14], recharge: 2 },
+  normal: { hunt: 1, sight: 1, hunterMass: 1, hunters: 0, bonus: [15, 21], recharge: 2.6 },
+  hard: { hunt: 1.1, sight: 1.35, hunterMass: 1.12, hunters: 1, bonus: [23, 31], recharge: 3.3 },
+};
+const MODE = {
+  classic: { hunters: 0, mass: 1, sight: 1 },
+  hunted: { hunters: 2, mass: 1.55, sight: 1.15 },
+  timed: { hunters: 0, mass: 1, sight: 1 },
+};
+const TIMED = 180;
 
 type Point = { x: number; y: number };
 type Orb = Point & {
@@ -16,6 +38,9 @@ const powers = {
 };
 type Power = keyof typeof powers;
 const kinds = Object.keys(powers) as Power[];
+const glyphs: Record<string, string> = {
+  Surge: "»", Magnet: "∪", Shield: "◈", Split: "◐", "Spike Shell": "✶", Vortex: "◎", Ghost: "~", "Mass Bomb": "●",
+};
 const duration = { Surge: 6, Magnet: 8, Shield: Infinity, Split: 8, "Spike Shell": 7, Vortex: 7, Ghost: 3, "Mass Bomb": .85 };
 const icons: Record<Power, Path2D> = {
   Surge: new Path2D("M3 -10L-7 2H-1L-3 10L7 -2H1Z"),
@@ -39,7 +64,9 @@ const dist2 = (a: Point, b: Point) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 const bigger = (a: Orb, b: Orb) => a.mass * 10 >= b.mass * 11;
 const radius = (mass: number) => 5.2 * Math.min(mass, 800) ** 0.4 + 18 * Math.log(Math.max(1, mass / 800));
 
-const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficulty, setScore, gameOver }) => {
+  const cfg = CFG[difficulty], mode = modeId === "hunted" || modeId === "timed" ? modeId : "classic", mcfg = MODE[mode];
+  const fx = new Fx(), combo = new Combo(2.2, 6, 5);
   const unit = Math.min(Math.sqrt(w * h / 270000), Math.min(w, h) / 315);
   const width = 4 * w / unit, height = 4 * h / unit;
   const mid = { x: width / 2, y: height / 2 };
@@ -54,28 +81,27 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     ...spot(12), phase: random(0, tau), color: colors[i % colors.length], vx: 0, vy: 0,
   }));
   const pickups: (Point & { kind: Power; wait: number })[] = [];
-  const sparks = Array.from({ length: 196 }, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, color: "" }));
   const waves = Array.from({ length: 16 }, () => ({ x: 0, y: 0, r: 0, t: 1, color: "", tendril: false }));
   const trail = Array.from({ length: 6 }, () => ({ x: 0, y: 0, life: 0 }));
-  let sparkIndex = 0, waveIndex = 0, trailIndex = 0, trailTime = 0;
-  const labels: (Point & { text: string; life: number; color: string })[] = [];
+  let waveIndex = 0, trailIndex = 0, trailTime = 0;
   const clouds = Array.from({ length: 30 }, (_, i) => ({
     ...spot(0), color: i % 2 ? "#7025ef29" : "#1454ba33", r: random(180, 420),
   }));
   const camera = { ...mid };
-  let zoom = unit, time = 0, shake = 0, death = 0, playing = false, nextWave = 0;
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let zoom = unit, time = 0, death = 0, nextWave = 0, ready = 1.1, ended = false, endMsg = "Absorbed!", timeLeft = TIMED;
+  let dashRect: Rect | undefined;
   const active: Record<Power, number> = { Surge: 0, Magnet: 0, Shield: 0, Split: 0, "Spike Shell": 0, Vortex: 0, Ghost: 0, "Mass Bomb": 0 };
   const clone = { ...mid };
-  let immune = 0, nextBonus = 8, bonusIndex = Math.floor(random(0, kinds.length));
-  let freeze = 0, slow = 0, kickX = 0, kickY = 0, danger = false;
-  let chain = 0, chainTime = 0, fever = 0, banner = 0, flash = 0, prize: Power = "Magnet";
+  let immune = 0, nextBonus = cfg.bonus[0] * 0.55, bonusIndex = Math.floor(random(0, kinds.length));
+  let danger = false;
   let dash = 0, cooldown = 0, aimX = 1, aimY = 0;
-  const recharge = 2.6;
+  const recharge = cfg.recharge;
+  fx.banner("READY", C.ink);
+  setScore(36);
 
   function spawn(i: number) {
     const hunter = i >= 36;
-    const mass = Math.round(hunter ? me.mass * random(1.28, 1.65)
+    const mass = Math.round(hunter ? me.mass * random(1.28, 1.65) * cfg.hunterMass * mcfg.mass
       : i % 6 === 0 ? random(58, 112) : random(9, 33) + clamp(me.mass - 36, 0, 600) * random(0, 0.34));
     const r = radius(mass);
     let p = spot(r);
@@ -84,7 +110,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
           !blobs.some(b => dist2(b, p) < (b.r + r + 18) ** 2)) break;
       p = spot(r);
     }
-    blobs[i + 1] = orb(names[i], colors[i % colors.length], mass, p);
+    blobs[i + 1] = orb(names[i % names.length], colors[i % colors.length], mass, p);
   }
   for (let i = 0; i < 36; i++) spawn(i);
   Object.assign(blobs[2], { x: mid.x - 105, y: mid.y + 64, mass: 18, r: radius(18) });
@@ -118,22 +144,16 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     me.dy = aimY * Math.min(1, d);
   }
   function burst() {
-    if (cooldown > 0 || death || me.mass <= 4) return;
+    if (cooldown > 0 || death || ready > 0 || me.mass <= 4) return;
     steer();
     dash = 0.18;
     cooldown = recharge;
     grow(me, -Math.max(1, Math.round(me.mass * 0.03)));
   }
-  function begin() {
-    if (!playing) {
-      playing = true;
-      setScore(me.mass);
-    }
-  }
   function down(e: PointerEvent) {
     if (stick || death || e.button !== 0) return;
-    begin();
     const x = e.offsetX, y = e.offsetY;
+    if (dashRect && hit(dashRect, x, y)) { burst(); return; }
     stick = { id: e.pointerId, x, y, dx: 0, dy: 0 };
     canvas.setPointerCapture(e.pointerId);
     downAt = performance.now();
@@ -162,8 +182,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     if (e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement) return;
     e.preventDefault();
     if (e.repeat) return;
-    if (playing && e.code === "Space") burst();
-    begin();
+    if (e.code === "Space") burst();
     keys.add(e.code);
   }
   function resetInput() {
@@ -193,27 +212,20 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   }
   function spray(p: Point, color: string, count: number) {
     if (!visible(p, 120)) return;
-    for (let i = 0; i < count; i++) {
-      const a = random(0, tau), v = random(45, 200);
-      const s = sparks[sparkIndex++ % sparks.length];
-      s.x = p.x; s.y = p.y; s.vx = v * Math.cos(a); s.vy = v * Math.sin(a);
-      s.life = random(.25, .68); s.color = color;
-    }
+    fx.burst(p.x, p.y, color, count, 170);
   }
   function wave(p: Point, color: string, r: number, tendril = false) {
+    if (!tendril) { if (visible(p, r)) fx.ring(p.x, p.y, color, r); return; }
     const s = waves[waveIndex++ % waves.length];
     s.x = p.x; s.y = p.y; s.color = color; s.r = r; s.t = 0; s.tendril = tendril;
   }
   function impact(p: Point, force: number) {
-    freeze = .055; shake = force;
-    const angle = Math.atan2(me.y - p.y, me.x - p.x);
-    kickX = Math.cos(angle); kickY = Math.sin(angle);
+    fx.hitStop(.055); fx.shake(force);
   }
   function collect(p: Point & { kind: Power }) {
-    prize = p.kind; banner = 1.1; flash = .08;
+    const prize = p.kind;
     active[prize] = duration[prize];
-    spray(p, powers[prize], 24);
-    wave(me, powers[prize], me.r + 80);
+    fx.pickup(p.x, p.y, prize, powers[prize]);
     if (prize === "Split") {
       clone.x = me.x; clone.y = me.y;
     } else if (prize === "Mass Bomb") {
@@ -230,23 +242,22 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     }
   }
   function gain(amount: number, color: string) {
-    chain = chainTime > 0 ? chain + 1 : 1;
-    chainTime = 2.2;
-    if (chain % 6 === 0 && fever <= 0) {
-      fever = 5; slow = .24;
+    if (combo.hit()) {
+      fx.banner("FEVER!", C.warn); fx.slowMo(.24);
       wave(me, powers.Surge, me.r + 150);
     }
-    if (fever > 0) amount *= 2;
+    if (combo.fever > 0) amount *= 2;
     grow(me, amount);
     popup("+" + amount, color);
     wave(me, color, me.r + 32);
   }
-  function popup(text: string, color: string) {
-    labels.push({ x: me.x, y: me.y - me.r - 10 / zoom, text, color, life: 0.85 });
+  function popup(s: string, color: string) {
+    fx.popup(me.x, me.y - me.r - 10 / zoom, s, color, zoom < 0.8);
   }
   function think(b: Orb) {
     b.think = random(0.1, 0.22);
     const hunter = blobs.indexOf(b) > 36;
+    const sight = hunter ? cfg.sight * mcfg.sight : 1;
     let danger: Orb | undefined, target: Point | undefined;
     let threat = Infinity, best = Infinity;
     for (const other of blobs) {
@@ -257,13 +268,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
         threat = sep;
       } else if (bigger(b, other)) {
         const cost = hunter && other === me ? sep * 0.35 : sep;
-        if (cost < (hunter ? 310 : 175) && cost < best) {
+        if (cost < (hunter ? 310 * sight : 175) && cost < best) {
           target = other;
           best = cost;
         }
       }
     }
-    if (active.Split && (hunter || bigger(b, me)) && dist2(b, clone) < (hunter ? 950 : 410) ** 2) {
+    if (active.Split && (hunter || bigger(b, me)) && dist2(b, clone) < (hunter ? 950 * sight : 410) ** 2) {
       target = clone;
     }
     if (!danger && !target) {
@@ -282,7 +293,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     if (b.y < b.r + 25) y += 1.25;
     if (b.x > width - b.r - 25) x -= 1.25;
     if (b.y > height - b.r - 25) y -= 1.25;
-    const speed = (hunter ? 0.98 : danger ? 0.69 : 0.79) / Math.hypot(x, y);
+    const speed = (hunter ? 0.98 * cfg.hunt : danger ? 0.69 : 0.79) / Math.hypot(x, y);
     b.dx = x * speed;
     b.dy = y * speed;
   }
@@ -300,10 +311,18 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
         eater.vy = -me.vy * 0.7;
         dash = 0;
         spray(me, cyan, 22);
-        popup("Blocked!", cyan);
+        popup("BLOCKED!", cyan);
+      } else if (mode === "timed") {
+        grow(me, -Math.min(Math.floor(me.mass / 2), me.mass - 20));
+        Object.assign(me, spot(me.r + 40), { vx: 0, vy: 0 });
+        immune = 2;
+        impact(eater, 7);
+        fx.banner("EATEN!", C.bad, "Half your mass is gone");
+        wave(me, cyan, me.r + 130);
+        spray(me, cyan, 36);
       } else {
         death = 0.8;
-        impact(eater, 9); slow = .52;
+        impact(eater, 9); fx.slowMo(.5);
         wave(me, cyan, me.r + 130);
         spray(me, cyan, 48);
         resetInput();
@@ -321,12 +340,17 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   }
   function update(dt: number) {
     for (const k of kinds) active[k] = Math.max(0, active[k] - dt);
-    fever -= dt; chainTime -= dt; banner -= dt;
+    combo.tick(dt);
     immune -= dt;
+    if (mode === "timed" && (timeLeft -= dt) <= 0) {
+      timeLeft = 0; ended = true; death = 0.9; endMsg = "Time's up! Mass " + me.mass;
+      fx.banner("TIME!", C.warn); resetInput();
+      return;
+    }
     cooldown -= dt;
     steer();
     if ((nextBonus -= dt) <= 0) {
-      nextBonus = random(15, 21);
+      nextBonus = random(cfg.bonus[0], cfg.bonus[1]);
       const p = pickups[bonusIndex++ % pickups.length];
       const d = me.r + 92;
       p.x = clamp(me.x + aimX * d, 24, width - 24);
@@ -419,12 +443,12 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     }
     if (time >= nextWave) {
       nextWave = time + 1;
-      const hunters = me.mass >= 450 ? 3 : me.mass >= 240 ? 2 : me.mass >= 90 ? 1 : 0;
+      const hunters = Math.max(0, (me.mass >= 450 ? 3 : me.mass >= 240 ? 2 : me.mass >= 90 ? 1 : 0) + cfg.hunters + mcfg.hunters);
       if (blobs.length < 37 + hunters) spawn(blobs.length - 1);
       else if (blobs.filter(b => bigger(b, me)).length < Math.max(1, hunters)) {
         const i = blobs.findIndex((b, index) => index >= 37 && !bigger(b, me) && !visible(b, b.r * 2));
         if (i !== -1) spawn(i - 1);
-        else if (blobs.length < 40) spawn(blobs.length - 1);
+        else if (blobs.length < 40 + mcfg.hunters) spawn(blobs.length - 1);
       }
     }
     zoom += (unit * Math.max(0.43, (36 / me.mass) ** 0.24) - zoom) * (1 - Math.exp(-dt * 3));
@@ -454,22 +478,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     c.fillStyle = glow;
     c.fillRect(x - r, y - r, r * 2, r * 2);
   }
-  function box(x: number, y: number, a: number, b: number, r: number, fill: Paint) {
-    c.fillStyle = fill;
-    c.beginPath();
-    c.roundRect(x, y, a, b, r);
-    c.fill();
-  }
-  function label(s: string, x: number, y: number, size: number, color: Paint, align: CanvasTextAlign = "center") {
-    c.font = `850 ${size}px ui-rounded, "SF Pro Rounded", system-ui, sans-serif`;
-    c.textAlign = align;
-    c.fillStyle = color;
-    c.fillText(s, x, y);
-  }
   function arena() {
-    c.fillStyle = fever > 0 ? "#25102b" : me.mass > 240 ? "#100927" : me.mass > 90 ? "#071427" : "#08091a";
+    c.fillStyle = combo.fever > 0 ? "#ff74592a" : "#05061466";
     c.fillRect(0, 0, width, height);
-    if (chainTime > 1.85 && !reduced.matches) halo(me.x, me.y, me.r + 270, fever > 0 ? "#ff74593a" : "#425ffe32");
+    if (combo.timer > 1.85 && !reducedMotion()) halo(me.x, me.y, me.r + 270, combo.fever > 0 ? "#ff74593a" : "#425ffe32");
     for (const p of clouds) if (visible(p, p.r)) halo(p.x, p.y, p.r, p.color);
     c.strokeStyle = "#8da1ff16";
     c.lineWidth = 1 / zoom;
@@ -477,7 +489,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     for (let x = 0; x < width; x += 60) { c.moveTo(x, 0); c.lineTo(x, height); }
     for (let y = 0; y < height; y += 60) { c.moveTo(0, y); c.lineTo(width, y); }
     c.stroke();
-    c.strokeStyle = "#976aff";
+    c.strokeStyle = theme.a;
     c.lineWidth = 3 / zoom;
     c.strokeRect(0, 0, width, height);
     for (const m of motes) {
@@ -497,9 +509,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       const color = powers[p.kind];
       c.save();
       c.translate(p.x, p.y + 2 * Math.sin(time * 3 + p.x));
-      halo(0, 0, 34, color + "b0");
-      disc(0, 0, 14, "#171332");
-      ring(0, 0, 14, color, 2);
+      powerOrb(c, 0, 0, 14, "", color, time);
       c.fillStyle = color;
       c.fill(icons[p.kind], "evenodd");
       c.restore();
@@ -614,20 +624,19 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
   }
   function world() {
     c.save();
-    const punch = reduced.matches ? 0 : shake;
-    c.translate(w / 2 + (kickX + random(-.6, .6)) * punch, h / 2 + (kickY + random(-.6, .6)) * punch);
-    const scale = zoom * (1 + punch * .004);
-    c.scale(scale, scale);
+    fx.camera(c, w / 2, h / 2);
+    c.translate(w / 2, h / 2);
+    c.scale(zoom, zoom);
     c.translate(-camera.x, -camera.y);
     arena();
-    if (playing) {
+    {
       aura();
       for (const b of blobs) {
         if (b === me || !visible(b, b.r * 2)) continue;
         body(b, b.x, b.y, b.r * (1 + b.pulse * 0.09));
-        if (b.r * zoom >= 15) label(b.name, b.x, b.y, clamp(b.r * 0.47, 10 / zoom, 22), "#10102e");
+        if (b.r * zoom >= 15) text(c, b.name, b.x, b.y, clamp(b.r * 0.47, 10 / zoom, 22), "#10102e");
       }
-      if (!death) {
+      if (!death || ended) {
         const r = me.r * (1 + me.pulse * 0.09);
         if (active.Shield || immune > 0) {
           disc(me.x, me.y, r + 15, "#38eaff35");
@@ -649,89 +658,42 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
         ring(me.x, me.y, r + 8, "#ffffff35", 2);
         ring(me.x, me.y, r + 8, cooldown > 0 ? "#fff" : cyan + "bd", 2, 1 - Math.max(0, cooldown) / recharge);
       }
-      c.globalCompositeOperation = "lighter";
-      for (const s of sparks) {
-        if (s.life <= 0) continue;
-        c.globalAlpha = Math.min(1, s.life * 3);
-        c.strokeStyle = s.color; c.lineWidth = 1 + 3 * s.life;
-        c.beginPath(); c.moveTo(s.x, s.y); c.lineTo(s.x - s.vx * .055, s.y - s.vy * .055); c.stroke();
-      }
-      c.globalCompositeOperation = "source-over";
-      for (const p of labels) {
-        c.globalAlpha = Math.min(1, p.life * 3);
-        label(p.text, p.x, p.y, 16 / zoom, p.color);
-      }
+      fx.drawWorld(c);
     }
     c.restore();
   }
-  const vignette = c.createRadialGradient(w / 2, h / 2, Math.min(w, h) * .28, w / 2, h / 2, Math.hypot(w, h) / 2);
-  vignette.addColorStop(0, "#ff164600"); vignette.addColorStop(1, "#ff164689");
   const ranking: Orb[] = [];
-  function hud() {
-    const sx = w / 2 + (me.x - camera.x) * zoom, sy = h / 2 + (me.y - camera.y) * zoom;
-    if (!reduced.matches && (danger || flash > 0)) {
-      c.globalAlpha = flash > 0 ? flash * 2 : .46 + .25 * Math.sin(time * 8);
-      c.fillStyle = flash > 0 ? powers[prize] : vignette;
-      c.fillRect(0, 0, w, h); c.globalAlpha = 1;
-    }
+  function drawHud() {
+    const sy = h / 2 + (me.y - camera.y) * zoom, sx = w / 2 + (me.x - camera.x) * zoom;
     for (let i = 0; i < blobs.length; i++) ranking[i] = blobs[i];
     ranking.sort((a, b) => b.mass - a.mass);
-    const rank = ranking.indexOf(me);
-    c.save();
-    const scale = clamp(Math.min(w / 360, h / 360), 0.78, 1.17);
-    c.scale(scale, scale);
-    const rows = rank < 5 ? 5 : 6;
-    if (sx < 150 * scale && sy < 165 * scale) c.globalAlpha = 0.22;
-    box(10, 10, 116, 30 + rows * 17, 14, "#080921c9");
-    label("TOP 5", 22, 25, 10, "#a5a7da", "left");
-    for (let i = 0; i < rows; i++) {
-      const pos = i === 5 ? rank : i;
-      const b = ranking[pos], y = 43 + i * 17;
-      const ink = b === me ? cyan : "#eeeefa";
-      label(String(pos + 1), 22, y, 10, "#9d9dc4");
-      label(b.name, 35, y, 11, ink, "left");
-      label(String(b.mass), 117, y, 11, ink, "right");
-    }
-    c.globalAlpha = sx > w - 125 * scale && sy < 125 * scale ? 0.22 : 1;
-    const ratio = 88 / Math.max(width, height), mw = width * ratio, mh = height * ratio;
-    const mx = w / scale - mw - 16;
-    box(mx - 6, 10, mw + 12, mh + 12, 10, "#090920cb");
+    const rank = ranking.indexOf(me) + 1;
+    const clock = Math.ceil(timeLeft), mass = "Mass " + me.mass;
+    const y = hud(c, w, theme, {
+      left: mode === "timed" ? mass : "Rank #" + rank,
+      center: mode === "timed" ? Math.floor(clock / 60) + ":" + String(clock % 60).padStart(2, "0") : mass,
+      right: combo.fever > 0 ? "FEVER x2" : combo.count > 1 ? combo.count + " chain" : "",
+    });
+    const items = kinds.filter(k => active[k]).map(k => ({ icon: glyphs[k], color: powers[k], frac: k === "Shield" ? 1 : active[k] / duration[k] }));
+    if (items.length) powerRow(c, w / 2, y + 15, items);
+    const ratio = 80 / Math.max(width, height), mw = width * ratio, mh = height * ratio;
+    const mx = w - mw - 18, my = h - mh - 18;
+    c.globalAlpha = sx > w - 125 && sy > h - 125 ? 0.25 : 1;
+    panel(c, mx - 6, my - 6, mw + 12, mh + 12, { r: 10, alpha: 0.85 });
     c.lineWidth = 1;
-    c.strokeStyle = "#9d96f144";
-    c.strokeRect(mx, 16, mw, mh);
+    c.strokeStyle = theme.a + "66";
+    c.strokeRect(mx, my, mw, mh);
     for (const b of blobs) {
-      if (b !== me) disc(mx + b.x * ratio, 16 + b.y * ratio, 1.5, bigger(b, me) ? red : bigger(me, b) ? green : violet);
+      if (b !== me) disc(mx + b.x * ratio, my + b.y * ratio, 1.5, bigger(b, me) ? red : bigger(me, b) ? green : violet);
     }
-    disc(mx + me.x * ratio, 16 + me.y * ratio, 4, cyan);
-    disc(mx + me.x * ratio, 16 + me.y * ratio, 2.2, "#fff");
-    c.restore();
-    let count = 0;
-    for (const k of kinds) if (active[k]) count++;
-    const gap = Math.min(38, w / kinds.length), y = sy > h - 110 ? 35 : h - 28;
-    let x = (w - (count - 1) * gap) / 2;
-    for (const k of kinds) if (active[k]) {
-      c.save(); c.translate(x, y); c.scale(gap / 38, gap / 38);
-      disc(0, 0, 16, "#080921ef");
-      ring(0, 0, 15, powers[k], 2.5, k === "Shield" ? 1 : active[k] / duration[k]);
-      c.fillStyle = powers[k]; c.fill(icons[k], "evenodd");
-      c.restore(); x += gap;
-    }
-    if (banner > 0) {
-      const by = y < h / 2 ? y + 36 : y - 36;
-      c.globalAlpha = Math.min(1, banner * 4);
-      box(w / 2 - 73, by - 13, 146, 26, 13, "#080921da");
-      label(prize.toUpperCase() + "!", w / 2, by, 15, powers[prize]);
-      c.globalAlpha = 1;
-    }
-    if (fever > 0 || (chain > 1 && chainTime > 0)) {
-      const pop = reduced.matches ? 0 : Math.max(0, (chainTime - 1.94) / .26);
-      c.save(); c.translate(w / 2, y < h / 2 ? h - 32 : 32);
-      c.rotate(pop * -.12);
-      const ink = fever > 0 ? powers.Surge : chain >= 4 ? green : cyan;
-      label(fever > 0 ? "FEVER ×2" : chain + "×", 0, 0, (fever > 0 ? 16 : 14 + chain) * (1 + .3 * pop), ink);
-      if (fever > 0) box(-36, 14, 72 * fever / 5, 3, 1, ink);
-      c.restore();
-    }
+    disc(mx + me.x * ratio, my + me.y * ratio, 4, cyan);
+    disc(mx + me.x * ratio, my + me.y * ratio, 2.2, "#fff");
+    c.globalAlpha = 1;
+    const can = cooldown <= 0;
+    c.globalAlpha = can ? 1 : 0.5;
+    dashRect = actionButton(c, 16 + 28, h - 16 - 28, 28, "»", theme.a);
+    c.globalAlpha = 1;
+    if (!can) ring(44, h - 44, 28, theme.b, 3, 1 - Math.max(0, cooldown) / recharge);
     if (stick) {
       const size = Math.max(1, Math.hypot(stick.dx, stick.dy) / 35);
       disc(stick.x, stick.y, 42, "#bbdfff13");
@@ -739,74 +701,31 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
       disc(stick.x + stick.dx / size, stick.y + stick.dy / size, 16, "#daffff93");
     }
   }
-  function intro() {
-    c.fillStyle = "#0707208a";
-    c.fillRect(0, 0, w, h);
-    c.save();
-    c.translate(w / 2, h / 2);
-    const size = Math.min(w / 365, h / 440, 1.35);
-    c.scale(size, size);
-    const float = Math.sin(time * 2);
-    halo(0, -60, 245, "#682acd70");
-    body(me, 0, -136 + float * 5, 54, true);
-    for (let i = 0; i < 3; i++) {
-      const x = 72 + i * 26, y = -120 - i * 13 + 5 * Math.sin(time * 2 - i);
-      halo(x, y, 22, green + "89");
-      disc(x, y, 4 + i, green);
-      disc(x - 1, y - 1, 2, "#fff");
-    }
-    const gradient = c.createLinearGradient(-135, 0, 135, 0);
-    gradient.addColorStop(0, "#d681ff");
-    gradient.addColorStop(0.56, "#82aaff");
-    gradient.addColorStop(1, cyan);
-    label("Glutton Glow", 0, -29 + float * 2, 42, gradient);
-    label("Eat smaller", -70, 20, 17, green);
-    label("•", 0, 20, 14, "#9b9ac8");
-    label("Flee bigger", 70, 20, 17, red);
-    label("Drag or use arrow keys to move", 0, 70, 15, "#eeeefe");
-    label("Double-tap or press Space to dash", 0, 94, 14, "#c6c5e6");
-    const y = 153 + float * 2;
-    box(-107, y - 27, 214, 54, 27, gradient);
-    label("Tap to start", 0, y, 21, "#100e32");
-    c.restore();
-  }
   let frame = 0, last = performance.now();
   function tick(now: number) {
     const real = clamp((now - last) / 1000, 0, 0.04);
     last = now;
-    const dt = freeze > 0 ? 0 : real * (slow > 0 ? .4 : 1);
-    flash -= real;
-    freeze -= real;
-    if (dt) slow -= real;
+    const dt = fx.step(real);
     time += dt;
-    shake = Math.max(0, shake - dt * 32);
+    if (ready > 0) {
+      ready -= real;
+      if (ready < 0.5 && ready + real >= 0.5) fx.banner("GO!", C.good);
+    }
     if (death) {
       death -= real;
       if (death <= 0) {
         controls.abort();
-        gameOver("Absorbed!");
+        gameOver(endMsg);
         return;
       }
-    } else if (playing && dt) update(dt);
+    } else if (ready <= 0 && dt) update(dt);
     for (const t of trail) t.life -= dt;
-    for (const s of waves) if (s.t < 1) s.t += dt * (s.tendril ? 3.5 : 2.5);
-    for (const s of sparks) {
-      if (s.life <= 0) continue;
-      s.x += s.vx * dt;
-      s.y += s.vy * dt;
-      s.life -= dt;
-    }
-    for (let i = labels.length - 1; i >= 0; i--) {
-      const p = labels[i];
-      p.y -= 46 * dt / zoom;
-      if ((p.life -= dt) <= 0) labels.splice(i, 1);
-    }
-    c.fillStyle = "#1c1044";
-    c.fillRect(0, 0, w, h);
-    c.textBaseline = "middle";
+    for (const s of waves) if (s.t < 1) s.t += dt * 3.5;
+    fx.danger = danger && !reducedMotion() ? 1 : 0;
+    backdrop(c, w, h, time, theme, { level: Math.floor(me.mass / 90), pulse: combo.fever > 0 ? 1 : 0 });
     world();
-    if (!playing) intro();
-    else if (!death) hud();
+    if (!death || ended) drawHud();
+    fx.drawOverlay(c, w, h);
     frame = requestAnimationFrame(tick);
   }
   frame = requestAnimationFrame(tick);

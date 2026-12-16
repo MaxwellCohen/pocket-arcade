@@ -51,7 +51,7 @@ const modules = import.meta.glob<{ default: StartGame; meta?: GameMeta }>("./g/*
 const fallbackMeta: GameMeta = { modes: [{ id: "classic", name: "Classic", desc: "" }], howTo: [] };
 
 /** Gameplay screenshots in public/thumbs, captured from the real games. */
-const thumbs = new Set(["bop", "bricks", "catch", "flap", "gobble", "gulp", "hop", "invaders", "jewels", "lights", "memory", "merge", "mines", "paddle", "pop", "rocks", "runner", "simon", "slide", "stack", "strike", "tictac"]);
+const thumbs = new Set(["bloom", "bop", "bricks", "catch", "flap", "gobble", "gulp", "hop", "invaders", "jewels", "lights", "memory", "merge", "mines", "paddle", "pop", "rocks", "runner", "simon", "slide", "stack", "strike", "tictac"]);
 
 export function thumbUrl(slug: string) {
   return thumbs.has(slug) ? `/thumbs/${slug}.jpg` : null;

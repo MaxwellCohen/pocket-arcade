@@ -10,7 +10,7 @@ export function getStaticPaths() {
 
 export async function loader({ params }: LoaderArgs) {
   const g = getGame(params.slug as string)!;
-  return { slug: g.slug, name: g.name, colors: g.colors };
+  return { slug: g.slug, name: g.name, emoji: g.emoji, colors: g.colors };
 }
 
 export function head({ data }: { data: { name: string } }) {
@@ -18,5 +18,5 @@ export function head({ data }: { data: { name: string } }) {
 }
 
 export function Component({ data }: RouteComponentProps<typeof loader>) {
-  return <GamePlayer key={data.slug} slug={data.slug} name={data.name} colors={data.colors} />;
+  return <GamePlayer key={data.slug} slug={data.slug} name={data.name} emoji={data.emoji} colors={data.colors} />;
 }

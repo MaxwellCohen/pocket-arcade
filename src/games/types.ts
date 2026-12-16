@@ -1,3 +1,22 @@
+import type { Theme } from "./kit";
+
+export type Difficulty = "easy" | "normal" | "hard";
+
+export interface GameMode {
+  id: string;
+  name: string;
+  /** One short line shown under the mode chips. */
+  desc: string;
+}
+
+/** Exported by each game as `export const meta`. The harness shows it on the start sheet. */
+export interface GameMeta {
+  /** First mode is the default. */
+  modes: GameMode[];
+  /** 1-3 short how-to-play lines. */
+  howTo: string[];
+}
+
 /** Contract every game in src/games/g/<slug>.ts must follow. */
 export interface GameApi {
   /** 2D context, already scaled for devicePixelRatio. Draw in CSS pixels. */
@@ -6,11 +25,20 @@ export interface GameApi {
   /** Playfield size in CSS pixels. Fixed for the life of one run. */
   w: number;
   h: number;
+  /** The game's accent colors (from the registry). Use with ./kit. */
+  theme: Theme;
+  /** Mode id chosen on the start sheet (one of meta.modes). */
+  mode: string;
+  difficulty: Difficulty;
   /** Update the score shown in the top bar. */
   setScore(score: number): void;
   /** End the run: shows an overlay with the message and a "Play again" button. */
   gameOver(message?: string): void;
 }
 
-/** Start a run. Return a cleanup that stops loops and removes listeners. */
+/**
+ * Start a run. The harness calls this after the player taps Play on the start
+ * sheet, so the game begins immediately (show a short "Ready" banner, no
+ * title screen). Return a cleanup that stops loops and removes listeners.
+ */
 export type StartGame = (api: GameApi) => () => void;

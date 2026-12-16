@@ -1,4 +1,4 @@
-import type { StartGame } from "./types";
+import type { GameMeta, StartGame } from "./types";
 
 export interface GameInfo {
   slug: string;
@@ -34,13 +34,17 @@ export const games: GameInfo[] = [
   { slug: "strike", name: "Starblaze Squadron", emoji: "🚀", blurb: "Fly up through enemy squadrons and bosses.", colors: ["#ff512f", "#6a5cff"] },
 ];
 
-const modules = import.meta.glob<{ default: StartGame }>("./g/*.ts");
+const modules = import.meta.glob<{ default: StartGame; meta?: GameMeta }>("./g/*.ts");
+
+const fallbackMeta: GameMeta = { modes: [{ id: "classic", name: "Classic", desc: "" }], howTo: [] };
 
 export function getGame(slug: string) {
   return games.find((g) => g.slug === slug);
 }
 
-export async function loadGame(slug: string): Promise<StartGame | null> {
+export async function loadGame(slug: string): Promise<{ start: StartGame; meta: GameMeta } | null> {
   const load = modules[`./g/${slug}.ts`];
-  return load ? (await load()).default : null;
+  if (!load) return null;
+  const mod = await load();
+  return { start: mod.default, meta: mod.meta ?? fallbackMeta };
 }

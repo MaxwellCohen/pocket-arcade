@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "customConditions": [
+      "browser"
+    ]
+  },
+  "include": [
+    "src/pages/**/*",
+    "src/islands/**/*",
+    "src/**/*.d.ts"
+  ],
+  "exclude": [
+    "src/pages/**/_app.config.*",
+    "src/pages/**/_middleware.*"
+  ]
+}

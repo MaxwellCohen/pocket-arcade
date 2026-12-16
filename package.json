@@ -1,0 +1,28 @@
+{
+  "name": "2026-12-16-i-want-to-build-a-2150d6af",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "pracht build",
+    "dev": "pracht typegen && pracht dev",
+    "typegen": "pracht typegen",
+    "typecheck": "pracht typegen && tsrs --noEmit && tsrs --noEmit --project tsconfig.client.json",
+    "preview": "pracht preview"
+  },
+  "dependencies": {
+    "@pracht/adapter-static": "^1.0.0",
+    "@pracht/core": "^1.0.1"
+  },
+  "devDependencies": {
+    "@pracht/cli": "^1.18.1",
+    "@pracht/vite-plugin": "^1.0.1",
+    "preact": "^11.0.1",
+    "preact-render-to-string": "^6.7.0",
+    "tsrs": "0.24.0-ts7.1.0-beta",
+    "vite": "^8.0.0"
+  }
+}

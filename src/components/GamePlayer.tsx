@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { loadGame } from "../games/registry";
 
-export function GamePlayer({ slug, name }: { slug: string; name: string }) {
+export function GamePlayer({ slug, name, colors }: { slug: string; name: string; colors: [string, string] }) {
   const wrap = useRef<HTMLDivElement>(null);
   const [score, setScore] = useState(0);
   const [over, setOver] = useState<string | null>(null);
@@ -59,11 +59,11 @@ export function GamePlayer({ slug, name }: { slug: string; name: string }) {
   }, []);
 
   return (
-    <div class="player">
+    <div class="player" style={{ "--a": colors[0], "--b": colors[1] }}>
       <div class="bar">
         <a href="/" class="btn" aria-label="Back">←</a>
         <span class="title">{name}</span>
-        <span class="score">{score}</span>
+        <span class="score" key={score}>{score}</span>
         <button class="btn" onClick={() => setRun((r) => r + 1)} aria-label="Restart">↻</button>
       </div>
       <div class="stage">
@@ -71,9 +71,12 @@ export function GamePlayer({ slug, name }: { slug: string; name: string }) {
         {missing && <div class="overlay"><p>Coming soon</p></div>}
         {over && (
           <div class="overlay">
+            <div class="panel">
             <p class="big">{over}</p>
-            <p>Score: {score}</p>
+            <p class="final">{score}</p>
             <button class="play-again" onClick={() => setRun((r) => r + 1)}>Play again</button>
+            <a class="home-link" href="/">All games</a>
+            </div>
           </div>
         )}
       </div>

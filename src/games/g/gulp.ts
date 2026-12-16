@@ -570,7 +570,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, setScore, gameOver }) => {
     gradient.addColorStop(0, "#d681ff");
     gradient.addColorStop(0.56, "#82aaff");
     gradient.addColorStop(1, cyan);
-    label("Glutton Glow", 0, -29 + float * 2, 53, gradient);
+    label("Glutton Glow", 0, -29 + float * 2, 42, gradient);
     label("Eat smaller", -70, 20, 17, green);
     label("•", 0, 20, 14, "#9b9ac8");
     label("Flee bigger", 70, 20, 17, red);

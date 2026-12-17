@@ -39,6 +39,10 @@ export interface GameApi {
    * (reset your last-frame timestamp so dt stays small).
    */
   isPaused(): boolean;
+  /** True during a Daily Challenge run. */
+  daily: boolean;
+  /** Use for ALL gameplay randomness (seeded during daily runs). Cosmetic effects may use Math.random. */
+  random(): number;
   /** Update the score shown in the top bar. */
   setScore(score: number): void;
   /** End the run: shows an overlay with the message and a "Play again" button. */

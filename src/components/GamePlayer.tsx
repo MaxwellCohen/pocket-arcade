@@ -148,6 +148,8 @@ export function GamePlayer({
       difficulty: settings.difficulty,
       haptic,
       isPaused: () => !!pausedRef.current,
+      daily: false,
+      random: Math.random,
       setScore: (s) => {
         if (ended) return;
         scoreRef.current = s;

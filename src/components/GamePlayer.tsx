@@ -16,6 +16,9 @@ interface Settings {
   date?: string;
 }
 
+const LARGE = "(min-width: 768px) and (min-height: 600px)";
+const FINE = "(hover: hover) and (pointer: fine)";
+
 const bestKey = (slug: string, s: Settings) => s.date ? dailyKey(s.date, slug) : `arcade:best:${slug}:${s.mode}:${s.difficulty}`;
 
 export function readBest(slug: string, s: Settings): number {
@@ -73,6 +76,9 @@ export function GamePlayer({
   const [skin, setSkin] = useState(0);
   const [level, setLevel] = useState(0);
   const [toast, setToast] = useState("");
+  const [fine, setFine] = useState(false);
+  const [side, setSide] = useState(false);
+  useEffect(() => setFine(matchMedia(FINE).matches), []);
   const skinKey = `arcade:skin:${slug}`;
   const awards = (p: ReturnType<typeof progress>) => [...p.global, ...trophies(info, p)];
   const previous = useRef<boolean[]>([]);
@@ -159,8 +165,19 @@ export function GamePlayer({
     const canvas = document.createElement("canvas");
     canvas.setAttribute("role", "img");
     canvas.setAttribute("aria-label", name);
-    const w = el.clientWidth;
-    const h = el.clientHeight;
+    let w = el.clientWidth;
+    let h = el.clientHeight;
+    el.style.width = el.style.height = "";
+    if (matchMedia(LARGE).matches) {
+      const stage = el.parentElement!;
+      const cs = getComputedStyle(stage);
+      const sw = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      h = Math.min(stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), 1000);
+      w = Math.min(sw, Math.round(h * (info.aspect ?? 0.66)));
+      el.style.width = `${w}px`;
+      el.style.height = `${h}px`;
+      setSide((sw - w) / 2 >= 250);
+    } else setSide(false);
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
@@ -224,8 +241,18 @@ export function GamePlayer({
       clearTimeout(t);
       t = setTimeout(() => setRun((r) => r + 1), 300);
     };
+    const desktop = matchMedia(FINE).matches;
+    let size = `${innerWidth}x${innerHeight}`;
+    const onWindowResize = () => {
+      if (size === (size = `${innerWidth}x${innerHeight}`)) return;
+      onResize();
+    };
     window.addEventListener("orientationchange", onResize);
-    return () => window.removeEventListener("orientationchange", onResize);
+    if (desktop) window.addEventListener("resize", onWindowResize);
+    return () => {
+      window.removeEventListener("orientationchange", onResize);
+      window.removeEventListener("resize", onWindowResize);
+    };
   }, []);
 
   const play = () => {
@@ -274,6 +301,11 @@ export function GamePlayer({
       {game.meta.howTo.map((line) => <li key={line}>{line}</li>)}
     </ul>
   );
+  const keys = fine && game?.meta.keys?.length ? (
+    <ul class="howto keys" aria-label="Keyboard and mouse">
+      {game.meta.keys.map((line) => <li key={line}>{line}</li>)}
+    </ul>
+  ) : null;
   const date = settings?.date;
   const mode = game?.meta.modes.find((m) => m.id === settings?.mode);
   const modeLabel = settings && game && game.meta.modes.length > 1 ? `${mode?.name} · ` : "";
@@ -296,14 +328,29 @@ export function GamePlayer({
       </div>
       <div class="stage">
         <div class="canvas-wrap" ref={wrap} />
+        {side && playing && game && (
+          <aside class="side" aria-label="How to play">
+            <p class="label">How to play</p>
+            {howTo}
+            {keys && <p class="label">Keyboard & mouse</p>}
+            {keys}
+            <p class="mode-desc">{modeLabel}{diffLabel}{fine && " · Esc to pause"}</p>
+            {best > 0 && <p class="best-line">Best: {best.toLocaleString()}</p>}
+          </aside>
+        )}
         {missing && <div class="overlay"><p>Coming soon</p></div>}
         {!playing && game && settings && (
           <div class="sheet-wrap">
             <div class="sheet">
+              <div class="sheet-info">
+              {thumbUrl(slug) && <img class="sheet-shot" src={thumbUrl(slug)!} alt="" width={360} height={450} />}
               {date && <p class="kicker">Daily Challenge · {date}</p>}
               <div class="sheet-emoji">{emoji}</div>
               <h2 class="sheet-title">{name}</h2>
               {howTo}
+              {keys}
+              </div>
+              <div class="sheet-opts">
               {date ? (
                 <>
                   <p class="mode-desc">Everyone gets the same layout today. Replay to beat your score.</p>
@@ -345,7 +392,8 @@ export function GamePlayer({
                 ))}
               </div>
               {level < 2 && <p class="mode-desc">Score {info.unlock.slice(level).map((n, i) => n.toLocaleString() + " for " + looks[level + i + 1]).join(" · ")}</p>}
-              <button class="play-again" onClick={play}>Play</button>
+              <button class="play-again" onClick={play}>Play{fine && <kbd>Enter</kbd>}</button>
+              </div>
             </div>
           </div>
         )}
@@ -358,6 +406,7 @@ export function GamePlayer({
                   <path fill="white" stroke="#141729" stroke-width="2" d="M17 39V15a5 5 0 0 1 10 0v15a5 5 0 0 1 10 0v3a5 5 0 0 1 10 0v4a5 5 0 0 1 10 0v10q0 9-8 19H24L5 43q-4-9 5-9Z" />
                 </svg>
                 {info?.tip}
+                {fine && game?.meta.keys?.[0] && <small class="tip-keys">{game.meta.keys[0]}</small>}
               </span>
             </span>
           </button>
@@ -367,6 +416,7 @@ export function GamePlayer({
             <div class="panel" onClick={(e) => e.stopPropagation()}>
               <p class="big">{paused === "help" ? "How to play" : "Paused"}</p>
               {paused === "help" && howTo}
+              {paused === "help" && keys}
               <p class="run-info">{modeLabel}{diffLabel}</p>
               <button class="play-again" onClick={() => setPause(false)}>Resume</button>
               <div class="panel-links">

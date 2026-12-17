@@ -22,6 +22,8 @@ export interface GameInfo {
   isNew?: boolean;
   gesture?: "tap" | "swipe" | "drag" | "hold" | "tapCells";
   tip?: string;
+  /** Widest play-area width/height on big screens (default 0.66). */
+  aspect?: number;
 }
 
 export const games: GameInfo[] = [
@@ -38,14 +40,14 @@ export const games: GameInfo[] = [
   { slug: "tictac", name: "X Marks the Bot", emoji: "⭕", blurb: "Beat the computer at X and O.", colors: ["#00f2fe", "#4facfe"], category: "puzzle", unlock: [200, 500], gesture: "tapCells", tip: "Tap a square to place X" },
   { slug: "paddle", name: "Ping Showdown", emoji: "🏓", blurb: "Classic paddle tennis vs the CPU.", colors: ["#43e97b", "#38f9d7"], category: "quick", unlock: [600, 1800], gesture: "drag", tip: "Drag to move the paddle" },
   { slug: "stack", name: "Skyscraper Snap", emoji: "🏗️", blurb: "Drop sliding blocks into a tall tower.", colors: ["#fa709a", "#fee140"], category: "quick", unlock: [500, 3000], gesture: "tap", tip: "Tap to drop the block" },
-  { slug: "runner", name: "Dash Pants", emoji: "🏃", blurb: "Tap to jump over obstacles.", colors: ["#f6d365", "#fda085"], category: "quick", unlock: [8000, 30000], gesture: "tap", tip: "Tap to jump" },
+  { slug: "runner", name: "Dash Pants", emoji: "🏃", blurb: "Tap to jump over obstacles.", colors: ["#f6d365", "#fda085"], category: "quick", unlock: [8000, 30000], gesture: "tap", tip: "Tap to jump", aspect: 1.6 },
   { slug: "simon", name: "Copycat Pads", emoji: "🟢", blurb: "Repeat the growing color pattern.", colors: ["#30cfd0", "#6a5cff"], category: "puzzle", unlock: [60, 150], gesture: "tapCells", tip: "Watch, then tap in order" },
   { slug: "lights", name: "Blackout Bulbs", emoji: "💡", blurb: "Turn every light off.", colors: ["#ffe000", "#ff8a00"], category: "puzzle", unlock: [4000, 15000], gesture: "tapCells", tip: "Tap to flip nearby bulbs" },
   { slug: "catch", name: "Basket Bonanza", emoji: "🍎", blurb: "Catch falling fruit, dodge bombs.", colors: ["#ff6a88", "#ff99ac"], category: "quick", unlock: [150, 500], gesture: "drag", tip: "Drag to catch fruit" },
   { slug: "pop", name: "Pop Rocket", emoji: "🎈", blurb: "Pop balloons before they float away.", colors: ["#ff9a9e", "#a18cff"], category: "quick", unlock: [800, 3000], gesture: "tap", tip: "Tap to pop balloons" },
   { slug: "slide", name: "Shuffle Shift", emoji: "🧩", blurb: "Slide tiles into order.", colors: ["#667eea", "#764ba2"], category: "puzzle", unlock: [1500, 4000], gesture: "tapCells", tip: "Tap a tile to slide it" },
   { slug: "hop", name: "Frog to the Moon", emoji: "🐸", blurb: "Bounce up platforms, tilt or drag to steer.", colors: ["#96fbc4", "#3ec9f5"], category: "quick", unlock: [5000, 30000], gesture: "hold", tip: "Hold either side to steer" },
-  { slug: "gulp", name: "Glutton Glow", emoji: "🟣", blurb: "Absorb smaller energy blobs, flee bigger ones.", colors: ["#c471f5", "#12c2e9"], category: "action", isNew: true, unlock: [300, 900], gesture: "drag", tip: "Drag to eat smaller blobs" },
+  { slug: "gulp", name: "Glutton Glow", emoji: "🟣", blurb: "Absorb smaller energy blobs, flee bigger ones.", colors: ["#c471f5", "#12c2e9"], category: "action", isNew: true, unlock: [300, 900], gesture: "drag", tip: "Drag to eat smaller blobs", aspect: 1.2 },
   { slug: "strike", name: "Starblaze Squadron", emoji: "🚀", blurb: "Fly up through enemy squadrons and bosses.", colors: ["#ff512f", "#6a5cff"], category: "action", isNew: true, unlock: [30000, 150000], gesture: "drag", tip: "Drag to fly" },
   { slug: "bloom", name: "Bloom Plots", emoji: "🌸", blurb: "One flower per garden plot. No two may touch.", colors: ["#ffb88c", "#de6fa1"], category: "puzzle", isNew: true, unlock: [900, 2200], gesture: "tap", tip: "Double-tap to plant" },
 ];

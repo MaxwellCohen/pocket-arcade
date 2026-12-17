@@ -12,6 +12,7 @@ export const meta: GameMeta = {
     "Flowers need space: no two may touch, even diagonally.",
     "Tap once to mark X, twice to plant. Drag to paint X's. Long-press plants directly.",
   ],
+  keys: ["Click: X, again: flower", "Right-click plants directly", "Arrows/WASD move, Space acts", "X mark, F plant, H hint, Z undo"],
 };
 
 // ---------- Puzzle generation & logic (pure) ----------
@@ -400,6 +401,7 @@ const start: StartGame = (api) => {
   let genIt: Generator<void, Puzzle> | null = null;
   let trayRects: Rect[] = [];
   let hover = -1;
+  let cursor = -1;
 
   // layout
   let bx = 0, by = 0, cs = 40, bw = 0;
@@ -762,6 +764,12 @@ const start: StartGame = (api) => {
     }
     const i = cellAt(p.x, p.y);
     if (i < 0) return;
+    if (e.button === 2) {
+      setCell(i, st[i] === 2 ? 0 : 2);
+      hintCell = -1;
+      endAct();
+      return;
+    }
     press = { id: e.pointerId, cell: i, t0: performance.now(), painting: false, paintTo: -1, long: false, last: i };
     hover = i;
   }
@@ -805,12 +813,33 @@ const start: StartGame = (api) => {
     hover = -1;
     endAct();
   }
+  function onKey(e: KeyboardEvent) {
+    if (api.isPaused() || phase !== "play" || e.ctrlKey || e.metaKey || e.altKey) return;
+    const d = ({ ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0], ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1] } as Record<string, number[]>)[e.code];
+    if (!d && !["Space", "Enter", "KeyX", "KeyF", "KeyP", "KeyH", "KeyZ", "KeyU"].includes(e.code)) return;
+    e.preventDefault();
+    if (e.repeat && !d) return;
+    if (e.code === "KeyH") return useHint();
+    if (e.code === "KeyZ" || e.code === "KeyU") return doUndo();
+    if (d) cursor = cursor < 0 ? 0 : Math.max(0, Math.min(n - 1, ((cursor / n) | 0) + d[1])) * n + Math.max(0, Math.min(n - 1, (cursor % n) + d[0]));
+    else if (cursor < 0) cursor = 0;
+    else if (e.code === "KeyX") {
+      setCell(cursor, st[cursor] === 1 ? 0 : 1);
+      hintCell = -1;
+      endAct();
+    } else if (e.code === "KeyF" || e.code === "KeyP") {
+      setCell(cursor, st[cursor] === 2 ? 0 : 2);
+      hintCell = -1;
+      endAct();
+    } else tap(cursor, false);
+  }
   const noMenu = (e: Event) => e.preventDefault();
   canvas.addEventListener("pointerdown", onDown);
   canvas.addEventListener("pointermove", onMove);
   canvas.addEventListener("pointerup", onUp);
   canvas.addEventListener("pointercancel", onCancel);
   canvas.addEventListener("contextmenu", noMenu);
+  window.addEventListener("keydown", onKey);
 
   // ---------- drawing ----------
 
@@ -969,6 +998,12 @@ const start: StartGame = (api) => {
     if (hover >= 0 && press) {
       ctx.fillStyle = "rgba(255,255,255,0.28)";
       ctx.fillRect(bx + (hover % n) * cs, by + ((hover / n) | 0) * cs, cs, cs);
+    }
+
+    if (cursor >= 0 && cursor < n * n && phase === "play") {
+      ctx.strokeStyle = "#fff";
+      ctx.lineWidth = Math.max(2, cs * 0.07);
+      ctx.strokeRect(bx + (cursor % n) * cs + 2, by + ((cursor / n) | 0) * cs + 2, cs - 4, cs - 4);
     }
 
     // marks
@@ -1153,6 +1188,7 @@ const start: StartGame = (api) => {
     canvas.removeEventListener("pointerup", onUp);
     canvas.removeEventListener("pointercancel", onCancel);
     canvas.removeEventListener("contextmenu", noMenu);
+    window.removeEventListener("keydown", onKey);
   };
 };
 

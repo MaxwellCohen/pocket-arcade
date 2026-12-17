@@ -9,6 +9,7 @@ export const meta: GameMeta = {
     { id: "speed", name: "Speed Run", desc: "Clear 5 walls as fast as you can. Faster means more points." },
   ],
   howTo: ["Drag to move the paddle and bounce the ball.", "Break every brick. Bombs blast their neighbors.", "Catch falling power-ups, dodge the red ones."],
+  keys: ["← → move, Space launches", "Move the mouse, click to launch"],
 };
 
 const CFG = {
@@ -224,7 +225,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (isPaused()) return;
     if (!e.isPrimary || e.type === "pointercancel") return;
     if (e.type === "pointerdown") canvas.setPointerCapture(e.pointerId);
-    if (e.type === "pointermove" && !e.buttons) return;
+    if (e.type === "pointermove" && !e.buttons && e.pointerType !== "mouse") return;
     move((e.offsetX - left) / scale);
     // Sticky ball: drag aims, release fires. A down-press must not launch it.
     if (e.type === "pointerup") {

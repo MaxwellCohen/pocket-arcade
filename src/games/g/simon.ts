@@ -8,6 +8,7 @@ export const meta: GameMeta = {
     { id: "speed", name: "Speed", desc: "The pattern plays fast. Keep up." },
   ],
   howTo: ["Watch the pads light up in order.", "Tap them back in the same order.", "Earn power cards every other round."],
+  keys: ["Arrows press the 4 pads", "1-4 use power cards", "Click a pad to press it"],
 };
 
 const DIFF = {

@@ -8,6 +8,7 @@ export const meta: GameMeta = {
     { id: "chaos", name: "Chaos", desc: "Always multi-ball. Defend two or three at once." },
   ],
   howTo: ["Drag left and right to move your paddle.", "Hit the ball past the CPU paddle at the top.", "Grab glowing orbs for power-ups."],
+  keys: ["← → to move", "Or just move the mouse"],
 };
 
 const DIFF = {
@@ -377,6 +378,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       pointer = e.pointerId;
       canvas.setPointerCapture(pointer);
     }
+    if (e.type === "pointermove" && e.pointerType === "mouse" && pointer === -1) pointer = e.pointerId;
     if (pointer !== e.pointerId) return;
     if (e.type === "pointerup" || e.type === "pointercancel") pointer = -1;
     else target = clamp((e.clientX - canvas.getBoundingClientRect().left - left) / scale, radius);

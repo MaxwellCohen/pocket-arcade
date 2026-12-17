@@ -8,6 +8,7 @@ export const meta: GameMeta = {
     { id: "big", name: "Big", desc: "Every board is a bigger 6x6 grid." },
   ],
   howTo: ["Tap a bulb to flip it and its neighbors.", "Turn every light off in as few taps as you can.", "Single, Sweep, Hint and Undo help in a pinch."],
+  keys: ["Arrows move, Space flips", "Click a bulb to flip it"],
 };
 
 // charges are [Single, Sweep, Hint, Undo]; goal shifts how scrambled boards are;

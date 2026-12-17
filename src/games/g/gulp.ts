@@ -8,6 +8,7 @@ export const meta: GameMeta = {
     { id: "timed", name: "Timed", desc: "Biggest mass in 3 minutes. Getting eaten costs half your mass." },
   ],
   howTo: ["Drag or use arrow keys to move. Eat smaller, flee bigger.", "Double-tap, Space or the button to dash."],
+  keys: ["Arrow keys to move", "Space/double-click to dash"],
 };
 
 const CFG: Record<Difficulty, { hunt: number; sight: number; hunterMass: number; hunters: number; bonus: [number, number]; recharge: number }> = {

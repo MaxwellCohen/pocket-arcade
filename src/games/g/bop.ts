@@ -8,6 +8,7 @@ export const meta: GameMeta = {
     { id: "frenzy", name: "Frenzy", desc: "30 seconds at double speed. Hold on tight." },
   ],
   howTo: ["Tap the moles. Gold is worth 5.", "Red bombs cost a heart. Tap glowing power gifts."],
+  keys: ["Click a mole, or press 1-9", "Arrows/WASD + Space to whack"],
 };
 
 // Difficulty table: lives = hearts, speed = how long targets stay up (x), bomb/gold = spawn chances,
@@ -65,7 +66,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   ];
   const active = powers.map(() => 0);
   let gift = -1, giftT = 0, nextGift = 4, id = Math.floor(random() * powers.length);
-  let robot = 0, strikes = 0, impact = 0, dizzy = -1;
+  let robot = 0, strikes = 0, impact = 0, dizzy = -1, cursor = -1;
   const x = (i: number) => 50 + i % 3 * 100;
   const y = (i: number) => 50 + Math.floor(i / 3) * 100;
 
@@ -125,7 +126,11 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     const gx = ((e.offsetX - ox) / scale - BX) / 100, gy = ((e.offsetY - oy) / scale - BY) / 100;
     const col = Math.floor(gx), row = Math.floor(gy);
     if (col < 0 || col >= 3 || row < 0 || row >= 3) return;
-    const i = row * 3 + col;
+    whack(row * 3 + col);
+  }
+
+  function whack(i: number) {
+    const row = Math.floor(i / 3);
     if (i === gift) return collect();
     if (retreat) return;
     if (active[0]) {
@@ -166,6 +171,22 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     const color = kind === "gold" ? "#ffde51" : frenzy ? "#ff99ee" : "#83ffda";
     fx.burst(x(hole), y(hole), color, kind === "gold" ? 17 : 9, 160);
     fx.popup(x(hole), y(hole) - 20, `+${reward}`, color, kind === "gold");
+  }
+
+  function key(e: KeyboardEvent) {
+    if (isPaused() || e.ctrlKey || e.metaKey || e.altKey) return;
+    const dirs: Record<string, number[]> = {
+      ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0],
+      ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1],
+    };
+    const d = dirs[e.code], n = /^(Digit|Numpad)[1-9]$/.test(e.code) ? +e.code.slice(-1) - 1 : -1;
+    if (!d && n < 0 && e.code !== "Space" && e.code !== "Enter") return;
+    e.preventDefault();
+    if (e.repeat) return;
+    if (d) cursor = cursor < 0 ? 4 : Math.max(0, Math.min(2, cursor % 3 + d[0])) + Math.max(0, Math.min(2, Math.floor(cursor / 3) + d[1])) * 3;
+    else if (n >= 0) cursor = n;
+    if (d || !playing || finish || cursor < 0) return;
+    whack(cursor);
   }
 
   function oval(cx: number, cy: number, rx: number, ry: number, color: string | CanvasGradient) {
@@ -252,6 +273,13 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       oval(x(i), y(i) + 19, 46, 21, C.bgDeep);
       oval(x(i), y(i) + 15, 46, 21, i === hole ? frenzy ? C.pink : theme.a : C.panelHi);
       oval(x(i), y(i) + 14, 43, 18, "#070b1c");
+      if (i === cursor) {
+        ctx.strokeStyle = C.ink;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.ellipse(x(i), y(i) + 15, 50, 25, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
     }
     if (playing) {
       const t = Math.min(1, age / .16);
@@ -375,6 +403,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     cancelAnimationFrame(frame);
   }
   canvas.addEventListener("pointerdown", tap, { signal });
+  window.addEventListener("keydown", key, { signal });
   fx.banner("READY", theme.a);
   frame = requestAnimationFrame(tick);
   return cleanup;

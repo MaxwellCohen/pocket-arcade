@@ -8,6 +8,7 @@ export const meta: GameMeta = {
     { id: "survival", name: "Survival", desc: "Endless waves, one life. Last as long as you can." },
   ],
   howTo: ["Drag to fly, your ship fires automatically.", "Double-tap, press B or tap the button to bomb."],
+  keys: ["Arrows fly, B bombs", "Drag mouse, double-click bombs"],
 };
 
 const CFG: Record<Difficulty, { lives: number; bombs: number; hp: number; shot: number; rate: number; grace: number; drop: number; boost: [number, number] }> = {

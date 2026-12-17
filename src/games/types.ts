@@ -15,6 +15,8 @@ export interface GameMeta {
   modes: GameMode[];
   /** 1-3 short how-to-play lines. */
   howTo: string[];
+  /** Keyboard/mouse hints shown on desktop, e.g. "← → move". */
+  keys?: string[];
 }
 
 /** Contract every game in src/games/g/<slug>.ts must follow. */

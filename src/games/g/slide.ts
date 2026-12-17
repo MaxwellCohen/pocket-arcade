@@ -8,6 +8,7 @@ export const meta: GameMeta = {
     { id: "expert", name: "Expert", desc: "Three 5x5 boards. No easy warm-up." },
   ],
   howTo: ["Tap a tile in the gap's row or column to slide it.", "Put the numbers in order, 1 first.", "Swap, Auto, Freeze and Ghost are one-shot helpers."],
+  keys: ["Arrows slide tiles to the gap", "Click a tile in the gap's line"],
 };
 
 // charges are [Swap, Auto, Freeze, Ghost]; par scales the move/time targets;

@@ -9,6 +9,7 @@ export const meta: GameMeta = {
     { id: "time", name: "Time Attack", desc: "Eat as much as you can before the clock runs out." },
   ],
   howTo: ["Swipe to turn the noodle.", "Eat berries to grow and level up.", "Grab glowing orbs for power-ups."],
+  keys: ["Arrow keys to turn", "Drag mouse to swipe"],
 };
 
 const CFG = {

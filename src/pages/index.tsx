@@ -1,3 +1,4 @@
+import { dailyBest, localDate, streak } from "../components/daily";
 import { pageHead } from "./_seo";
 import { useEffect, useState } from "preact/hooks";
 import { categories, games, getGame, thumbUrl, type Category, type GameInfo } from "../games/registry";
@@ -10,6 +11,33 @@ export function head() {
     "/", "/og.png");
 }
 
+
+function DailyChallenge() {
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => {
+    const tick = () => setNow(new Date());
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, []);
+  if (!now) return null;
+  const date = localDate(now);
+  const game = games[(Date.parse(date) / 86400000) % games.length];
+  const left = Math.ceil((new Date(now).setHours(24, 0, 0, 0) - now.getTime()) / 1000);
+  const clock = [Math.floor(left / 3600), Math.floor(left / 60) % 60, left % 60]
+    .map((n) => String(n).padStart(2, "0")).join(":");
+  return (
+    <a class="daily" href={`/play/${game.slug}?daily=1`}>
+      <span class="mini-art"><img src={thumbUrl(game.slug)!} alt="" /></span>
+      <span>
+        <span class="kicker">Daily Challenge</span>
+        <strong>{game.name}</strong>
+        {dailyBest(date, game.slug)}
+      </span>
+      <span class="daily-clock">🔥 {streak(date)} day streak<br />Next in<br />{clock}</span>
+    </a>
+  );
+}
 
 function Card({ g, i, best }: { g: GameInfo; i: number; best?: number }) {
   return (
@@ -67,6 +95,8 @@ export function Component() {
         </div>
         {thumbUrl(featured.slug) ? <img class="feature-shot" src={thumbUrl(featured.slug)!} alt="" /> : <span class="feature-emoji">{featured.emoji}</span>}
       </a>
+
+      <DailyChallenge />
 
       {recent.length > 0 && (
         <section>

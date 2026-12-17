@@ -20,7 +20,7 @@ const CFG = {
 
 const DW = 324, DH = 456, BX = 12, BY = 96;
 
-const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
+const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
   const events = new AbortController();
   const { signal } = events;
   const cfg = CFG[difficulty];
@@ -59,19 +59,22 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     { name: "Gold rush", icon: "★", color: "#ffe86c", duration: 4 },
   ];
   const active = powers.map(() => 0);
-  let gift = -1, giftT = 0, nextGift = 4, id = Math.floor(Math.random() * 5);
+  let gift = -1, giftT = 0, nextGift = 4, id = Math.floor(random() * powers.length);
   let robot = 0, strikes = 0, impact = 0, dizzy = -1;
   const x = (i: number) => 50 + i % 3 * 100;
   const y = (i: number) => 50 + Math.floor(i / 3) * 100;
 
   function appear() {
     const first = hole < 0;
-    hole = first ? Math.floor(Math.random() * 9) : (hole + 1 + Math.floor(Math.random() * 8)) % 9;
+    const prev = hole;
+    hole = first ? Math.floor(random() * 9) : (hole + 1 + Math.floor(random() * 8)) % 9;
+    // Stepping off a gift can land back on the hole that just closed.
     if (hole === gift) hole = (hole + 1) % 9;
-    const r = Math.random();
+    if (!first && hole === prev) hole = (hole + 1) % 9;
+    const r = random();
     kind = active[4] ? "gold" : first ? "mole" : kind !== "bomb" && !frenzy && r < cfg.bomb ? "bomb" : r > 1 - cfg.gold ? "gold" : "mole";
     fx.debris(x(hole), y(hole) + 15, "#bf8768", 5);
-    const base = kind === "bomb" ? .76 : Math.max(.42, 1.22 - .125 * (wave - 1)) + Math.random() * .13;
+    const base = kind === "bomb" ? .76 : Math.max(.42, 1.22 - .125 * (wave - 1)) + random() * .13;
     duration = Math.max(.34, base * cfg.speed * (rush ? .7 : 1));
     age = retreat = 0;
     hit = false;
@@ -325,7 +328,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       if (elapsed >= nextGift) {
         nextGift += cfg.gift;
         id = (id + 1) % powers.length;
-        gift = (hole + 1 + Math.floor(Math.random() * 8)) % 9;
+        gift = (hole + 1 + Math.floor(random() * 8)) % 9;
         giftT = cfg.giftLife;
       } else if (gift >= 0 && (giftT -= dt) <= 0) gift = -1;
       age += dt * (active[1] ? .58 : 1);

@@ -16,7 +16,7 @@ const DIFF = {
   hard: { lives: 1, tempo: 1.16, rewardEvery: 4, revFrom: 8 },
 };
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
   const D = DIFF[difficulty];
   const colors = [C.bad, C.good, C.warn, "#78aaff"];
   const symbols = ["▲", "●", "■", "◆"];
@@ -79,7 +79,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   function next(again = false) {
     phase = "watch";
     replay = again;
-    if (!again) sequence.push(Math.floor(Math.random() * 4));
+    if (!again) sequence.push(Math.floor(random() * 4));
     light.fill(0);
     reverse = mode === "reverse" || (mode === "classic" && sequence.length > D.revFrom && sequence.length % 3 === 0);
     if (reverse && !again && mode !== "reverse") fx.banner("REVERSE!", C.warn, "Repeat it backwards");

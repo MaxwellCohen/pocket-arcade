@@ -46,7 +46,6 @@ const x = (i: number) => (i % 8 + 0.5) * cell;
 const y = (i: number) => ((i >> 3) + 0.5) * cell;
 const clamp = (t: number) => Math.max(0, Math.min(1, t));
 const ease = (t: number) => t * t * (3 - 2 * t);
-const pick = (n: number) => Math.floor(Math.random() * n);
 
 function sprite(color: string, index: number) {
   const image = document.createElement("canvas");
@@ -108,7 +107,10 @@ function sprite(color: string, index: number) {
   return image;
 }
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused, random }) => {
+  const pick = (n: number) => Math.floor(random() * n);
+  // Bolt kink and fallback spark color are draw-only; keep them off the seeded stream.
+  const spark = (n: number) => Math.floor(Math.random() * n);
   const cfg = CFG[difficulty];
   const timed = mode === "classic";
   const fx = new Fx();
@@ -292,7 +294,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   function pop(i: number, count: number, tint?: string) {
-    fx.burst(x(i), y(i), tint ?? colors[board[i].color] ?? colors[pick(colors.length)], count, 170);
+    fx.burst(x(i), y(i), tint ?? colors[board[i].color] ?? colors[spark(colors.length)], count, 170);
   }
 
   function announce(name: string, tint: string, i: number) {
@@ -350,7 +352,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     const path = new Path2D();
     path.moveTo(x(a), y(a));
     for (let k = 1; k < 7; k++) {
-      path.lineTo(x(a) + (x(b) - x(a)) * k / 7 + pick(15) - 7, y(a) + (y(b) - y(a)) * k / 7 + pick(15) - 7);
+      path.lineTo(x(a) + (x(b) - x(a)) * k / 7 + spark(15) - 7, y(a) + (y(b) - y(a)) * k / 7 + spark(15) - 7);
     }
     path.lineTo(x(b), y(b));
     arcs.push({ path, d });
@@ -410,7 +412,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       for (let i = 0; i < 64; i++) if (i !== from && i !== to && !skip.includes(i)) list.push(i);
       return shuffled(list);
     };
-    const line = () => (Math.random() < 0.5 ? "row" : "column") as Power;
+    const line = () => (random() < 0.5 ? "row" : "column") as Power;
     if (key === "line+line") {
       for (let k = 0; k < 8; k++) {
         add(r * 8 + k, Math.abs(k - col) * 0.03);
@@ -516,7 +518,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         break;
       }
     }
-    if (timed && !madeCrystal && combo >= 1 && Math.random() < (combo >= 2 ? 0.55 : 0.2) * cfg.crystal) {
+    if (timed && !madeCrystal && combo >= 1 && random() < (combo >= 2 ? 0.55 : 0.2) * cfg.crystal) {
       for (const i of hit) if (!rewards.has(i)) {
         createPower(i, "time");
         madeCrystal = true;

@@ -28,7 +28,7 @@ type Enemy = Point & {
 type Shot = Point & { vx: number; vy: number; kind: "bolt" | "laser" | "missile" | "orb"; radius: number };
 
 const tau = Math.PI * 2;
-const { sin, cos, random, hypot } = Math;
+const { sin, cos, hypot } = Math;
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
 const cyan = "#42faff", mint = "#4fffc5", gold = "#ffce56", pink = "#ff427a";
 const colors = { wing: pink, swoop: "#b385ff", sweep: gold, turret: "#ff783c", diver: "#aaff55", boss: "#ff497d" };
@@ -53,7 +53,7 @@ const glyphs: Record<Drop, string> = {
   P: "P", S: "◈", B: "B", "Laser Lance": "↑", Wingmen: "‖", "Time Warp": "◷", Overdrive: "»", "Orbit Shield": "◎", "Score Magnet": "∪",
 };
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficulty, setScore, gameOver, isPaused, haptic }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
   let lastHaptic = 0;
   const buzz = (kind: "tap" | "hit" | "big") => {
     const t = performance.now();
@@ -410,7 +410,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     if (blasts && (blastTime -= dt) <= 0) {
       blastTime += .065;
       const d = --blasts ? 1 : 0;
-      burst(wreckX + (random() - .5) * 115 * d, wreckY + (random() - .5) * 46 * d,
+      burst(wreckX + (Math.random() - .5) * 115 * d, wreckY + (Math.random() - .5) * 46 * d,
         blasts % 2 ? pink : gold, d ? 16 : 65, d ? 54 : 210);
     }
     banner -= dt;
@@ -480,7 +480,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   const planet = document.createElement("canvas");
   planet.width = planet.height = 320;
   const stars = Array.from({ length: 155 }, (_, i) => ({
-    x: random() * W, y: random() * H, layer: i % 3, phase: random() * tau,
+    x: Math.random() * W, y: Math.random() * H, layer: i % 3, phase: Math.random() * tau,
   }));
   function makeSky() {
     const g = sky.getContext("2d")!;
@@ -488,8 +488,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     g.clearRect(0, 0, W, sky.height);
     g.globalCompositeOperation = "lighter";
     for (let i = 0; i < 70; i++) {
-      const y = random() * sky.height, x = 180 + 182 * sin(y / 135) + random() * 140 - 70;
-      const radius = 38 + random() * 143, color = palette[i % 2];
+      const y = Math.random() * sky.height, x = 180 + 182 * sin(y / 135) + Math.random() * 140 - 70;
+      const radius = 38 + Math.random() * 143, color = palette[i % 2];
       for (const offset of [-850, 0, 850]) {
         const cy = y + offset;
         if (cy + radius < 0 || cy - radius > sky.height) continue;

@@ -19,7 +19,7 @@ const WIN = 7;
 const OY = 56; // court offset below the HUD
 const LH = 656; // logical height
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
   const D = DIFF[difficulty];
   const survival = mode === "survival", chaos = mode === "chaos";
   const scale = Math.min(w / 360, h / LH), left = (w - 360 * scale) / 2, top = (h - LH * scale) / 2;
@@ -73,7 +73,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     const n = chaos ? (difficulty === "hard" ? 3 : 2) : 1;
     for (let i = 0; i < n; i++) {
       const dir = i % 2 ? -direction : direction;
-      const vx = (Math.random() < .5 ? -1 : 1) * (100 + Math.random() * 85);
+      const vx = (random() < .5 ? -1 : 1) * (100 + random() * 85);
       balls.push(ball(180, 300, vx, dir * Math.sqrt(speed * speed - vx * vx)));
     }
     delay = .93;
@@ -199,7 +199,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     }
     if (pickup >= 0 && (b.x - px) ** 2 + (b.y - 300) ** 2 < 28 ** 2) {
       timers[pickup] = durations[pickup];
-      cooldown = (7 + Math.random() * 4) * D.cool;
+      cooldown = (7 + random() * 4) * D.cool;
       buzz("tap");
       fx.pickup(px, 300 , powers[pickup], colors[pickup]);
       if (pickup === 2) balls.push(ball(b.x, b.y, Math.abs(b.vx) < 75 ? 160 : -b.vx, b.vy));

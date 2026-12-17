@@ -18,7 +18,7 @@ const DIFF = {
   hard: { lives: 2, speed: 1.9, spawn: 1.35, power: 28 },
 };
 
-const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
+const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
   const D = DIFF[difficulty];
   const scale = Math.min(w / 360, h / 480);
   const height = Math.min(780, h / scale);
@@ -43,7 +43,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     lastHaptic = t;
     haptic(k);
   };
-  const rand = Math.random;
+  const rand = random;
   const tau = Math.PI * 2;
   let pulse = 0, fever = 0;
   const classic = mode === "classic";

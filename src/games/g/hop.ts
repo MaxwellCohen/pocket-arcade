@@ -18,7 +18,7 @@ const DIFF = {
   hard: { pow: 24, wide: -14, gap: 12, hazard: 1.65 },
 };
 
-const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, setScore, gameOver, isPaused, haptic }) => {
+const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, setScore, gameOver, isPaused, haptic, random }) => {
   const D = DIFF[diff];
   const hardcore = mode === "hardcore";
   const race = mode === "race";
@@ -46,7 +46,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
     haptic(kind);
   };
   let frame = 0, last = performance.now(), time = 0;
-  const rand = Math.random;
+  const rand = random;
   const tau = Math.PI * 2;
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let pulse = 0, fever = 0, ready = 1.1, raceTime = 0, won = false;

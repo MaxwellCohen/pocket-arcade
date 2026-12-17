@@ -1,3 +1,4 @@
+import { dailyBest, dailyKey, dailyRandom, localDate, streak } from "./daily";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { getGame, loadGame, thumbUrl } from "../games/registry";
 import type { Difficulty, GameMeta, StartGame } from "../games/types";
@@ -11,9 +12,10 @@ const DIFFICULTIES: { id: Difficulty; name: string }[] = [
 interface Settings {
   mode: string;
   difficulty: Difficulty;
+  date?: string;
 }
 
-const bestKey = (slug: string, s: Settings) => `arcade:best:${slug}:${s.mode}:${s.difficulty}`;
+const bestKey = (slug: string, s: Settings) => s.date ? dailyKey(s.date, slug) : `arcade:best:${slug}:${s.mode}:${s.difficulty}`;
 
 export function readBest(slug: string, s: Settings): number {
   try {
@@ -37,8 +39,8 @@ function savedSettings(slug: string): Partial<Settings> {
   }
 }
 
-function share(name: string, score: number) {
-  const text = `I scored ${score.toLocaleString()} in ${name} on Pocket Arcade!`;
+function share(name: string, score: number, date?: string) {
+  const text = date ? `Pocket Arcade Daily ${date} · ${name} · ${score.toLocaleString()} 🔥${streak(date)}` : `I scored ${score.toLocaleString()} in ${name} on Pocket Arcade!`;
   const url = location.href;
   if (navigator.share) navigator.share({ title: name, text, url }).catch(() => {});
   else navigator.clipboard?.writeText(`${text} ${url}`).catch(() => {});
@@ -94,9 +96,11 @@ export function GamePlayer({
     loadGame(slug).then((g) => {
       if (cancelled) return;
       if (!g) return setMissing(true);
-      const saved = savedSettings(slug);
+      const date = new URLSearchParams(location.search).get("daily") === "1" ? localDate() : undefined;
+      const saved = date ? {} : savedSettings(slug);
       setGame(g);
       setSettings({
+        date,
         mode: g.meta.modes.some((m) => m.id === saved.mode) ? saved.mode! : g.meta.modes[0].id,
         difficulty: DIFFICULTIES.some((d) => d.id === saved.difficulty) ? saved.difficulty! : "normal",
       });
@@ -123,6 +127,13 @@ export function GamePlayer({
     } catch {}
     setRuns(count + 1);
     if (!count && info?.tip && info.gesture) setPause("tutorial");
+    if (settings.date) {
+      streak(settings.date, true);
+      try {
+        const key = bestKey(slug, settings);
+        if (localStorage.getItem(key) === null) localStorage.setItem(key, "0");
+      } catch {}
+    }
     setBest(readBest(slug, settings));
     const canvas = document.createElement("canvas");
     canvas.setAttribute("role", "img");
@@ -148,8 +159,8 @@ export function GamePlayer({
       difficulty: settings.difficulty,
       haptic,
       isPaused: () => !!pausedRef.current,
-      daily: false,
-      random: Math.random,
+      daily: !!settings.date,
+      random: settings.date ? dailyRandom(`${settings.date}:${slug}`) : Math.random,
       setScore: (s) => {
         if (ended) return;
         scoreRef.current = s;
@@ -188,7 +199,7 @@ export function GamePlayer({
 
   const play = () => {
     try {
-      if (settings) localStorage.setItem(`arcade:${slug}`, JSON.stringify(settings));
+      if (settings && !settings.date) localStorage.setItem(`arcade:${slug}`, JSON.stringify(settings));
       const recent: string[] = JSON.parse(localStorage.getItem("arcade:recent") ?? "[]");
       localStorage.setItem("arcade:recent", JSON.stringify([slug, ...recent.filter((s) => s !== slug)].slice(0, 8)));
     } catch {}
@@ -218,6 +229,7 @@ export function GamePlayer({
       {game.meta.howTo.map((line) => <li key={line}>{line}</li>)}
     </ul>
   );
+  const date = settings?.date;
   const mode = game?.meta.modes.find((m) => m.id === settings?.mode);
   const modeLabel = settings && game && game.meta.modes.length > 1 ? `${mode?.name} · ` : "";
   const diffLabel = DIFFICULTIES.find((d) => d.id === settings?.difficulty)?.name ?? "";
@@ -242,31 +254,41 @@ export function GamePlayer({
         {!playing && game && settings && (
           <div class="sheet-wrap">
             <div class="sheet">
+              {date && <p class="kicker">Daily Challenge · {date}</p>}
               <div class="sheet-emoji">{emoji}</div>
               <h2 class="sheet-title">{name}</h2>
               {howTo}
-              {game.meta.modes.length > 1 && (
+              {date ? (
                 <>
-                  <p class="label">Mode</p>
-                  <div class="chips">
-                    {game.meta.modes.map((m) => (
-                      <button key={m.id} aria-pressed={m.id === settings.mode} class={`chip ${m.id === settings.mode ? "on" : ""}`} onClick={() => setSettings({ ...settings, mode: m.id })}>
-                        {m.name}
+                  <p class="mode-desc">Everyone gets the same layout today. Replay to beat your score.</p>
+                  <p class="best-line">{dailyBest(date, slug)}</p>
+                </>
+              ) : (
+                <>
+                  {game.meta.modes.length > 1 && (
+                    <>
+                      <p class="label">Mode</p>
+                      <div class="chips">
+                        {game.meta.modes.map((m) => (
+                          <button key={m.id} aria-pressed={m.id === settings.mode} class={`chip ${m.id === settings.mode ? "on" : ""}`} onClick={() => setSettings({ ...settings, mode: m.id })}>
+                            {m.name}
+                          </button>
+                        ))}
+                      </div>
+                      {mode?.desc && <p class="mode-desc">{mode.desc}</p>}
+                    </>
+                  )}
+                  <p class="label">Difficulty</p>
+                  <div class="seg">
+                    {DIFFICULTIES.map((d) => (
+                      <button key={d.id} aria-pressed={d.id === settings.difficulty} class={d.id === settings.difficulty ? "on" : ""} onClick={() => setSettings({ ...settings, difficulty: d.id })}>
+                        {d.name}
                       </button>
                     ))}
                   </div>
-                  {mode?.desc && <p class="mode-desc">{mode.desc}</p>}
+                  {readBest(slug, settings) > 0 && <p class="best-line">Best: {readBest(slug, settings).toLocaleString()}</p>}
                 </>
               )}
-              <p class="label">Difficulty</p>
-              <div class="seg">
-                {DIFFICULTIES.map((d) => (
-                  <button key={d.id} aria-pressed={d.id === settings.difficulty} class={d.id === settings.difficulty ? "on" : ""} onClick={() => setSettings({ ...settings, difficulty: d.id })}>
-                    {d.name}
-                  </button>
-                ))}
-              </div>
-              {readBest(slug, settings) > 0 && <p class="best-line">Best: {readBest(slug, settings).toLocaleString()}</p>}
               <button class="play-again" onClick={play}>Play</button>
             </div>
           </div>
@@ -293,7 +315,7 @@ export function GamePlayer({
               <button class="play-again" onClick={() => setPause(false)}>Resume</button>
               <div class="panel-links">
                 <button class="link-btn" onClick={() => setRun((r) => r + 1)}>Restart</button>
-                <button class="link-btn" onClick={toMenu}>Change mode</button>
+                <button class="link-btn" onClick={toMenu}>{date ? "Challenge info" : "Change mode"}</button>
               </div>
               <a class="home-link" href="/">All games</a>
             </div>
@@ -304,15 +326,16 @@ export function GamePlayer({
             <div class="panel">
               <p class="big">{over}</p>
               <p class="final">{score}</p>
-              {newBest ? <p class="new-best">★ New best! ★</p> : (
+              {newBest ? <p class="new-best">★ New best! ★</p> : !date && (
                 <p class="run-info">Best: {best.toLocaleString()} · +{(best - score + 1).toLocaleString()} to beat your best</p>
               )}
+              {date && <p class="run-info">Today's best: {best.toLocaleString()} · 🔥 {streak(date)} day streak</p>}
               <p class="run-info">Time {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")} · Runs played: {runs}</p>
               <p class="run-info">{modeLabel}{diffLabel}</p>
               <button class="play-again" onClick={() => setRun((r) => r + 1)}>Play again</button>
               <div class="panel-links">
-                <button class="link-btn" onClick={toMenu}>Change mode</button>
-                <button class="link-btn" onClick={() => share(name, score)}>Share</button>
+                <button class="link-btn" onClick={toMenu}>{date ? "Challenge info" : "Change mode"}</button>
+                <button class="link-btn" onClick={() => share(name, score, date)}>Share</button>
               </div>
               <a class="home-link" href="/">All games</a>
             </div>

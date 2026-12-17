@@ -21,7 +21,7 @@ const CFG = {
 const DW = 384, DH = 596;
 const BX = 12, BY = 94, BOARD = 360, TOGGLE_Y = 466, TRAY_Y = 516;
 
-const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
+const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
   const events = new AbortController();
   const { signal } = events;
   const cfg = CFG[difficulty];
@@ -112,7 +112,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     // rather than looping forever or dropping a mine on the first tap.
     total = Math.min(total, pool.length);
     while (mines.size < total) {
-      const i = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
+      const i = pool.splice(Math.floor(random() * pool.length), 1)[0];
       mines.add(i);
       for (const n of neighbors[i]) counts[n]++;
     }

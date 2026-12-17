@@ -19,7 +19,7 @@ const WINS = 2;
 const TOP = 108; // board top
 const TRAY_Y = 474;
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
   const D = DIFF[difficulty];
   const N = mode === "big" ? 5 : 3, K = mode === "big" ? 4 : 3, blitz = mode === "blitz";
   const modeMult = mode === "classic" ? 1 : 1.5;
@@ -111,7 +111,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   function cpu() {
     const moves = cpuMoves();
-    const smart = Math.random() < Math.min(1, D.smart + combo.count * .39 + wins * .06);
+    const smart = random() < Math.min(1, D.smart + combo.count * .39 + wins * .06);
     let choices = moves;
     if (N === 3) {
       if (moves.length === 8) {
@@ -153,7 +153,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       setPhase(empty().length ? "player" : "result");
       return;
     }
-    play(choices[Math.floor(Math.random() * choices.length)], -1);
+    play(choices[Math.floor(random() * choices.length)], -1);
   }
 
   function cardOk(i: number) {
@@ -195,7 +195,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     selected = -1;
     fx.popup(180, 80, "TIME!", C.bad, true);
     fx.shake(5);
-    play(cells[Math.floor(Math.random() * cells.length)], 1);
+    play(cells[Math.floor(random() * cells.length)], 1);
   }
 
   function lineFx() {

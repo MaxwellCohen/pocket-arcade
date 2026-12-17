@@ -17,7 +17,7 @@ const CFG = {
   hard: { lives: 2, speed: 1.02, spawn: 1.05, pickup: 1.35, slack: -1, grace: 1.5, time: 75 },
 };
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused, random }) => {
   const cfg = CFG[difficulty];
   const maxLives = mode === "onehit" ? 1 : cfg.lives;
   const HUD_BOTTOM = 96;
@@ -168,7 +168,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const star = power("Star", "★", "#ffe070");
   const powers = [star, laser, mini, phase, nova, twice, shield, slow];
   const pool = powers.filter(p => p !== star && !(mode === "onehit" && p === shield));
-  let nextPower = Math.floor(Math.random() * pool.length);
+  let nextPower = Math.floor(random() * pool.length);
   let zap = 0;
   let beamX = 0;
   let beamY = 0;
@@ -202,7 +202,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   function rock(px: number, py: number, r: number, speed: number) {
-    rocks.push({ x: px, y: py, r, vx: (Math.random() - 0.5) * 96, vy: speed,
+    rocks.push({ x: px, y: py, r, vx: (random() - 0.5) * 96, vy: speed,
       angle: Math.random() * 6, spin: Math.random() * 3 - 1.5, near: false, passed: false });
   }
 
@@ -264,8 +264,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     const world = dt * (slow.left ? 0.48 : 1);
     const hardness = Math.min(1, (wave - 1) * 0.12 + elapsed / 420);
     if ((spawn -= world) <= 0) {
-      const r = 12 + Math.random() * 20;
-      rock(r + Math.random() * (360 - 2 * r), -r, r, (125 + Math.random() * 68 + hardness * 155) * cfg.speed);
+      const r = 12 + random() * 20;
+      rock(r + random() * (360 - 2 * r), -r, r, (125 + random() * 68 + hardness * 155) * cfg.speed);
       spawn += (0.65 - hardness * 0.44) * cfg.spawn;
     }
     if ((pickup -= world) <= 0) {
@@ -273,7 +273,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       const hunt = mode === "stars";
       const special = hunt ? pickupCount % 5 === 4 : pickupCount % 3 === 2;
       const kind = special ? powers.indexOf(pool[nextPower++ % pool.length]) : 0;
-      pickups.push({ x: 25 + Math.random() * 310, y: -15, kind });
+      pickups.push({ x: 25 + random() * 310, y: -15, kind });
       pickup += (hunt ? 0.95 : 2.35) * (special || !hunt ? cfg.pickup : 1);
     }
     const steps = Math.max(1, Math.ceil(dt * 120));

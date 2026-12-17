@@ -17,7 +17,7 @@ const DIFF = {
 };
 const RUSH_TIME = 60;
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
   const D = DIFF[difficulty];
   const night = mode === "night", rush = mode === "coins";
   const scale = Math.min(w / 390, h / 315);
@@ -70,16 +70,16 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     pattern++;
     const x = next - distance;
     const kind = pattern % 5 === 3 ? "gap" : pattern % 5 === 0 ? "drone" : "gate";
-    const size = kind === "gap" ? 78 + Math.random() * 32 : kind === "drone" ? 51 : 22 + Math.random() * 20;
-    obstacles.push({ x, width: size, kind, height: kind === "gate" ? 26 + Math.random() * 29 : 0 });
+    const size = kind === "gap" ? 78 + random() * 32 : kind === "drone" ? 51 : 22 + random() * 20;
+    obstacles.push({ x, width: size, kind, height: kind === "gate" ? 26 + random() * 29 : 0 });
     const reward = pattern === nextPower;
-    if (reward) nextPower += D.powGap + Math.floor(Math.random() * D.powVar);
+    if (reward) nextPower += D.powGap + Math.floor(random() * D.powVar);
     const span = rush ? 2 : 1;
     for (let i = -span; i <= span; i++) {
       items.push({ x: x + size / 2 + i * 34, y: ground - (kind === "drone" ? 12 : 105 - Math.abs(i) * 14),
         kind: !i && reward ? power++ % powers.length : -1 });
     }
-    next += size + speed * (Math.max(.91, 1.21 - wave * .034) + Math.random() * .32) * D.gap * (rush ? .85 : 1);
+    next += size + speed * (Math.max(.91, 1.21 - wave * .034) + random() * .32) * D.gap * (rush ? .85 : 1);
   }
 
   function jump() {

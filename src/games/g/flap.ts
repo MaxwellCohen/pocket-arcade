@@ -18,7 +18,7 @@ const CFG = {
   hard: { gap: 186, minGap: 150, speed: 1.0, power: [13, 4], grace: 1.2, shield: 0, gust: 250, time: 45 },
 } as const;
 
-const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused }) => {
+const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused, random }) => {
   const events = new AbortController();
   const { signal } = events;
   const cfg = CFG[difficulty];
@@ -36,7 +36,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   const timed = [1, 2, 5];
   const active = powers.map(() => 0);
   active[4] = cfg.shield;
-  let generated = 0, nextPower = 3, power = Math.floor(Math.random() * 5);
+  let generated = 0, nextPower = 3, power = Math.floor(random() * 5);
   let radius = 13;
   const trail = new Float32Array(8);
   let trailIndex = 0;
@@ -66,16 +66,16 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   function addGate(x: number, base: number) {
     const special = ++generated >= nextPower;
     if (special) {
-      nextPower = generated + cfg.power[0] + Math.floor(Math.random() * cfg.power[1]);
+      nextPower = generated + cfg.power[0] + Math.floor(random() * cfg.power[1]);
       power = (power + 1) % 5;
       if (active[power]) power = (power + 1) % 5;
     }
     const gap = Math.max(cfg.minGap, cfg.gap - passed * 2);
     gates.push({
       x, base, center: base, gap,
-      swing: storm ? 22 + Math.random() * 18 : level >= 2 && Math.random() < 0.45 ? 25 : 0,
-      phase: storm ? Math.random() * 6.28 : 0,
-      off: coins && !special ? (Math.random() - 0.5) * gap * 0.5 : 0,
+      swing: storm ? 22 + random() * 18 : level >= 2 && random() < 0.45 ? 25 : 0,
+      phase: storm ? random() * 6.28 : 0,
+      off: coins && !special ? (random() - 0.5) * gap * 0.5 : 0,
       passed: false, taken: false, power: special ? power : -1, broken: false, phased: false, coinY: base, pull: 0,
     });
   }
@@ -111,14 +111,14 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
         if (gustPhase === 0) {
           gustPhase = 1;
           gustT = 0.9;
-          gustDir = Math.random() < 0.5 ? -1 : 1;
+          gustDir = random() < 0.5 ? -1 : 1;
           fx.banner(gustDir < 0 ? "UPDRAFT!" : "DOWNDRAFT!", C.info);
         } else if (gustPhase === 1) {
           gustPhase = 2;
           gustT = 1.3;
         } else {
           gustPhase = 0;
-          gustT = 3 + Math.random() * 3;
+          gustT = 3 + random() * 3;
         }
       }
     }
@@ -187,7 +187,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     const tail = gates[gates.length - 1];
     if (tail.x <= 150) {
       const lo = storm ? 175 : 158, hi = storm ? 445 : 462;
-      addGate(tail.x + 240, Math.max(lo, Math.min(hi, tail.base + Math.random() * 226 - 113)));
+      addGate(tail.x + 240, Math.max(lo, Math.min(hi, tail.base + random() * 226 - 113)));
     }
     if (gates[0].x < -width) gates.shift();
     if (hit) {

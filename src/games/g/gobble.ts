@@ -17,7 +17,7 @@ const CFG = {
   hard: { delay: 0.12, minDelay: 0.1, walls: 6, maxWalls: 60, bonus: 1.7, expiry: 4.5, time: 28 },
 };
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused, random }) => {
   const cfg = CFG[difficulty];
   // board is 360x520 at world y 40..560; sits under the shared HUD + power row
   const HUD_BOTTOM = 90;
@@ -125,7 +125,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const powers = [ghost, magnet, double, shrink, frenzy, slow, gold];
   const rainbow = Array.from({ length: 36 }, (_, i) => "hsl(" + i * 10 + " 90% 69%)");
   const rain = new Set<number>();
-  let reward = powers[Math.floor(Math.random() * 5)];
+  let reward = powers[Math.floor(random() * 5)];
   let nextBonus = 6 * cfg.bonus;
   let rainDelay = 0;
   let growth = 0;
@@ -212,7 +212,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         if (i % cols < 2 || i % cols >= cols - 2 || i < 36 || i >= cols * (rows - 2)) continue;
         if (obstacles.has(i - 1) || obstacles.has(i + 1) || obstacles.has(i - cols) || obstacles.has(i + cols)) continue;
       }
-      if (Math.random() * ++count < 1) cell = i;
+      if (random() * ++count < 1) cell = i;
     }
     return cell;
   }
@@ -247,7 +247,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (bonus < 0 && nextBonus <= 0) {
       expiry = cfg.expiry;
       bonus = vacant();
-      nextBonus = (15 + Math.random() * 5) * cfg.bonus;
+      nextBonus = (15 + random() * 5) * cfg.bonus;
     }
     if (bonus >= 0 && (expiry -= dt) <= 0) {
       bonus = -1;

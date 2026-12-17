@@ -17,7 +17,7 @@ const CFG = {
   hard: { lives: 2, speed: 640, pw: 0.62, drop: 1.55, dropChance: 0.14, hpCap: 3, hpAdd: 1, creep: 6 },
 };
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused, random }) => {
   const cfg = CFG[difficulty];
   // world is 360x600; world y=40 (top wall) sits just under the shared HUD + power row
   const HUD_BOTTOM = 94;
@@ -130,7 +130,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const shrink = power("Shrink", "!", "#ff354a", 6);
   const net = power("Safety Net", "≋", "#50e6ff");
   const powers = [wide, multi, laser, slow, fireball, sticky, split, shrink, net];
-  let nextPower = Math.floor(Math.random() * 9);
+  let nextPower = Math.floor(random() * 9);
   let dropDelay = 5 * cfg.drop;
   let aimStart = 180;
   let caught = false;
@@ -171,9 +171,9 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   /** Endless Descent: a fresh random row at height y. */
   function addRow(y: number) {
     for (let col = 0; col < 8; col++) {
-      if (Math.random() < 0.12) continue;
-      const base = 1 + +(Math.random() < 0.3 + level * 0.05) + +(Math.random() < 0.08 * level);
-      const bomb = Math.random() < 0.06;
+      if (random() < 0.12) continue;
+      const base = 1 + +(random() < 0.3 + level * 0.05) + +(random() < 0.08 * level);
+      const bomb = random() < 0.06;
       bricks.push({ x: 26 + col * 44, y, hp: bomb ? 1 : Math.min(cfg.hpCap, base + cfg.hpAdd), hit: 0, bomb });
       remaining++;
     }
@@ -245,7 +245,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   function drop(px: number, py: number) {
     drops.push({ x: px, y: py, kind: nextPower });
     nextPower = (nextPower + 1) % powers.length;
-    dropDelay = (14 + Math.random() * 5) * cfg.drop;
+    dropDelay = (14 + random() * 5) * cfg.drop;
   }
 
   function damage(i: number, destroy = false) {
@@ -259,7 +259,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     remaining--;
     comboHit(brick.x, brick.y);
     award(brick.x, brick.y, 10 * mult(), tint);
-    if (remaining && dropDelay < 11 * cfg.drop && Math.random() < cfg.dropChance) drop(brick.x, brick.y);
+    if (remaining && dropDelay < 11 * cfg.drop && random() < cfg.dropChance) drop(brick.x, brick.y);
     if (brick.bomb) {
       fx.ring(brick.x, brick.y, tint, 76);
       fx.burst(brick.x, brick.y, tint, 30, 200);
@@ -282,7 +282,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   function bonuses(dt: number) {
-    if ((dropDelay -= dt) <= 0) drop(28 + Math.random() * 304, 150);
+    if ((dropDelay -= dt) <= 0) drop(28 + random() * 304, 150);
     if (!sticky.left && caught) release();
     if (laser.left && (cooldown -= dt) <= 0) {
       cooldown = 0.4;
@@ -364,7 +364,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       const dy = b.y - brick.y;
       if (Math.abs(dx) >= 27 || Math.abs(dy) >= 17) continue;
       if (split.left && brick.hp && balls.length < 6) {
-        addBall(b.x, b.y, (b.vx > 0 ? -1 : 1) * (0.35 + Math.random() * 0.55));
+        addBall(b.x, b.y, (b.vx > 0 ? -1 : 1) * (0.35 + random() * 0.55));
         fx.ring(b.x, b.y, split.color, 26);
       }
       if (fireball.left && brick.hp) {

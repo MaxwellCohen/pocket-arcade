@@ -19,7 +19,7 @@ const DIFF = {
   hard: { charges: [1, 1, 0, 0], par: .8, scramble: 1.15, freeze: 8, ghost: 5, clock: 85, bonus: 16 },
 };
 
-const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
+const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
   const D = DIFF[difficulty];
   const scale = Math.min(w / 360, h / 520);
   const height = Math.min(780, h / scale);
@@ -45,7 +45,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   };
   let frame = 0, last = performance.now(), time = 0, pulse = 0, fever = 0;
   let over = false, ending = 0;
-  const rand = Math.random;
+  const rand = random;
   const tau = Math.PI * 2;
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 

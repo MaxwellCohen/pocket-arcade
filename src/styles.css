@@ -175,3 +175,9 @@ body { touch-action: manipulation; }
 .lost .sheet-emoji { margin-bottom: 20px; }
 .player, .home, .feature { --bright: linear-gradient(135deg, color-mix(in srgb, var(--a) 70%, white), color-mix(in srgb, var(--b) 70%, white)); }
 .bar .score, .play-again, .chip.on, .seg button.on, .sheet-title, .panel .final { background-image: var(--bright); }
+
+.daily { display: flex; align-items: center; gap: 12px; margin: 0 0 22px; padding: 14px; border: 1px solid #ffffff24; border-radius: 20px; background: #202441; color: #c6cbe5; font-size: .8rem; font-weight: 700; }
+.daily .mini-art { flex: none; }
+.daily .kicker { color: #ffda7a; }
+.daily strong { display: block; margin: 3px 0; color: white; font-size: 1.1rem; }
+.daily-clock { margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1.5; }

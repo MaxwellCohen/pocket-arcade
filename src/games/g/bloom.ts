@@ -343,9 +343,12 @@ const start: StartGame = (api) => {
   const challenge = mode === "challenge";
   const zen = mode === "zen";
   const today = new Date();
-  const rng: Rng = challenge
-    ? mulberry32(today.getFullYear() * 10000 + (today.getMonth() + 1) * 100 + today.getDate() + { easy: 1, normal: 2, hard: 3 }[difficulty] * 7919)
-    : Math.random;
+  // Official daily runs share api.random. The in-game Daily 9x9 keeps its date seed otherwise.
+  const rng: Rng = api.daily
+    ? api.random
+    : challenge
+      ? mulberry32(today.getFullYear() * 10000 + (today.getMonth() + 1) * 100 + today.getDate() + { easy: 1, normal: 2, hard: 3 }[difficulty] * 7919)
+      : api.random;
   const startSize = difficulty === "easy" ? 4 : difficulty === "hard" ? 6 : 5;
   const sizeFor = (lv: number) => (challenge ? 9 : Math.min(8, startSize + Math.floor((lv - 1) / 2)));
   const hintsMax = zen ? Infinity : difficulty === "easy" ? 5 : difficulty === "hard" ? 1 : 3;

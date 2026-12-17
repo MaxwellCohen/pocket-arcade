@@ -58,13 +58,14 @@ const names = [
   "Dusk", "Moss", "Pixel", "Quill", "Opal", "Iris", "Bolt", "Rift", "Drift", "Bloop",
   "Fizz", "Peach", "Indigo", "Dew", "Lyra", "Koi", "Vortex", "Comet", "Quasar",
 ];
-const random = (a: number, b: number) => a + Math.random() * (b - a);
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n));
 const dist2 = (a: Point, b: Point) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 const bigger = (a: Orb, b: Orb) => a.mass * 10 >= b.mass * 11;
 const radius = (mass: number) => 5.2 * Math.min(mass, 800) ** 0.4 + 18 * Math.log(Math.max(1, mass / 800));
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficulty, setScore, gameOver, isPaused, haptic }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficulty, setScore, gameOver, isPaused, haptic, random: rng }) => {
+  const random = (a: number, b: number) => a + rng() * (b - a);
+  const glitter = (a: number, b: number) => a + Math.random() * (b - a);
   let lastHaptic = 0;
   const buzz = (kind: "tap" | "hit" | "big") => {
     const t = performance.now();
@@ -85,14 +86,14 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   const me = orb("You", cyan, 36, mid);
   const blobs = [me];
   const motes: Mote[] = Array.from({ length: 300 }, (_, i) => ({
-    ...spot(12), phase: random(0, tau), color: colors[i % colors.length], vx: 0, vy: 0,
+    ...spot(12), phase: glitter(0, tau), color: colors[i % colors.length], vx: 0, vy: 0,
   }));
   const pickups: (Point & { kind: Power; wait: number })[] = [];
   const waves = Array.from({ length: 16 }, () => ({ x: 0, y: 0, r: 0, t: 1, color: "", tendril: false }));
   const trail = Array.from({ length: 6 }, () => ({ x: 0, y: 0, life: 0 }));
   let waveIndex = 0, trailIndex = 0, trailTime = 0;
   const clouds = Array.from({ length: 30 }, (_, i) => ({
-    ...spot(0), color: i % 2 ? "#7025ef29" : "#1454ba33", r: random(180, 420),
+    x: glitter(0, width), y: glitter(0, height), color: i % 2 ? "#7025ef29" : "#1454ba33", r: glitter(180, 420),
   }));
   const camera = { ...mid };
   let zoom = unit, time = 0, death = 0, nextWave = 0, ready = 1.1, ended = false, endMsg = "Absorbed!", timeLeft = TIMED;

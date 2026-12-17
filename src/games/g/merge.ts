@@ -22,7 +22,7 @@ const CFG = {
 const DW = 384, DH = 548;
 const BX = 12, BY = 92, BOARD = 360, TRAY_Y = 464;
 
-const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
+const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
   const events = new AbortController();
   const { signal } = events;
   const cfg = CFG[difficulty];
@@ -165,8 +165,8 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   function spawn() {
     const empty = board.flatMap((n, i) => n ? [] : [i]);
     if (!empty.length) return;
-    const i = empty[Math.floor(Math.random() * empty.length)];
-    board[i] = Math.random() < 1 - cfg.p4 ? 2 : 4;
+    const i = empty[Math.floor(random() * empty.length)];
+    board[i] = random() < 1 - cfg.p4 ? 2 : 4;
     spawned.push(i);
   }
 

@@ -17,7 +17,7 @@ const CFG = {
   hard: { lives: 2, speed: 1.42, fire: 0.46, shot: 1.42, drop: 1.5, dropChance: 0.1, grace: 0.8, bossHp: 1.45, aim: 0.65, descent: 24, cooldown: 0.28 },
 };
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused, random }) => {
   const cfg = CFG[difficulty];
   const maxLives = mode === "last" ? 1 : cfg.lives;
   // world is 360x600; world y=28 sits just under the shared HUD + power row
@@ -154,7 +154,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const freeze = power("Time Freeze", "❄", "#94baff", 3);
   const nuke = power("Nuke", "✹", "#ff657b");
   const powers = [spread, rapid, shield, laser, missiles, wingmen, freeze, nuke];
-  let nextPower = Math.floor(Math.random() * 8);
+  let nextPower = Math.floor(random() * 8);
   let dropDelay = 6 * cfg.drop;
   let beamDelay = 0;
   let missileDelay = 0;
@@ -205,7 +205,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   function spawnItem(px: number, py: number) {
     drops.push({ x: px, y: py, kind: nextPower });
     nextPower = (nextPower + 1) % powers.length;
-    dropDelay = (14 + Math.random() * 6) * cfg.drop;
+    dropDelay = (14 + random() * 6) * cfg.drop;
   }
 
   function hitAlien(i: number) {
@@ -222,7 +222,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       fx.burst(a.x, a.y, "#fff", 40, 200);
       impact(7, a.x);
     }
-    if (boss || (dropDelay < 11 * cfg.drop && Math.random() < cfg.dropChance)) spawnItem(a.x, a.y);
+    if (boss || (dropDelay < 11 * cfg.drop && random() < cfg.dropChance)) spawnItem(a.x, a.y);
   }
 
   function wingX(side: number) {
@@ -253,7 +253,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       }
       return;
     }
-    if ((dropDelay -= dt) <= 0) spawnItem(30 + Math.random() * 300, 50);
+    if ((dropDelay -= dt) <= 0) spawnItem(30 + random() * 300, 50);
     if (detonate) {
       detonate = false;
       fx.ring(x, 550, nuke.color, 640);
@@ -319,17 +319,17 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       }
     }
     if (aliens.length && world && (fire -= world) <= 0) {
-      let gun = aliens[Math.floor(Math.random() * aliens.length)];
-      if (Math.random() < cfg.aim) {
+      let gun = aliens[Math.floor(random() * aliens.length)];
+      if (random() < cfg.aim) {
         for (const a of aliens) if (a.row !== 4 && Math.abs(a.x - x) < Math.abs(gun.x - x)) gun = a;
       }
-      if (aliens[0].row === 4 && Math.random() < 0.55) gun = aliens[0];
+      if (aliens[0].row === 4 && random() < 0.55) gun = aliens[0];
       if (gun.row !== 4) {
         for (const a of aliens) if (a.x === gun.x && a.y > gun.y) gun = a;
       }
       const fan = gun.row === 4 ? (mode === "boss" && wave > 2 ? 2 : 1) : 0;
       for (let i = -fan; i <= fan; i++) shots.push({ x: gun.x, y: gun.y + 14, vx: i * 74, enemy: true });
-      fire = (Math.max(0.39, 1.02 - wave * 0.066) + Math.random() * 0.28) * cfg.fire;
+      fire = (Math.max(0.39, 1.02 - wave * 0.066) + random() * 0.28) * cfg.fire;
     }
     for (let i = shots.length - 1; i >= 0; i--) {
       const s = shots[i];

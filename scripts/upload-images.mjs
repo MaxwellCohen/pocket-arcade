@@ -1,5 +1,5 @@
 // Upload images to UploadThing and record their URLs in src/images.json.
-// Usage: UPLOADTHING_SECRET=sk_live_… npm run upload-images -- <dir> [file …]
+// Usage: npm run upload-images -- <dir> [file …]  (UPLOADTHING_SECRET from env or .env.local)
 // Files are named by their path inside <dir>, e.g. thumbs/jewels-280.webp → "/thumbs/jewels-280.webp".
 import { readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";

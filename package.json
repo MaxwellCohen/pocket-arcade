@@ -13,7 +13,7 @@
     "typegen": "pracht typegen",
     "typecheck": "pracht typegen && tsrs --noEmit && tsrs --noEmit --project tsconfig.client.json",
     "preview": "pracht preview",
-    "upload-images": "node scripts/upload-images.mjs"
+    "upload-images": "node --env-file-if-exists=.env.local scripts/upload-images.mjs"
   },
   "dependencies": {
     "@pracht/adapter-static": "^1.0.0",

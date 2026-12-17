@@ -1,6 +1,8 @@
+import { img } from "../images";
+
 const SITE_URL = new URL(import.meta.env.VITE_SITE_URL || "https://pocket-arcade-beta.vercel.app").origin;
 
-export function pageHead(title: string, description: string, path: string, image = "/og.png") {
+export function pageHead(title: string, description: string, path: string, image = img("/og.png")) {
   const url = SITE_URL + path;
   const imageUrl = image.startsWith("http") ? image : SITE_URL + image;
   return {

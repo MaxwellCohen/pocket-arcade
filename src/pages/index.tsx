@@ -1,5 +1,6 @@
 import { dailyBest, localDate, streak } from "../components/daily";
 import { pageHead } from "./_seo";
+import { img } from "../images";
 import { useEffect, useState } from "preact/hooks";
 import { categories, games, getGame, thumbUrl, type Category, type GameInfo } from "../games/registry";
 
@@ -8,21 +9,21 @@ export const RENDER_MODE = "ssg";
 export function head() {
   return pageHead("Pocket Arcade · Free games for your phone",
     `Play ${games.length} free action, puzzle and quick-play games in your browser. Tap to start, beat your best score and play offline.`,
-    "/", "/og.png");
+    "/");
 }
 
 
 function Thumbnail({ game, kind, priority = false }: {
   game: GameInfo; kind?: "shot" | "feature-shot"; priority?: boolean;
 }) {
-  const base = `/thumbs/${game.slug}`;
+  const src = (w: number) => `${img(`/thumbs/${game.slug}-${w}.webp`)} ${w}w`;
   const sizes = kind === "shot"
     ? "(max-width: 351px) calc(100vw - 48px), (max-width: 519px) calc(50vw - 40px), (max-width: 687px) calc(33.33vw - 38px), 150px"
     : kind === "feature-shot" ? "104px" : "64px";
   return (
     <picture class="thumbnail">
       <source type="image/webp" sizes={sizes}
-        srcSet={`${base}-180.webp 180w, ${base}-280.webp 280w, ${base}-360.webp 360w`} />
+        srcSet={[180, 280, 360].map(src).join(", ")} />
       <img class={kind} src={thumbUrl(game.slug)!} alt="" width={360} height={450}
         loading={priority || kind === "feature-shot" ? "eager" : "lazy"}
         fetchPriority={priority ? "high" : "auto"} decoding="async" />

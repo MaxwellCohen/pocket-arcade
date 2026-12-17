@@ -12,9 +12,9 @@ export const meta: GameMeta = {
 };
 
 const CFG = {
-  easy: { lives: 3, speed: 0.85, spawn: 1.3, pickup: 0.7, slack: -3, grace: 2, time: 105 },
-  normal: { lives: 2, speed: 1, spawn: 1, pickup: 1, slack: 0, grace: 1.6, time: 90 },
-  hard: { lives: 1, speed: 1.2, spawn: 0.8, pickup: 1.5, slack: 2, grace: 1.2, time: 75 },
+  easy: { lives: 4, speed: 0.6, spawn: 1.95, pickup: 0.6, slack: -10, grace: 2.8, time: 105 },
+  normal: { lives: 3, speed: 0.78, spawn: 1.48, pickup: 0.95, slack: -6, grace: 2.2, time: 90 },
+  hard: { lives: 2, speed: 1.02, spawn: 1.05, pickup: 1.35, slack: -1, grace: 1.5, time: 75 },
 };
 
 const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused }) => {

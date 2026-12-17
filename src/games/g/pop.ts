@@ -13,9 +13,9 @@ export const meta: GameMeta = {
 // lives: hearts in Classic; speed scales rise rate; spawn scales the gap
 // between balloons; power is seconds between power-up balloons.
 const DIFF = {
-  easy: { lives: 7, speed: .78, spawn: 1.25, power: 10 },
-  normal: { lives: 5, speed: 1, spawn: 1, power: 15 },
-  hard: { lives: 3, speed: 1.25, spawn: .82, power: 24 },
+  easy: { lives: 7, speed: .62, spawn: .7, power: 8 },
+  normal: { lives: 4, speed: 1.05, spawn: 1, power: 15 },
+  hard: { lives: 2, speed: 1.9, spawn: 1.35, power: 28 },
 };
 
 const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {

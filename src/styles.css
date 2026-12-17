@@ -64,6 +64,23 @@ a { color: inherit; text-decoration: none; }
 .canvas-wrap canvas { display: block; touch-action: none; }
 .overlay { position: absolute; inset: 0; display: grid; place-items: center; background: radial-gradient(circle, #0d0f1a99, #05060ccc); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); animation: fade .25s both; }
 @keyframes fade { from { opacity: 0; } }
+.tutorial { position: absolute; inset: 0; width: 100%; border: 0; background: center / cover; color: #fff; font: inherit; font-weight: 800; }
+.tutorial .panel { padding: 22px 16px; gap: 14px; }
+.finger { width: 60px; transform-origin: 34% 20%; animation: tap 1s infinite; }
+.finger.drag { animation: drag 1.25s ease-in-out infinite alternate; }
+.finger.swipe { animation: swipe 1.25s infinite; }
+.finger.tapCells { animation: cells 1.25s infinite alternate; }
+.finger.hold { animation-duration: 2.4s; }
+@keyframes tap { 25%, 60% { transform: scale(.8); } }
+@keyframes drag { from { transform: translateX(-44px); } to { transform: translateX(44px); } }
+@keyframes swipe { 0%, 20% { transform: translateX(-44px); } 55%, 100% { transform: translateX(44px); opacity: 0; } }
+@keyframes cells { 0%, 30% { transform: translateX(-32px) scale(.8); } 50% { transform: none; } 70%, 100% { transform: translateX(32px) scale(.8); } }
+.overlay { overflow-y: auto; }
+.overlay .panel { max-width: min(380px, 94vw); }
+@media (max-width: 360px) {
+  .bar { gap: 5px; padding-inline: 6px; }
+  .overlay .panel { padding: 16px 12px; }
+}
 .panel { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 240px; padding: 26px 28px 20px; border-radius: 22px; text-align: center;
   background: linear-gradient(160deg, #1f2446ee, #141729ee); border: 1px solid #ffffff1c; box-shadow: 0 20px 60px #000a, 0 0 40px color-mix(in srgb, var(--a) 25%, transparent);
   animation: pop .45s both cubic-bezier(.2, 1.4, .4, 1); }

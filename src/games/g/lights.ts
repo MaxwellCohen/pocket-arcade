@@ -13,9 +13,9 @@ export const meta: GameMeta = {
 // charges are [Single, Sweep, Hint, Undo]; goal shifts how scrambled boards are;
 // star3/star2 are the extra taps over par allowed for 3 and 2 stars.
 const DIFF = {
-  easy: { charges: [2, 2, 3, 2], goal: -2, star3: 1, star2: 6, time: 90 },
-  normal: { charges: [1, 1, 2, 1], goal: 0, star3: 0, star2: 4, time: 60 },
-  hard: { charges: [1, 1, 1, 0], goal: 1, star3: 0, star2: 2, time: 40 },
+  easy: { charges: [2, 2, 3, 2], goal: -2, star3: 2, star2: 7, time: 100 },
+  normal: { charges: [1, 1, 2, 1], goal: 0, star3: 0, star2: 4, time: 70 },
+  hard: { charges: [1, 1, 1, 0], goal: 2, star3: -1, star2: 3, time: 48 },
 };
 
 const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {

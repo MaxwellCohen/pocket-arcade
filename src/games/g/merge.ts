@@ -14,9 +14,9 @@ export const meta: GameMeta = {
 // undo = score per free undo, start = starting powers [bomb, swap, double, clear-2s], extra = hard mode drops an extra tile every N moves,
 // time = Blitz seconds.
 const CFG = {
-  easy: { p4: 0.04, first: 24, step: 80, undo: 300, start: [1, 1, 0, 0], extra: 0, time: 210 },
-  normal: { p4: 0.1, first: 32, step: 128, undo: 500, start: [0, 0, 0, 0], extra: 0, time: 180 },
-  hard: { p4: 0.2, first: 48, step: 192, undo: 800, start: [0, 0, 0, 0], extra: 6, time: 150 },
+  easy: { p4: 0.03, first: 20, step: 72, undo: 280, start: [1, 1, 0, 0], extra: 0, time: 210 },
+  normal: { p4: 0.08, first: 36, step: 140, undo: 520, start: [0, 0, 0, 0], extra: 0, time: 175 },
+  hard: { p4: 0.05, first: 64, step: 240, undo: 900, start: [0, 0, 0, 0], extra: 3, time: 120 },
 } as const;
 
 const DW = 384, DH = 548;

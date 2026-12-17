@@ -13,9 +13,9 @@ export const meta: GameMeta = {
 // Difficulty table: gap = opening size, speed = scroll multiplier, power = gates between power-ups,
 // grace = hitbox forgiveness (px), shield = free shield at start, gust = storm gust force, time = Coin Hunt seconds.
 const CFG = {
-  easy: { gap: 204, minGap: 160, speed: 0.86, power: [6, 3], grace: 2, shield: 1, gust: 380, time: 75 },
-  normal: { gap: 188, minGap: 144, speed: 1, power: [9, 4], grace: 0, shield: 0, gust: 520, time: 60 },
-  hard: { gap: 170, minGap: 126, speed: 1.14, power: [13, 4], grace: -1.5, shield: 0, gust: 680, time: 45 },
+  easy: { gap: 214, minGap: 172, speed: 0.82, power: [6, 3], grace: 3, shield: 1, gust: 50, time: 80 },
+  normal: { gap: 198, minGap: 156, speed: 0.94, power: [9, 4], grace: 1, shield: 0, gust: 85, time: 60 },
+  hard: { gap: 186, minGap: 150, speed: 1.0, power: [13, 4], grace: 1.2, shield: 0, gust: 250, time: 45 },
 } as const;
 
 const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused }) => {

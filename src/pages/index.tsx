@@ -10,7 +10,6 @@ export function head() {
     "/", "/og.png");
 }
 
-const featured = getGame("strike")!;
 
 function Card({ g, i, best }: { g: GameInfo; i: number; best?: number }) {
   return (
@@ -48,6 +47,7 @@ export function Component() {
     } catch {}
   }, []);
 
+  const featured = recent[0] ?? getGame("strike")!;
   const shown = filter === "all" ? games : games.filter((g) => g.category === filter);
 
   return (
@@ -60,10 +60,10 @@ export function Component() {
 
       <a href={`/play/${featured.slug}`} class="feature" style={{ "--a": featured.colors[0], "--b": featured.colors[1] }}>
         <div class="feature-text">
-          <span class="kicker">Featured</span>
+          <span class="kicker">{recent.length ? "Last played" : "Featured"}</span>
           <span class="feature-name">{featured.name}</span>
           <span class="feature-blurb">{featured.blurb}</span>
-          <span class="feature-cta">Play now</span>
+          <span class="feature-cta">{recent.length ? "Continue" : "Play now"}</span>
         </div>
         {thumbUrl(featured.slug) ? <img class="feature-shot" src={thumbUrl(featured.slug)!} alt="" /> : <span class="feature-emoji">{featured.emoji}</span>}
       </a>

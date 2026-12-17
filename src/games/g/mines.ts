@@ -13,9 +13,9 @@ export const meta: GameMeta = {
 // Difficulty table: mines = mine count multiplier, time = time-bonus multiplier, first/step = opened tiles for the first power
 // and between powers, start = starting powers [radar, detector, shield, auto-flag], safe = first tap also clears its neighbors.
 const CFG = {
-  easy: { mines: 0.8, time: 1.4, first: 6, step: 10, start: [1, 0, 1, 0], safe: true },
-  normal: { mines: 1, time: 1, first: 8, step: 14, start: [0, 0, 0, 0], safe: true },
-  hard: { mines: 1.25, time: 0.7, first: 12, step: 20, start: [0, 0, 0, 0], safe: false },
+  easy: { mines: 0.55, time: 1.55, first: 6, step: 10, start: [1, 0, 1, 0], safe: true },
+  normal: { mines: 0.78, time: 1.1, first: 8, step: 14, start: [0, 0, 0, 0], safe: true },
+  hard: { mines: 0.95, time: 0.8, first: 12, step: 18, start: [0, 0, 0, 0], safe: true },
 } as const;
 
 const DW = 384, DH = 596;

@@ -11,9 +11,9 @@ export const meta: GameMeta = {
 };
 
 const DIFF = {
-  easy: { speed: 0.82, gap: 1.2, lives: 3, powGap: 3, powVar: 2, dur: 1.3, lamp: 300, penalty: 3 },
-  normal: { speed: 1, gap: 1, lives: 1, powGap: 5, powVar: 3, dur: 1, lamp: 235, penalty: 4 },
-  hard: { speed: 1.2, gap: 0.86, lives: 1, powGap: 8, powVar: 3, dur: 0.8, lamp: 185, penalty: 6 },
+  easy: { speed: 0.78, gap: 1.28, lives: 3, powGap: 3, powVar: 2, dur: 1.3, lamp: 300, penalty: 2 },
+  normal: { speed: 1.04, gap: 1.02, lives: 1, powGap: 5, powVar: 3, dur: 1, lamp: 235, penalty: 7 },
+  hard: { speed: 1.36, gap: 0.74, lives: 1, powGap: 8, powVar: 3, dur: 0.75, lamp: 170, penalty: 9 },
 };
 const RUSH_TIME = 60;
 

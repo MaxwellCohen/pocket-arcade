@@ -12,9 +12,9 @@ export const meta: GameMeta = {
 };
 
 const CFG = {
-  easy: { lives: 5, speed: 0.82, fire: 1.35, shot: 0.85, drop: 0.7, dropChance: 0.32, grace: 2.2, bossHp: 0.75, aim: 0, descent: 13, cooldown: 0.22 },
-  normal: { lives: 3, speed: 1, fire: 1, shot: 1, drop: 1, dropChance: 0.2, grace: 1.6, bossHp: 1, aim: 0, descent: 17, cooldown: 0.245 },
-  hard: { lives: 2, speed: 1.22, fire: 0.72, shot: 1.15, drop: 1.5, dropChance: 0.1, grace: 1, bossHp: 1.3, aim: 0.5, descent: 21, cooldown: 0.26 },
+  easy: { lives: 6, speed: 0.66, fire: 2.5, shot: 0.55, drop: 0.65, dropChance: 0.34, grace: 2.8, bossHp: 0.65, aim: 0, descent: 8, cooldown: 0.19 },
+  normal: { lives: 3, speed: 1.16, fire: 0.74, shot: 1.18, drop: 1, dropChance: 0.2, grace: 1.35, bossHp: 1.12, aim: 0.2, descent: 19, cooldown: 0.26 },
+  hard: { lives: 2, speed: 1.42, fire: 0.46, shot: 1.42, drop: 1.5, dropChance: 0.1, grace: 0.8, bossHp: 1.45, aim: 0.65, descent: 24, cooldown: 0.28 },
 };
 
 const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused }) => {

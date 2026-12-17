@@ -14,9 +14,9 @@ export const meta: GameMeta = {
 // penalty = seconds lost on a mismatch (clock modes), start = starting powers [peek, auto, freeze, protect],
 // earn = when a match also earns a power-up.
 const CFG = {
-  easy: { look: 1.2, wait: 0.8, secPer: 3, penalty: 0, start: [1, 0, 0, 1], earn: (p: number, s: number) => p === 1 || s % 2 === 0 || p % 3 === 0 },
-  normal: { look: 0, wait: 0.52, secPer: 2, penalty: 0, start: [0, 0, 0, 0], earn: (p: number, s: number) => p === 1 || s % 2 === 0 },
-  hard: { look: -0.5, wait: 0.38, secPer: 1.5, penalty: 2, start: [0, 0, 0, 0], earn: (_p: number, s: number) => s % 3 === 0 },
+  easy: { look: 2.1, wait: 0.5, secPer: 3.4, penalty: 0, start: [1, 0, 0, 1], earn: (p: number, s: number) => p === 1 || s % 2 === 0 || p % 3 === 0 },
+  normal: { look: 0.2, wait: 0.6, secPer: 2.2, penalty: 0, start: [0, 0, 0, 0], earn: (p: number, s: number) => p === 1 || s % 2 === 0 },
+  hard: { look: -0.85, wait: 1.05, secPer: 1.7, penalty: 3, start: [0, 0, 0, 0], earn: (_p: number, s: number) => s % 4 === 0 },
 } as const;
 
 const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {

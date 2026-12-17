@@ -11,9 +11,9 @@ export const meta: GameMeta = {
 };
 
 const CFG: Record<Difficulty, { hunt: number; sight: number; hunterMass: number; hunters: number; bonus: [number, number]; recharge: number }> = {
-  easy: { hunt: 0.86, sight: 0.7, hunterMass: 0.9, hunters: -1, bonus: [10, 14], recharge: 2 },
+  easy: { hunt: 0.76, sight: 0.6, hunterMass: 0.82, hunters: -1, bonus: [8, 12], recharge: 1.7 },
   normal: { hunt: 1, sight: 1, hunterMass: 1, hunters: 0, bonus: [15, 21], recharge: 2.6 },
-  hard: { hunt: 1.1, sight: 1.35, hunterMass: 1.12, hunters: 1, bonus: [23, 31], recharge: 3.3 },
+  hard: { hunt: 1.28, sight: 1.55, hunterMass: 1.22, hunters: 1, bonus: [26, 34], recharge: 3.6 },
 };
 const MODE = {
   classic: { hunters: 0, mass: 1, sight: 1 },

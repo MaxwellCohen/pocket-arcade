@@ -11,9 +11,9 @@ export const meta: GameMeta = {
 };
 
 const DIFF = {
-  easy: { speed: 0.8, tol: 9, grow: 3, growCap: 14, perks: 1 },
-  normal: { speed: 1, tol: 5.5, grow: 2, growCap: 10, perks: 2 },
-  hard: { speed: 1.25, tol: 3.5, grow: 1, growCap: 5, perks: 3 },
+  easy: { speed: 0.7, tol: 12, grow: 3, growCap: 14, perks: 1 },
+  normal: { speed: 1.14, tol: 3.1, grow: 1, growCap: 3, perks: 2 },
+  hard: { speed: 1.15, tol: 2.9, grow: 1, growCap: 2, perks: 3 },
 };
 
 const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
@@ -258,7 +258,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       if (ready <= 0) {
         const end = 300 - moving.width;
         const base = 112 + (wave() - 1) * 30 + count % 8 * 5;
-        const sp = fast ? Math.min(430, 125 + count * 8) : Math.min(340, base);
+        const sp = fast ? Math.min(300, 115 + count * 6) : Math.min(270, base);
         moving.x += direction * sp * D.speed * dt * (drops[0] ? .55 : 1);
         if (moving.x > end || moving.x < 0) {
           moving.x = moving.x < 0 ? -moving.x : end * 2 - moving.x;

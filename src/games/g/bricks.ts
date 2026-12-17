@@ -12,9 +12,9 @@ export const meta: GameMeta = {
 };
 
 const CFG = {
-  easy: { lives: 5, speed: 285, pw: 1.2, drop: 0.7, dropChance: 0.4, hpCap: 2, hpAdd: 0, creep: 16 },
-  normal: { lives: 3, speed: 315, pw: 1, drop: 1, dropChance: 0.28, hpCap: 3, hpAdd: 0, creep: 12 },
-  hard: { lives: 2, speed: 355, pw: 0.85, drop: 1.5, dropChance: 0.15, hpCap: 3, hpAdd: 1, creep: 8.5 },
+  easy: { lives: 5, speed: 420, pw: 1.05, drop: 0.65, dropChance: 0.42, hpCap: 2, hpAdd: 0, creep: 13 },
+  normal: { lives: 3, speed: 470, pw: 0.9, drop: 1, dropChance: 0.28, hpCap: 3, hpAdd: 0, creep: 8.5 },
+  hard: { lives: 2, speed: 640, pw: 0.62, drop: 1.55, dropChance: 0.14, hpCap: 3, hpAdd: 1, creep: 6 },
 };
 
 const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused }) => {

@@ -11,9 +11,9 @@ export const meta: GameMeta = {
 };
 
 const CFG: Record<Difficulty, { lives: number; bombs: number; hp: number; shot: number; rate: number; grace: number; drop: number; boost: [number, number] }> = {
-  easy: { lives: 5, bombs: 3, hp: 0.8, shot: 0.85, rate: 1.3, grace: 3, drop: 3, boost: [11, 14] },
-  normal: { lives: 3, bombs: 2, hp: 1, shot: 1, rate: 1, grace: 2.35, drop: 4, boost: [15, 19] },
-  hard: { lives: 2, bombs: 1, hp: 1.3, shot: 1.2, rate: 0.8, grace: 1.6, drop: 6, boost: [22, 28] },
+  easy: { lives: 5, bombs: 3, hp: 0.65, shot: 0.78, rate: 1.45, grace: 3.2, drop: 3, boost: [10, 13] },
+  normal: { lives: 2, bombs: 2, hp: 1.2, shot: 1.3, rate: 0.72, grace: 1.8, drop: 5, boost: [17, 22] },
+  hard: { lives: 2, bombs: 1, hp: 1.48, shot: 1.42, rate: 0.64, grace: 1.3, drop: 7, boost: [24, 30] },
 };
 const ESCORTS = ["D", "LR", "TD", "V", "X", "DV"];
 

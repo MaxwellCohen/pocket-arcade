@@ -11,9 +11,9 @@ export const meta: GameMeta = {
 };
 
 const DIFF = {
-  easy: { lives: 3, tempo: 1.35, rewardEvery: 1, revFrom: 11 },
-  normal: { lives: 1, tempo: 1, rewardEvery: 2, revFrom: 8 },
-  hard: { lives: 1, tempo: 0.8, rewardEvery: 4, revFrom: 6 },
+  easy: { lives: 3, tempo: 1.6, rewardEvery: 1, revFrom: 12 },
+  normal: { lives: 2, tempo: 1.28, rewardEvery: 2, revFrom: 10 },
+  hard: { lives: 1, tempo: 1.16, rewardEvery: 4, revFrom: 8 },
 };
 
 const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {

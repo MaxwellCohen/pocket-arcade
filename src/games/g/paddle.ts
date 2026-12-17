@@ -11,9 +11,9 @@ export const meta: GameMeta = {
 };
 
 const DIFF = {
-  easy: { speed: 0.86, cpu: 0.78, err: 56, pad: 1.22, cool: 0.55, lives: 2 },
-  normal: { speed: 1, cpu: 1, err: 29, pad: 1, cool: 1, lives: 1 },
-  hard: { speed: 1.12, cpu: 1.22, err: 8, pad: 0.84, cool: 1.8, lives: 1 },
+  easy: { speed: 0.9, cpu: 0.72, err: 64, pad: 1.28, cool: 0.5, lives: 3 },
+  normal: { speed: 1.28, cpu: 1.2, err: 18, pad: 0.82, cool: 1.2, lives: 1 },
+  hard: { speed: 2.05, cpu: 1.5, err: 4, pad: 0.48, cool: 2.2, lives: 1 },
 };
 const WIN = 7;
 const OY = 56; // court offset below the HUD

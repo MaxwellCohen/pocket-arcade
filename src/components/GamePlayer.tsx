@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { loadGame } from "../games/registry";
+import { getGame, loadGame, thumbUrl } from "../games/registry";
 import type { Difficulty, GameMeta, StartGame } from "../games/types";
 
 const DIFFICULTIES: { id: Difficulty; name: string }[] = [
@@ -66,12 +66,28 @@ export function GamePlayer({
   const [newBest, setNewBest] = useState(false);
   const [over, setOver] = useState<string | null>(null);
   const [run, setRun] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const pausedRef = useRef(false);
-  const setPause = (v: boolean) => {
+  const info = getGame(slug);
+  const [runs, setRuns] = useState(0);
+  const [seconds, setSeconds] = useState(0);
+  const started = useRef(0);
+  const pausedAt = useRef(0);
+  type Pause = false | "paused" | "tutorial" | "help";
+  const [paused, setPaused] = useState<Pause>(false);
+  const pausedRef = useRef<Pause>(false);
+  const setPause = (v: Pause) => {
+    if (v && !pausedRef.current) pausedAt.current = performance.now();
+    if (!v && pausedRef.current) started.current += performance.now() - pausedAt.current;
     pausedRef.current = v;
     setPaused(v);
   };
+
+  useEffect(() => {
+    if (paused !== "tutorial") return;
+    const timer = setTimeout(() => {
+      if (pausedRef.current === "tutorial") setPause(document.hidden ? "paused" : false);
+    }, 2600);
+    return () => clearTimeout(timer);
+  }, [paused]);
 
   useEffect(() => {
     let cancelled = false;
@@ -98,6 +114,15 @@ export function GamePlayer({
     setOver(null);
     setNewBest(false);
     setPause(false);
+    started.current = performance.now();
+    const key = `arcade:runs:${slug}`;
+    let count = runs;
+    try {
+      count = Number(localStorage.getItem(key)) || 0;
+      localStorage.setItem(key, String(count + 1));
+    } catch {}
+    setRuns(count + 1);
+    if (!count && info?.tip && info.gesture) setPause("tutorial");
     setBest(readBest(slug, settings));
     const canvas = document.createElement("canvas");
     canvas.setAttribute("role", "img");
@@ -122,7 +147,7 @@ export function GamePlayer({
       mode: settings.mode,
       difficulty: settings.difficulty,
       haptic,
-      isPaused: () => pausedRef.current,
+      isPaused: () => !!pausedRef.current,
       setScore: (s) => {
         if (ended) return;
         scoreRef.current = s;
@@ -132,9 +157,10 @@ export function GamePlayer({
         if (ended) return;
         ended = true;
         setPause(false);
+        setSeconds(Math.floor((performance.now() - started.current) / 1000));
         const prev = readBest(slug, settings);
         if (scoreRef.current > prev) {
-          localStorage.setItem(bestKey(slug, settings), String(scoreRef.current));
+          try { localStorage.setItem(bestKey(slug, settings), String(scoreRef.current)); } catch {}
           setBest(scoreRef.current);
           setNewBest(prev > 0 || scoreRef.current > 0);
           haptic("big");
@@ -159,8 +185,8 @@ export function GamePlayer({
   }, []);
 
   const play = () => {
-    if (settings) localStorage.setItem(`arcade:${slug}`, JSON.stringify(settings));
     try {
+      if (settings) localStorage.setItem(`arcade:${slug}`, JSON.stringify(settings));
       const recent: string[] = JSON.parse(localStorage.getItem("arcade:recent") ?? "[]");
       localStorage.setItem("arcade:recent", JSON.stringify([slug, ...recent.filter((s) => s !== slug)].slice(0, 8)));
     } catch {}
@@ -169,7 +195,7 @@ export function GamePlayer({
   };
   useEffect(() => {
     if (!playing) return;
-    const onHide = () => document.hidden && !pausedRef.current && setPause(true);
+    const onHide = () => document.hidden && !pausedRef.current && setPause("paused");
     document.addEventListener("visibilitychange", onHide);
     window.addEventListener("blur", onHide);
     return () => {
@@ -185,6 +211,11 @@ export function GamePlayer({
     setScore(0);
   };
 
+  const howTo = game && game.meta.howTo.length > 0 && (
+    <ul class="howto">
+      {game.meta.howTo.map((line) => <li key={line}>{line}</li>)}
+    </ul>
+  );
   const mode = game?.meta.modes.find((m) => m.id === settings?.mode);
   const modeLabel = settings && game && game.meta.modes.length > 1 ? `${mode?.name} · ` : "";
   const diffLabel = DIFFICULTIES.find((d) => d.id === settings?.difficulty)?.name ?? "";
@@ -196,7 +227,10 @@ export function GamePlayer({
         <span class="title">{name}</span>
         <span class="score" key={score}>{score}</span>
         {playing && !over && (
-          <button class="btn" onClick={() => setPause(!paused)} aria-label={paused ? "Resume" : "Pause"}>{paused ? "▶" : "❚❚"}</button>
+          <>
+            <button class="btn" aria-label="How to play" onClick={() => setPause("help")}>?</button>
+            <button class="btn" onClick={() => setPause(paused ? false : "paused")} aria-label={paused ? "Resume" : "Pause"}>{paused ? "▶" : "❚❚"}</button>
+          </>
         )}
         <button class="btn" onClick={() => (playing ? setRun((r) => r + 1) : play())} aria-label="Restart" disabled={!settings}>↻</button>
       </div>
@@ -208,11 +242,7 @@ export function GamePlayer({
             <div class="sheet">
               <div class="sheet-emoji">{emoji}</div>
               <h2 class="sheet-title">{name}</h2>
-              {game.meta.howTo.length > 0 && (
-                <ul class="howto">
-                  {game.meta.howTo.map((l) => <li key={l}>{l}</li>)}
-                </ul>
-              )}
+              {howTo}
               {game.meta.modes.length > 1 && (
                 <>
                   <p class="label">Mode</p>
@@ -239,10 +269,24 @@ export function GamePlayer({
             </div>
           </div>
         )}
-        {paused && !over && (
+        {paused === "tutorial" && (
+          <button class="tutorial" onClick={() => setPause(false)} style={{ backgroundImage: `url(${thumbUrl(slug)})` }}>
+            <span class="overlay">
+              <span class="panel">
+                <svg class={`finger ${info?.gesture}`} aria-hidden="true" viewBox="0 0 64 72">
+                  <circle cx="22" cy="14" r="12" fill="var(--a)" opacity=".5" />
+                  <path fill="white" stroke="#141729" stroke-width="2" d="M17 39V15a5 5 0 0 1 10 0v15a5 5 0 0 1 10 0v3a5 5 0 0 1 10 0v4a5 5 0 0 1 10 0v10q0 9-8 19H24L5 43q-4-9 5-9Z" />
+                </svg>
+                {info?.tip}
+              </span>
+            </span>
+          </button>
+        )}
+        {(paused === "paused" || paused === "help") && !over && (
           <div class="overlay" onClick={() => setPause(false)}>
             <div class="panel" onClick={(e) => e.stopPropagation()}>
-              <p class="big">Paused</p>
+              <p class="big">{paused === "help" ? "How to play" : "Paused"}</p>
+              {paused === "help" && howTo}
               <p class="run-info">{modeLabel}{diffLabel}</p>
               <button class="play-again" onClick={() => setPause(false)}>Resume</button>
               <div class="panel-links">
@@ -258,7 +302,10 @@ export function GamePlayer({
             <div class="panel">
               <p class="big">{over}</p>
               <p class="final">{score}</p>
-              {newBest ? <p class="new-best">★ New best! ★</p> : best > 0 && <p class="run-info">Best: {best.toLocaleString()}</p>}
+              {newBest ? <p class="new-best">★ New best! ★</p> : (
+                <p class="run-info">Best: {best.toLocaleString()} · +{(best - score + 1).toLocaleString()} to beat your best</p>
+              )}
+              <p class="run-info">Time {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")} · Runs played: {runs}</p>
               <p class="run-info">{modeLabel}{diffLabel}</p>
               <button class="play-again" onClick={() => setRun((r) => r + 1)}>Play again</button>
               <div class="panel-links">

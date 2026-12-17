@@ -13,9 +13,9 @@ export const meta: GameMeta = {
 // Difficulty table: lives = hearts, speed = how long targets stay up (x), bomb/gold = spawn chances,
 // gift = seconds between power gifts, giftLife = gift lifetime, dur = power-up duration (x), miss = tapping an empty hole breaks the streak.
 const CFG = {
-  easy: { lives: 4, speed: 1.3, bomb: 0.1, gold: 0.24, gift: 11, giftLife: 7, dur: 1.35, miss: false },
-  normal: { lives: 3, speed: 1, bomb: 0.17, gold: 0.16, gift: 15, giftLife: 5, dur: 1, miss: false },
-  hard: { lives: 2, speed: 0.74, bomb: 0.24, gold: 0.1, gift: 22, giftLife: 3.5, dur: 0.78, miss: true },
+  easy: { lives: 4, speed: 1.35, bomb: 0.08, gold: 0.26, gift: 10, giftLife: 7, dur: 1.35, miss: false },
+  normal: { lives: 3, speed: 1.05, bomb: 0.16, gold: 0.16, gift: 15, giftLife: 5, dur: 1, miss: false },
+  hard: { lives: 2, speed: 0.86, bomb: 0.22, gold: 0.1, gift: 20, giftLife: 3.5, dur: 0.78, miss: true },
 } as const;
 
 const DW = 324, DH = 456, BX = 12, BY = 96;
@@ -72,7 +72,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     kind = active[4] ? "gold" : first ? "mole" : kind !== "bomb" && !frenzy && r < cfg.bomb ? "bomb" : r > 1 - cfg.gold ? "gold" : "mole";
     fx.debris(x(hole), y(hole) + 15, "#bf8768", 5);
     const base = kind === "bomb" ? .76 : Math.max(.42, 1.22 - .125 * (wave - 1)) + Math.random() * .13;
-    duration = Math.max(.3, base * cfg.speed * (rush ? .5 : 1));
+    duration = Math.max(.34, base * cfg.speed * (rush ? .7 : 1));
     age = retreat = 0;
     hit = false;
   }

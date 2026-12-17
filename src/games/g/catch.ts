@@ -13,9 +13,9 @@ export const meta: GameMeta = {
 // lives: Classic hearts; speed/spawn scale the fall; bomb is the bomb odds
 // multiplier; power is seconds between power-ups; basket scales its width.
 const DIFF = {
-  easy: { lives: 5, speed: .8, spawn: 1.25, bomb: .6, power: 10, basket: 1.15 },
-  normal: { lives: 3, speed: 1, spawn: 1, bomb: 1, power: 15, basket: 1 },
-  hard: { lives: 2, speed: 1.22, spawn: .82, bomb: 1.4, power: 24, basket: .88 },
+  easy: { lives: 5, speed: .72, spawn: .78, bomb: .35, power: 8, basket: 1.28 },
+  normal: { lives: 3, speed: 1, spawn: 1.05, bomb: 1, power: 15, basket: 1 },
+  hard: { lives: 2, speed: 1.32, spawn: 1.22, bomb: 1.75, power: 26, basket: .78 },
 };
 
 const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {

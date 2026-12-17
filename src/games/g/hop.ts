@@ -13,9 +13,9 @@ export const meta: GameMeta = {
 // pow: platforms between power-ups; wide: ledge width offset; gap: extra
 // vertical spacing; hazard scales moving/cracked ledge odds.
 const DIFF = {
-  easy: { pow: 11, wide: 14, gap: -6, hazard: .6 },
-  normal: { pow: 17, wide: 0, gap: 0, hazard: 1 },
-  hard: { pow: 26, wide: -12, gap: 9, hazard: 1.5 },
+  easy: { pow: 9, wide: 18, gap: -10, hazard: .45 },
+  normal: { pow: 17, wide: -6, gap: 14, hazard: 1.25 },
+  hard: { pow: 24, wide: -14, gap: 12, hazard: 1.65 },
 };
 
 const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, setScore, gameOver, isPaused, haptic }) => {

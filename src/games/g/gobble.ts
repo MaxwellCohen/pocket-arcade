@@ -12,9 +12,9 @@ export const meta: GameMeta = {
 };
 
 const CFG = {
-  easy: { delay: 0.21, minDelay: 0.1, walls: 1, maxWalls: 16, bonus: 0.7, expiry: 12, time: 75 },
-  normal: { delay: 0.176, minDelay: 0.082, walls: 2, maxWalls: 28, bonus: 1, expiry: 9, time: 60 },
-  hard: { delay: 0.15, minDelay: 0.068, walls: 3, maxWalls: 40, bonus: 1.5, expiry: 6, time: 45 },
+  easy: { delay: 0.168, minDelay: 0.11, walls: 1, maxWalls: 12, bonus: 0.6, expiry: 14, time: 110 },
+  normal: { delay: 0.18, minDelay: 0.1, walls: 4, maxWalls: 40, bonus: 1.1, expiry: 7, time: 52 },
+  hard: { delay: 0.12, minDelay: 0.1, walls: 6, maxWalls: 60, bonus: 1.7, expiry: 4.5, time: 28 },
 };
 
 const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused }) => {

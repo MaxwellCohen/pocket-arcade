@@ -11,9 +11,9 @@ export const meta: GameMeta = {
 };
 
 const DIFF = {
-  easy: { smart: 0.15, losses: 3, cardOnDraw: true, blitz: 4.5 },
-  normal: { smart: 0.38, losses: 2, cardOnDraw: false, blitz: 3 },
-  hard: { smart: 0.8, losses: 1, cardOnDraw: false, blitz: 2 },
+  easy: { smart: 0.1, losses: 3, cardOnDraw: true, blitz: 5 },
+  normal: { smart: 0.42, losses: 2, cardOnDraw: false, blitz: 3.2 },
+  hard: { smart: 0.88, losses: 1, cardOnDraw: false, blitz: 2.4 },
 };
 const WINS = 2;
 const TOP = 108; // board top

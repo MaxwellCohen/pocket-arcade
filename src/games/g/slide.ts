@@ -14,9 +14,9 @@ export const meta: GameMeta = {
 // scramble scales shuffle depth; freeze/ghost are power durations in seconds;
 // clock/bonus are the Timed-mode start time and per-solve refill.
 const DIFF = {
-  easy: { charges: [2, 2, 2, 2], par: 1.4, scramble: .6, freeze: 16, ghost: 12, clock: 120, bonus: 30 },
-  normal: { charges: [1, 1, 1, 1], par: 1, scramble: 1, freeze: 12, ghost: 8, clock: 90, bonus: 20 },
-  hard: { charges: [1, 1, 0, 0], par: .75, scramble: 1.4, freeze: 8, ghost: 5, clock: 60, bonus: 12 },
+  easy: { charges: [2, 2, 2, 2], par: 1.55, scramble: .45, freeze: 16, ghost: 12, clock: 150, bonus: 36 },
+  normal: { charges: [1, 1, 1, 1], par: 1.05, scramble: .85, freeze: 12, ghost: 8, clock: 110, bonus: 24 },
+  hard: { charges: [1, 1, 0, 0], par: .8, scramble: 1.15, freeze: 8, ghost: 5, clock: 85, bonus: 16 },
 };
 
 const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
@@ -229,7 +229,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     marked.clear();
     let previous = -1;
     do {
-      for (let i = 0; i < Math.round([0, 16, 72, 160][shape()] * D.scramble); i++) {
+      for (let i = 0; i < Math.round([0, 12, 28, 36][shape()] * D.scramble); i++) {
         const options = [gap + n, gap - n];
         if (gap % n) options.push(gap - 1);
         if (gap % n < n - 1) options.push(gap + 1);

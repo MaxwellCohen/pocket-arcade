@@ -12,9 +12,9 @@ export const meta: GameMeta = {
 };
 
 const CFG = {
-  easy: { time: 75, moves: 38, colors: 3, hint: 3500, thunder: 5, rain: 4, hammer: 2000, bonus: 3, crystal: 1.6 },
-  normal: { time: 60, moves: 30, colors: 4, hint: 5000, thunder: 6, rain: 5, hammer: 3000, bonus: 2, crystal: 1 },
-  hard: { time: 50, moves: 24, colors: 5, hint: 8000, thunder: 8, rain: 7, hammer: 4500, bonus: 1, crystal: 0.5 },
+  easy: { time: 90, moves: 40, colors: 3, hint: 3500, thunder: 5, rain: 4, hammer: 2000, bonus: 1, crystal: 0.5 },
+  normal: { time: 65, moves: 30, colors: 4, hint: 5000, thunder: 6, rain: 5, hammer: 3000, bonus: 1, crystal: 0.3 },
+  hard: { time: 46, moves: 22, colors: 5, hint: 8000, thunder: 8, rain: 7, hammer: 4500, bonus: 0, crystal: 0.15 },
 };
 
 const COMBOS: Record<string, { name: string; tint: string; mult: number }> = {

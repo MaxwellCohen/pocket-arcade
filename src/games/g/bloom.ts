@@ -288,7 +288,7 @@ export function* genPuzzle(n: number, rng: Rng, diff: Difficulty): Generator<voi
     const res = logicSolve(n, reg);
     if (res.solved) {
       p.level = res.level;
-      const ok = diff === "easy" ? p.level <= 2 : diff === "normal" ? p.level <= 3 : p.level >= 3;
+      const ok = diff === "easy" ? p.level <= 2 : diff === "normal" ? p.level <= 3 : p.level >= 4;
       if (ok) return p;
       if (!fallback) fallback = p;
       if (a > 40) return fallback;

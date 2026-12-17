@@ -43,6 +43,8 @@ export interface GameApi {
   daily: boolean;
   /** Use for ALL gameplay randomness (seeded during daily runs). Cosmetic effects may use Math.random. */
   random(): number;
+  /** Unlocked look: 0 default, 1 Silver, 2 Gold. */
+  skin: number;
   /** Update the score shown in the top bar. */
   setScore(score: number): void;
   /** End the run: shows an overlay with the message and a "Play again" button. */

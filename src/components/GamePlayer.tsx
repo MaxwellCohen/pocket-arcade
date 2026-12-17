@@ -161,6 +161,7 @@ export function GamePlayer({
       isPaused: () => !!pausedRef.current,
       daily: !!settings.date,
       random: settings.date ? dailyRandom(`${settings.date}:${slug}`) : Math.random,
+      skin: 0,
       setScore: (s) => {
         if (ended) return;
         scoreRef.current = s;

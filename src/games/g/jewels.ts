@@ -9,6 +9,7 @@ export const meta: GameMeta = {
     { id: "zen", name: "Zen", desc: "No timer, endless play. Auto-shuffles; tap Done when you like." },
   ],
   howTo: ["Swap neighbors to match 3 or more.", "Tap a power gem twice to fire it.", "Swap two power gems to combine them."],
+  keys: ["Arrows + Space to pick/swap", "H hammer, Enter fires gem", "Click or drag to swap"],
 };
 
 const CFG = {

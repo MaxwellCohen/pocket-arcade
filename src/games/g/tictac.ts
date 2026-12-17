@@ -8,6 +8,7 @@ export const meta: GameMeta = {
     { id: "blitz", name: "Blitz", desc: "3x3 with a move timer. Run out and a random cell is played." },
   ],
   howTo: ["Tap a cell to place your X.", "First to win 2 rounds takes the match.", "Win a round to earn a power card."],
+  keys: ["Arrows + Space to place", "1-3 pick power cards", "Click a cell to place X"],
 };
 
 const DIFF = {

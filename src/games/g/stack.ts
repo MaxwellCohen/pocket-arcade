@@ -8,6 +8,7 @@ export const meta: GameMeta = {
     { id: "speed", name: "Speed", desc: "The block slides faster with every floor." },
   ],
   howTo: ["Tap to drop the sliding block.", "Overhang gets cut off, so line up the edges.", "Chain perfect snaps for power-ups and fever."],
+  keys: ["Space or click to drop"],
 };
 
 const DIFF = {

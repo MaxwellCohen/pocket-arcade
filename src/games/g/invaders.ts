@@ -9,6 +9,7 @@ export const meta: GameMeta = {
     { id: "last", name: "Last Stand", desc: "One life. Endless waves. How far can you get?" },
   ],
   howTo: ["Drag to steer. Your ship fires on its own.", "Catch glowing orbs for power-ups.", "Chain kills to build combos and fever."],
+  keys: ["← → to move (auto-fire)", "Drag mouse to steer"],
 };
 
 const CFG = {

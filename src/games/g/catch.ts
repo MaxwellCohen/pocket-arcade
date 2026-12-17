@@ -8,6 +8,7 @@ export const meta: GameMeta = {
     { id: "rush", name: "60s Rush", desc: "Race the clock. Bombs cost you 5 seconds." },
   ],
   howTo: ["Drag left and right to move the basket.", "Catch fruit, skip the bombs.", "Grab glowing power-ups for a boost."],
+  keys: ["← → to move the basket", "Or just move the mouse"],
 };
 
 // lives: Classic hearts; speed/spawn scale the fall; bomb is the bomb odds
@@ -392,6 +393,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       pointer = e.pointerId;
       canvas.setPointerCapture(pointer);
     }
+    if (e.type === "pointermove" && e.pointerType === "mouse" && pointer === null) pointer = e.pointerId;
     if (e.pointerId !== pointer) return;
     if (e.type === "pointerup" || e.type === "pointercancel") {
       pointer = null;

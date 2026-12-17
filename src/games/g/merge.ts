@@ -8,6 +8,7 @@ export const meta: GameMeta = {
     { id: "blitz", name: "Blitz", desc: "Score as much as you can in 3 minutes." },
   ],
   howTo: ["Swipe or use arrow keys to slide tiles.", "Equal numbers merge. Use power gems wisely."],
+  keys: ["Arrow keys slide tiles", "Drag mouse to swipe"],
 };
 
 // Difficulty table: p4 = chance a new tile is a 4, first/step = score for the first power gem and the gap between them,

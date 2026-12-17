@@ -8,6 +8,7 @@ export const meta: GameMeta = {
     { id: "coins", name: "Coin Rush", desc: "60 seconds. Collect coins; crashes cost time, not your life." },
   ],
   howTo: ["Tap to jump, tap again in the air to double jump.", "Swipe down to slide under drones.", "Grab coins for streaks and power-ups."],
+  keys: ["Space/↑ jump (again: double)", "↓ or drag down to slide"],
 };
 
 const DIFF = {

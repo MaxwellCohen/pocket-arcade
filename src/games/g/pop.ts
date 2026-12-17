@@ -8,6 +8,7 @@ export const meta: GameMeta = {
     { id: "rush", name: "60s Rush", desc: "Pop as many as you can in 60 seconds. Escapes cost 2s." },
   ],
   howTo: ["Tap balloons to pop them.", "Chain pops fast for combos; small balloons score 2x.", "Pop glowing balloons for power-ups."],
+  keys: ["← → pick lane, Space pops", "Click a balloon to pop it"],
 };
 
 // lives: hearts in Classic; speed scales rise rate; spawn scales the gap

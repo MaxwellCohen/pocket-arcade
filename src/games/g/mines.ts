@@ -8,6 +8,7 @@ export const meta: GameMeta = {
     { id: "speed", name: "Speed", desc: "Clear a 9x9 field fast. Faster means a bigger score." },
   ],
   howTo: ["Tap to reveal, hold to flag.", "Numbers count the mines next to a tile."],
+  keys: ["Click reveal, right-click flag", "Arrows/WASD + Space reveal", "F flags, 1-4 power-ups"],
 };
 
 // Difficulty table: mines = mine count multiplier, time = time-bonus multiplier, first/step = opened tiles for the first power
@@ -66,6 +67,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   }
 
   let level = 0, side = 0, total = 0, cell = 0, score = 0, bonus = 0;
+  let cursor = -1;
   let flagMode = false, pressed = -1, hold = 0, timer: number | undefined;
   let time = 0, frame = 0, last = performance.now();
   let state: "playing" | "lost" | "clear" = "playing", endAt = 0;
@@ -327,6 +329,12 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       ctx.fillStyle = "#64ffdb40";
       for (const n of neighbors[pressed]) ctx.fillRect(xs(n) - cell / 2, ys(n) - cell / 2, cell, cell);
     }
+    if (cursor >= 0 && cursor < side * side) {
+      ctx.strokeStyle = C.ink;
+      ctx.lineWidth = 2.5;
+      rrect(ctx, xs(cursor) - cell / 2, ys(cursor) - cell / 2, cell, cell, rad);
+      ctx.stroke();
+    }
     fx.drawWorld(ctx);
     ctx.restore();
     const revealOn = !(flagMode || radar), flagOn = flagMode && !radar;
@@ -404,6 +412,21 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     const col = Math.floor((p.x - BX) / cell), row = Math.floor((p.y - BY) / cell);
     return col >= 0 && col < side && row >= 0 && row < side ? row * side + col : -1;
   }
+  function key(e: KeyboardEvent) {
+    if (isPaused() || state !== "playing" || e.ctrlKey || e.metaKey || e.altKey) return;
+    const d = ({ ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0], ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1] } as Record<string, number[]>)[e.code];
+    const p = /^(Digit|Numpad)[1-4]$/.test(e.code) ? +e.code.slice(-1) - 1 : -1;
+    if (!d && p < 0 && e.code !== "Space" && e.code !== "Enter" && e.code !== "KeyF") return;
+    e.preventDefault();
+    if (e.repeat && !d) return;
+    if (d) cursor = cursor < 0 || cursor >= side * side ? 0 : Math.max(0, Math.min(side - 1, Math.floor(cursor / side) + d[1])) * side + Math.max(0, Math.min(side - 1, cursor % side + d[0]));
+    else if (p >= 0) usePower(p);
+    else if (cursor < 0) cursor = 0;
+    else if (radar) reveal(cursor);
+    else if (open.has(cursor)) return;
+    else if (e.code === "KeyF" || flagMode) flag(cursor);
+    else reveal(cursor);
+  }
   function cancel() {
     window.clearTimeout(timer);
     pressed = -1;
@@ -459,6 +482,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     if (!radar && (flagMode || e.button === 2)) flag(i);
     else reveal(i);
   }, { signal });
+  window.addEventListener("keydown", key, { signal });
   deal();
   frame = requestAnimationFrame(tick);
   return cleanup;

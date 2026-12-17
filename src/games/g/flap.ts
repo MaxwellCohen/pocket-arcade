@@ -8,6 +8,7 @@ export const meta: GameMeta = {
     { id: "coins", name: "Coin Hunt", desc: "Only coins score. Grab as many as you can before time runs out." },
   ],
   howTo: ["Tap or press Space to flap.", "Weave through the gates and grab power-ups."],
+  keys: ["Space, ↑ or click to flap"],
 };
 
 // Difficulty table: gap = opening size, speed = scroll multiplier, power = gates between power-ups,

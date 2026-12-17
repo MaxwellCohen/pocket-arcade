@@ -8,6 +8,7 @@ export const meta: GameMeta = {
     { id: "race", name: "Rocket Race", desc: "Reach 2000 m as fast as you can." },
   ],
   howTo: ["Hold the left or right side of the screen to steer.", "Land on ledges to keep bouncing higher.", "Grab power-ups; pink ledges crumble."],
+  keys: ["← → to steer", "Hold click on left/right side"],
 };
 
 // pow: platforms between power-ups; wide: ledge width offset; gap: extra

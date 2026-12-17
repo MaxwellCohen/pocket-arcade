@@ -8,6 +8,7 @@ export const meta: GameMeta = {
     { id: "zen", name: "Zen", desc: "No timer and no penalties. Just match." },
   ],
   howTo: ["Tap two cards to find a pair.", "Memorize the board first, then match them all."],
+  keys: ["Click a card to flip it", "Arrows/WASD + Space to flip", "1-4 use power-ups"],
 };
 
 // Difficulty table: look = extra memorize seconds, wait = mismatch flip-back delay, secPer = seconds per card on the clock,
@@ -68,6 +69,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     { name: "Protect", title: "Shuffle-protect", icon: "◆", color: "#98ffb7", count: cfg.start[3] },
   ];
   let rects: Rect[] = [];
+  let cursor = -1;
   function announce(id: number, earnedNow = false) {
     const p = powers[id];
     if (earnedNow) p.count++;
@@ -161,14 +163,34 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       return;
     }
     const col = Math.floor((e.offsetX - left) / cell), row = Math.floor((e.offsetY - top) / cell);
-    const i = row * cols + col;
-    if (col < 0 || col >= cols || row < 0 || row >= rows || deck[i].matched || first === i) return;
+    if (col < 0 || col >= cols || row < 0 || row >= rows) return;
+    pick(row * cols + col);
+  }
+
+  function pick(i: number) {
+    if (second >= 0 || cleared || peek > 0 || endT > 0 || deck[i].matched || first === i) return;
     if (first < 0) first = i;
     else {
       moves++;
       second = i;
       wait = .22;
     }
+  }
+
+  function key(e: KeyboardEvent) {
+    if (isPaused() || e.ctrlKey || e.metaKey || e.altKey) return;
+    const d = ({ ArrowLeft: [-1, 0], KeyA: [-1, 0], ArrowRight: [1, 0], KeyD: [1, 0], ArrowUp: [0, -1], KeyW: [0, -1], ArrowDown: [0, 1], KeyS: [0, 1] } as Record<string, number[]>)[e.code];
+    const p = /^(Digit|Numpad)[1-4]$/.test(e.code) ? +e.code.slice(-1) - 1 : -1;
+    if (!d && p < 0 && e.code !== "Space" && e.code !== "Enter") return;
+    e.preventDefault();
+    if (e.repeat) return;
+    if (d) {
+      if (cursor < 0 || cursor >= deck.length) cursor = 0;
+      else cursor = Math.max(0, Math.min(rows - 1, Math.floor(cursor / cols) + d[1])) * cols + Math.max(0, Math.min(cols - 1, cursor % cols + d[0]));
+    } else if (second >= 0 || cleared || peek > 0 || endT > 0) return;
+    else if (p >= 0) usePower(p);
+    else if (cursor < 0) cursor = 0;
+    else pick(cursor);
   }
 
   function resolve(automatic = false) {
@@ -302,6 +324,12 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     }
     if (pile >= 0) card(pile);
     for (let i = 0; i < deck.length; i++) if (deck[i].pop) card(i);
+    if (cursor >= 0 && cursor < deck.length) {
+      ctx.strokeStyle = C.ink;
+      ctx.lineWidth = 3;
+      rrect(ctx, x(cursor) - .5 * cell, y(cursor) - .5 * cell, cell, cell, cell * .15);
+      ctx.stroke();
+    }
     fx.drawWorld(ctx);
     ctx.restore();
     const active = (i: number) => (i === 0 && looking && peek > 0) || (i === 2 && freeze > 0) || (i === 3 && protect);
@@ -391,6 +419,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   }
   deal();
   canvas.addEventListener("pointerdown", flip, { signal });
+  window.addEventListener("keydown", key, { signal });
   frame = requestAnimationFrame(tick);
   return cleanup;
 };

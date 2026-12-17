@@ -18,8 +18,8 @@ function Thumbnail({ game, kind, priority = false }: {
 }) {
   const src = (w: number) => `${img(`/thumbs/${game.slug}-${w}.webp`)} ${w}w`;
   const sizes = kind === "shot"
-    ? "(max-width: 351px) calc(100vw - 48px), (max-width: 519px) calc(50vw - 40px), (max-width: 687px) calc(33.33vw - 38px), 150px"
-    : kind === "feature-shot" ? "104px" : "64px";
+    ? "(max-width: 351px) calc(100vw - 48px), (max-width: 519px) calc(50vw - 40px), (max-width: 687px) calc(33.33vw - 38px), (max-width: 1023px) 160px, 220px"
+    : kind === "feature-shot" ? "(min-width: 1024px) 170px, 104px" : "64px";
   return (
     <picture class="thumbnail">
       <source type="image/webp" sizes={sizes}
@@ -102,7 +102,7 @@ export function Component() {
       <div class="sky" aria-hidden="true" />
       <header class="hero">
         <h1>Pocket<span>Arcade</span></h1>
-        <p>{games.length} games · tap to play · <a class="trophy-link" href="/trophies">🏆 Trophies</a></p>
+        <p>{games.length} games · free to play · <a class="trophy-link" href="/trophies">🏆 Trophies</a></p>
       </header>
 
       <a href={`/play/${featured.slug}`} class="feature" style={{ "--a": featured.colors[0], "--b": featured.colors[1] }}>

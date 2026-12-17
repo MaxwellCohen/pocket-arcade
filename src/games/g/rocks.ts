@@ -9,6 +9,7 @@ export const meta: GameMeta = {
     { id: "stars", name: "Star Hunt", desc: "Grab as many stars as you can in the time limit." },
   ],
   howTo: ["Drag to steer your ship.", "Skim close to rocks for bonus points.", "Grab orbs for power-ups."],
+  keys: ["Arrow keys to fly", "Drag mouse to steer"],
 };
 
 const CFG = {

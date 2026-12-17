@@ -19,7 +19,7 @@ const WINS = 2;
 const TOP = 108; // board top
 const TRAY_Y = 474;
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random, skin }) => {
   const D = DIFF[difficulty];
   const N = mode === "big" ? 5 : 3, K = mode === "big" ? 4 : 3, blitz = mode === "blitz";
   const modeMult = mode === "classic" ? 1 : 1.5;
@@ -38,6 +38,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     }
   }
   const aqua = theme.a, pink = C.bad, gold = C.gold;
+  const mark = skin === 1 || skin === 2 ? c.createLinearGradient(-28, -28, 28, 28) : null;
+  if (mark) {
+    mark.addColorStop(0, "#ffffff");
+    mark.addColorStop(.4, skin === 1 ? "#d5e4f4" : "#ffe08a");
+    mark.addColorStop(1, skin === 1 ? "#6a8eac" : "#b87412");
+  }
+  let glitter = 0;
   const fx = new Fx();
   let lastHaptic = 0;
   const buzz = (kind: "tap" | "hit" | "big") => {
@@ -217,9 +224,9 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     }
   }
 
-  function drawMark(i: number, p: number, hitCell: boolean, ink: string) {
+  function drawMark(i: number, p: number, hitCell: boolean, ink: string | CanvasGradient) {
     c.strokeStyle = ink;
-    c.shadowColor = ink;
+    c.shadowColor = typeof ink === "string" ? ink : skin === 1 ? "#d5e4f4" : "#ffe08a";
     c.shadowBlur = p < 1 || hitCell ? 13 : 0;
     c.lineWidth = 8 * F;
     c.lineCap = "round";
@@ -287,7 +294,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         }
         c.restore();
       }
-      if (board[i]) drawMark(i, p, hitCell, ink);
+      if (board[i]) drawMark(i, p, hitCell, board[i] === 1 && mark ? mark : ink);
       c.restore();
     }
     if (line && done) {
@@ -342,6 +349,17 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     const elapsed = Math.min(.05, (now - last) / 1000);
     last = now;
     const dt = fx.step(elapsed);
+    if (skin === 2) {
+      glitter += dt;
+      if (glitter > 0.4) {
+        glitter = 0;
+        const placedX = board.flatMap((v, i) => v === 1 ? [i] : []);
+        if (placedX.length) {
+          const i = placedX[Math.floor(Math.random() * placedX.length)];
+          fx.burst(x(i), y(i), "#fff4c2", 2, 24);
+        }
+      }
+    }
     shatterAge += dt;
     age += dt;
     time += dt;

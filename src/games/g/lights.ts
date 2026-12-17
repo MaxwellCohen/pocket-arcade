@@ -18,7 +18,7 @@ const DIFF = {
   hard: { charges: [1, 1, 1, 0], goal: 2, star3: -1, star2: 3, time: 48 },
 };
 
-const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
+const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random, skin }) => {
   const D = DIFF[difficulty];
   const scale = Math.min(w / 360, h / 520);
   const height = Math.min(780, h / scale);
@@ -71,13 +71,29 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   const previous = new Int32Array(6);
   const arcs = new Uint8Array(36);
   const bloom = ctx.createRadialGradient(0, 0, 2, 0, 0, 32);
-  bloom.addColorStop(0, "#fffedea0");
-  bloom.addColorStop(1, "#ffd54200");
+  if (skin === 1) {
+    bloom.addColorStop(0, "#eef6ffa0");
+    bloom.addColorStop(1, "#9ec4ff00");
+  } else {
+    bloom.addColorStop(0, "#fffedea0");
+    bloom.addColorStop(1, "#ffd54200");
+  }
+  let glitter = 0;
   const rows = new Int32Array(6);
   const flips = new Float32Array(36);
   const gold = ctx.createLinearGradient(0, -32, 0, 32);
-  gold.addColorStop(0, "#fff695");
-  gold.addColorStop(1, "#ff992f");
+  if (skin === 1) {
+    gold.addColorStop(0, "#f7fbff");
+    gold.addColorStop(.45, "#c5d7ea");
+    gold.addColorStop(1, "#6d8eac");
+  } else if (skin === 2) {
+    gold.addColorStop(0, "#fffce8");
+    gold.addColorStop(.35, "#ffd24a");
+    gold.addColorStop(1, "#c47a10");
+  } else {
+    gold.addColorStop(0, "#fff695");
+    gold.addColorStop(1, "#ff992f");
+  }
   const off = ctx.createLinearGradient(0, -32, 0, 32);
   off.addColorStop(0, "#303b5c");
   off.addColorStop(1, "#1c233c");
@@ -180,6 +196,16 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     }
     pulse = Math.max(0, pulse - dt * 2);
     time += dt;
+    if (skin === 2 && n) {
+      glitter += dt;
+      if (glitter > 0.32) {
+        glitter = 0;
+        const on: number[] = [];
+        for (let i = 0; i < n * n; i++) if (rows[(i / n) | 0] & (1 << (i % n))) on.push(i);
+        const i = on.length ? on[Math.floor(Math.random() * on.length)] : Math.floor(Math.random() * n * n);
+        fx.burst(cx(i), cy(i), "#fff4c2", 2, 26);
+      }
+    }
     entrance = Math.max(0, entrance - dt * 3);
     backdrop(ctx, 360, height, time, theme, { level, pulse });
     if (combo.fever > 0) {
@@ -292,10 +318,10 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       ctx.save();
       ctx.translate(cx(i), cy(i));
       ctx.scale(size / 64, size / 64 * (.08 + .92 * Math.abs(Math.cos(Math.min(1, t / .24) * Math.PI))));
-      if (lit) box(-31, -31, 62, 62, 15, "#ffb24140");
-      box(-28, -26, 56, 56, 12, lit ? "#b85026" : "#101528");
+      if (lit) box(-31, -31, 62, 62, 15, skin === 1 ? "#c5d8ee40" : "#ffb24140");
+      box(-28, -26, 56, 56, 12, lit ? (skin === 1 ? "#2a3c52" : skin === 2 ? "#7a4e10" : "#b85026") : "#101528");
       box(-28, -29, 56, 56, 12, lit ? gold : off);
-      ctx.strokeStyle = lit ? "#fff6cb" : "#424d70";
+      ctx.strokeStyle = lit ? (skin === 1 ? "#f4fbff" : "#fff6cb") : "#424d70";
       ctx.lineWidth = 1.3;
       ctx.stroke();
       if (lit) {
@@ -303,7 +329,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
         dot(0, 0, 32, bloom);
         ctx.globalCompositeOperation = "source-over";
         dot(0, 0, 16, "#ffffff48");
-        dot(0, 0, 10, "#fff9de");
+        dot(0, 0, 10, skin === 1 ? "#ffffff" : "#fff9de");
       } else dot(0, 0, 5, "#485478");
       if (armed >= 0) {
         dot(-19, -19, 4, hues[armed]);

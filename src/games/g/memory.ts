@@ -19,7 +19,7 @@ const CFG = {
   hard: { look: -0.85, wait: 1.05, secPer: 1.7, penalty: 3, start: [0, 0, 0, 0], earn: (_p: number, s: number) => s % 4 === 0 },
 } as const;
 
-const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
+const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random, skin }) => {
   const events = new AbortController();
   const { signal } = events;
   const cfg = CFG[difficulty];
@@ -27,9 +27,26 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   const zen = mode === "zen", timed = mode === "timed";
   const faces = ["🐳", "🍓", "🌻", "🥝", "🐙", "🦊", "🌙", "🍄", "🦋", "💎", "🥑", "🌈", "🐸", "🚀", "🎸"];
   const back = ctx.createLinearGradient(-45, -45, 45, 45);
-  back.addColorStop(0, "#896cf6");
-  back.addColorStop(.45, "#5544ba");
-  back.addColorStop(1, "#332875");
+  if (skin === 1) {
+    back.addColorStop(0, "#f4f8ff");
+    back.addColorStop(.4, "#9eb8d4");
+    back.addColorStop(1, "#4d647c");
+  } else if (skin === 2) {
+    back.addColorStop(0, "#fff6c8");
+    back.addColorStop(.4, "#e8b84a");
+    back.addColorStop(1, "#8a5a10");
+  } else {
+    back.addColorStop(0, "#896cf6");
+    back.addColorStop(.45, "#5544ba");
+    back.addColorStop(1, "#332875");
+  }
+  const sheen = skin === 1 || skin === 2 ? ctx.createLinearGradient(-40, -42, 28, 8) : null;
+  if (sheen) {
+    sheen.addColorStop(0, "#ffffff00");
+    sheen.addColorStop(.45, skin === 1 ? "#ffffffcc" : "#fff4c0cc");
+    sheen.addColorStop(.62, "#ffffff00");
+  }
+  let glitter = 0;
   const front = ctx.createLinearGradient(0, -45, 0, 45);
   front.addColorStop(0, "#fffbe6");
   front.addColorStop(1, "#ffd49e");
@@ -234,11 +251,19 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       ctx.fillText(c.face, 0, 2);
       if (c.matched) text(ctx, "✓", 31, -29, 16, "#09665d", { weight: 900 });
     } else {
+      if (sheen) {
+        ctx.save();
+        rrect(ctx, -45, -45, 90, 90, 16);
+        ctx.clip();
+        ctx.fillStyle = sheen;
+        ctx.fillRect(-45, -45, 90, 90);
+        ctx.restore();
+      }
       ctx.rotate(Math.PI / 4);
       rrect(ctx, -23, -23, 46, 46, 8);
       ctx.stroke();
       ctx.rotate(-Math.PI / 4);
-      text(ctx, "✦", 0, 1, 36, "#e6dfff", { weight: 400 });
+      text(ctx, "✦", 0, 1, 36, skin === 1 ? "#f4fbff" : skin === 2 ? "#fff1a8" : "#e6dfff", { weight: 400 });
     }
     ctx.restore();
   }
@@ -297,6 +322,17 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       return;
     }
     const real = Math.max(0, Math.min(.05, (now - last) / 1000));
+    if (skin === 2 && deck.length) {
+      glitter += real;
+      if (glitter > 0.4) {
+        glitter = 0;
+        const closed = deck.flatMap((card, i) => card.turn < .5 && !card.matched ? [i] : []);
+        if (closed.length) {
+          const i = closed[Math.floor(Math.random() * closed.length)];
+          fx.burst(x(i), y(i), "#fff4c2", 2, 28);
+        }
+      }
+    }
     const dt = fx.step(real);
     last = now;
     pulse = Math.max(0, pulse - real);

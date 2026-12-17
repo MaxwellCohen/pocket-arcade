@@ -19,6 +19,13 @@ declare module "@pracht/core" {
         searchOutput: RouteSearchOutput<typeof import("./pages/play/[slug]")>;
         data: RouteLoaderData<typeof import("./pages/play/[slug]")>;
       };
+      "trophies": {
+        path: "/trophies";
+        params: Record<never, never>;
+        search: RouteSearchInput<typeof import("./pages/trophies")>;
+        searchOutput: RouteSearchOutput<typeof import("./pages/trophies")>;
+        data: RouteLoaderData<typeof import("./pages/trophies")>;
+      };
     };
     shells: {
       "pages": {

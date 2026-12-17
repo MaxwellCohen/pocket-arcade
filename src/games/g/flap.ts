@@ -18,7 +18,7 @@ const CFG = {
   hard: { gap: 186, minGap: 150, speed: 1.0, power: [13, 4], grace: 1.2, shield: 0, gust: 250, time: 45 },
 } as const;
 
-const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused, random }) => {
+const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused, random, skin }) => {
   const events = new AbortController();
   const { signal } = events;
   const cfg = CFG[difficulty];
@@ -50,7 +50,14 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     lastBuzzRank = buzzRank[kind];
     haptic(kind);
   }
-  let time = 0, distance = 0, playing = false, death = 0, crashed = false, deathMsg = "Flight over", squash = 0;
+  let time = 0, distance = 0, playing = false, death = 0, crashed = false, deathMsg = "Flight over", squash = 0, spark = -1;
+  const coat = skin === 1 ? "#d5e2f0" : skin === 2 ? "#f0c14a" : "#ffdd62";
+  const belly = skin === 1 ? "#f7fbff" : skin === 2 ? "#fff3c4" : "#fff1ae";
+  const wing = skin === 1 ? "#a8bdd4" : skin === 2 ? "#c98420" : "#ff964e";
+  const wingDeep = skin === 1 ? "#7e94b0" : skin === 2 ? "#8a5e12" : "#d56a42";
+  const beak = skin === 1 ? "#c5d4e4" : skin === 2 ? "#e09a28" : "#ff7d4b";
+  const wingHi = skin === 1 ? "#eef4fb" : skin === 2 ? "#ffe7a8" : "#ffc469";
+  const shade = skin === 1 ? "#b7c8dc" : skin === 2 ? "#d4921a" : "#e68345";
   let passed = 0, level = 1, streak = 0;
   let ready = 1.1, goShown = false;
   let timeLeft: number = cfg.time;
@@ -318,17 +325,18 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       oval(0, 0, 22, 22, "#366eb9");
     }
     ctx.scale(1 + squash, 1 - squash);
-    oval(14, 2, 9, 5, "#ff7d4b");
-    oval(0, 0, 16, 15, "#e68345");
-    oval(0, -2, 16, 14, "#ffdd62");
-    oval(0, 5, 11, 8, "#fff1ae");
+    oval(14, 2, 9, 5, beak);
+    oval(0, 0, 16, 15, shade);
+    oval(0, -2, 16, 14, coat);
+    if (skin) oval(-4, -6, 5, 3, "#ffffff88");
+    oval(0, 5, 11, 8, belly);
     oval(7, -5, 5, 6, "#fff");
     oval(8, -5, 2.6, 3.6, "#231b48");
     ctx.translate(-10, 0);
     ctx.rotate(playing ? velocity * 0.002 : Math.sin(time * 12) * 0.65);
-    oval(-4, 1, 11, 7, "#d56a42");
-    oval(-4, -1, 11, 6, "#ff964e");
-    oval(-7, -3, 5, 2, "#ffc469");
+    oval(-4, 1, 11, 7, wingDeep);
+    oval(-4, -1, 11, 6, wing);
+    oval(-7, -3, 5, 2, wingHi);
     ctx.restore();
   }
 
@@ -357,7 +365,13 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       ctx.globalAlpha = 1;
     }
     for (const gate of gates) drawGate(gate);
-    if (!crashed) bird();
+    if (!crashed) {
+      bird();
+      if (skin === 2) {
+        const mark = time * 8 | 0;
+        if (mark !== spark) { spark = mark; fx.burst(birdX - 14, playing ? y : 310, "#fff6c8", 3, 40); }
+      }
+    }
     fx.drawWorld(ctx);
     ctx.restore();
     const below = hud(ctx, 390, theme, {

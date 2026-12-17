@@ -53,7 +53,7 @@ const glyphs: Record<Drop, string> = {
   P: "P", S: "◈", B: "B", "Laser Lance": "↑", Wingmen: "‖", "Time Warp": "◷", Overdrive: "»", "Orbit Shield": "◎", "Score Magnet": "∪",
 };
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficulty, setScore, gameOver, isPaused, haptic, random, skin }) => {
   let lastHaptic = 0;
   const buzz = (kind: "tap" | "hit" | "big") => {
     const t = performance.now();
@@ -72,7 +72,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   let pointer = -1, lastX = 0, lastY = 0, tapped = -Infinity, tapX = 0, tapY = 0;
   let press = 0, travel = 0;
   let mode: "flight" | "clear" | "dead" = "flight";
-  let time = 0, elapsed = 0, stage = 1, wave = 0, speed = 1, banner = 0, ready = 1.1, warned = false;
+  let time = 0, elapsed = 0, stage = 1, wave = 0, speed = 1, banner = 0, ready = 1.1, warned = false, spark = -1;
   let px = 180, py = H * .8, lives = maxLives, invincible = 0, shield = false, level = 1, bombs = cfg.bombs;
   let cooldown = 0, salvo = 0, score = 0, kills = 0;
   let boss: Enemy | undefined;
@@ -582,13 +582,20 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   const armor = new Path2D("M-61 8 L-54 -17 L-40 -20 L-21 -6 L-39 1 Z M61 8 L54 -17 L40 -20 L21 -6 L39 1 Z M-15 10 L0 22 L15 10 L0 30 Z");
 
   function player(x: number, y: number, size: number) {
+    const hullC = skin === 1 ? "#eef3f8" : skin === 2 ? "#fff1c0" : "#eaffff";
+    const edgeC = skin === 1 ? "#b7c9de" : skin === 2 ? "#e0a030" : cyan;
+    const panelC = skin === 1 ? "#8ea4be" : skin === 2 ? "#c98420" : "#345de8";
+    const panelE = skin === 1 ? "#5a6e88" : skin === 2 ? "#6e4810" : "#12226e";
+    const eyeC = skin === 1 ? "#f4f8ff" : skin === 2 ? "#ffe08a" : cyan;
+    const jet = skin === 1 ? "#c5dff5" : skin === 2 ? "#ffd27a" : "#ff6551";
     c.save(); c.translate(x, y); c.scale(size, size);
     c.save(); c.translate(0, 10); c.scale(1, .78 + .22 * sin(time * 35)); c.translate(0, -10);
-    path(exhaust, "#ff6551", gold, 1.5);
+    path(exhaust, jet, skin === 2 ? "#fff6c8" : gold, 1.5);
     c.scale(.69, .86); path(exhaust, "#fff7af"); c.restore();
-    path(hull, "#eaffff", cyan, 1.3);
-    path(panels, "#345de8", "#12226e", .85);
-    disc(0, 0, 5.3, "#091235"); disc(0, 0, 3.2, cyan); disc(0, -1, 1.65, "white");
+    path(hull, hullC, edgeC, 1.3);
+    path(panels, panelC, panelE, .85);
+    disc(0, 0, 5.3, "#091235"); disc(0, 0, 3.2, eyeC); disc(0, -1, 1.65, "white");
+    if (skin) disc(-2, -8, 2.2, "#ffffffaa");
     if (shield) {
       disc(0, 0, 26, "#23ffc31c"); ring(0, 0, 26, mint, 1.6);
       ring(0, 0, 29, "#c1ffed", 2, time * 3, time * 3 + 1.2);
@@ -713,6 +720,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     if (lives) formationEffects();
     for (const e of enemies) enemy(e);
     effects();
+    if (skin === 2 && lives) {
+      const mark = time * 8 | 0;
+      if (mark !== spark) { spark = mark; fx.burst(px, py + 16, "#fff6c8", 3, 40); }
+    }
     fx.drawWorld(c);
     if (lives) {
       if (invincible > 0) c.globalAlpha = reducedMotion() ? .68 : Math.floor(time * 14) % 2 ? .5 : 1;

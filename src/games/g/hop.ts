@@ -18,7 +18,7 @@ const DIFF = {
   hard: { pow: 24, wide: -14, gap: 12, hazard: 1.65 },
 };
 
-const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, setScore, gameOver, isPaused, haptic, random }) => {
+const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, setScore, gameOver, isPaused, haptic, random, skin }) => {
   const D = DIFF[diff];
   const hardcore = mode === "hardcore";
   const race = mode === "race";
@@ -45,7 +45,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
     lastHaptic = t;
     haptic(kind);
   };
-  let frame = 0, last = performance.now(), time = 0;
+  let frame = 0, last = performance.now(), time = 0, spark = -1;
   const rand = random;
   const tau = Math.PI * 2;
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -389,14 +389,18 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
       dot(-19, 0, 6, "#ffe169");
       dot(19, 0, 6, "#ffe169");
     }
-    box(-18, -29, 36, 28, 13, "#76ed93");
-    box(-12, -14, 24, 12, 6, "#d9ffa8");
+    const hide = skin === 1 ? "#e4eef8" : skin === 2 ? "#f0c14a" : "#76ed93";
+    const tum = skin === 1 ? "#f7fbff" : skin === 2 ? "#fff3c4" : "#d9ffa8";
+    const feet = active.shoes ? boosts.shoes[2] : skin === 1 ? "#b7c8dc" : skin === 2 ? "#c98420" : "#51d6a4";
+    box(-18, -29, 36, 28, 13, hide);
+    box(-12, -14, 24, 12, 6, tum);
+    if (skin) box(-8, -24, 7, 4, 2, "#ffffff88");
     for (let side = -1; side <= 1; side += 2) {
-      dot(side * 10, -28, 9, "#76ed93");
+      dot(side * 10, -28, 9, hide);
       dot(side * 10, -28, 6, "#fff");
       dot(side * 10 + direction * 2, -28, 3.5, "#131b39");
       dot(side * 12, -18, 2.5, "#ff98a1");
-      box(side * 13 - 7, -6, 14, 7, 3, active.shoes ? boosts.shoes[2] : "#51d6a4");
+      box(side * 13 - 7, -6, 14, 7, 3, feet);
       if (active.shoes) text(ctx, "≋", side * 13, 3, 15, "#faff91");
     }
     ctx.strokeStyle = "#17354a";
@@ -417,6 +421,10 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
       }
       ctx.globalAlpha = 1;
       frog(x, screenY(y), 1);
+      if (skin === 2) {
+        const mark = time * 8 | 0;
+        if (mark !== spark) { spark = mark; fx.burst(x, screenY(y) - 16, "#fff6c8", 3, 36); }
+      }
       if (x < 25) frog(x + 360, screenY(y), 1);
       if (x > 335) frog(x - 360, screenY(y), 1);
     }

@@ -21,7 +21,7 @@ const CFG = {
 const DW = 384, DH = 596;
 const BX = 12, BY = 94, BOARD = 360, TOGGLE_Y = 466, TRAY_Y = 516;
 
-const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
+const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random, skin }) => {
   const events = new AbortController();
   const { signal } = events;
   const cfg = CFG[difficulty];
@@ -71,8 +71,17 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   let state: "playing" | "lost" | "clear" = "playing", endAt = 0;
   let chain: number[] = [], blast = 0, nextBlast = 0;
   const cover = ctx.createLinearGradient(0, 0, 0, BOARD);
-  cover.addColorStop(0, C.violet + "70");
-  cover.addColorStop(1, C.violet + "38");
+  if (skin === 1) {
+    cover.addColorStop(0, "#e7f1fb");
+    cover.addColorStop(1, "#6a849c");
+  } else if (skin === 2) {
+    cover.addColorStop(0, "#ffe9a8");
+    cover.addColorStop(1, "#c48a20");
+  } else {
+    cover.addColorStop(0, C.violet + "70");
+    cover.addColorStop(1, C.violet + "38");
+  }
+  let glitter = 0;
 
   function deal() {
     level++;
@@ -285,9 +294,9 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       const cx = xs(i), cy = ys(i), age = time - revealAt[i];
       if (age < 0) {
         cellBox(cx, cy, pressed === i ? C.violet + "a0" : cover);
-        if (flags.has(i)) cellBox(cx, cy, C.gold + "33");
+        if (flags.has(i)) cellBox(cx, cy, skin === 2 ? "#6a3c0844" : C.gold + "33");
         rrect(ctx, cx - size / 2 + 3, cy - size / 2 + 1, size - 6, 1.5, 1);
-        ctx.fillStyle = "#ffffff30";
+        ctx.fillStyle = skin === 1 ? "#ffffff99" : skin === 2 ? "#fff6c888" : "#ffffff30";
         ctx.fill();
         if (detector && mines.has(i)) {
           cellBox(cx, cy, C.bad + "bb");
@@ -295,7 +304,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
         } else if (flags.has(i)) {
           const t = Math.min(1, (time - planted[i]) / .34);
           const bounce = reduced ? 0 : Math.sin(t * Math.PI * 2) * (1 - t);
-          text(ctx, "⚑", cx, cy - bounce * 6, cell * (.63 + .22 * bounce), C.gold);
+          text(ctx, "⚑", cx, cy - bounce * 6, cell * (.63 + .22 * bounce), skin === 2 ? "#5a3208" : C.gold);
         }
         if (pressed === i) {
           rrect(ctx, cx - size / 2, cy + cell * .3 - 1.5, size * Math.min(1, (time - hold) / .4), 3, 1);
@@ -347,6 +356,18 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     }
     const real = Math.max(0, Math.min(.05, (now - last) / 1000));
     const dt = fx.step(real);
+    if (skin === 2 && state === "playing" && side) {
+      glitter += real;
+      if (glitter > 0.34) {
+        glitter = 0;
+        const covered: number[] = [];
+        for (let i = 0; i < side * side; i++) if (revealAt[i] > time) covered.push(i);
+        if (covered.length) {
+          const i = covered[Math.floor(Math.random() * covered.length)];
+          fx.burst(xs(i), ys(i), "#fff4c2", 2, 22);
+        }
+      }
+    }
     last = now;
     fever = Math.max(0, fever - dt);
     time += dt;

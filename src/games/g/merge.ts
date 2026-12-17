@@ -22,7 +22,7 @@ const CFG = {
 const DW = 384, DH = 548;
 const BX = 12, BY = 92, BOARD = 360, TRAY_Y = 464;
 
-const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
+const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random, skin }) => {
   const events = new AbortController();
   const { signal } = events;
   const cfg = CFG[difficulty];
@@ -32,8 +32,12 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   const cell = BOARD / N, cs = cell / 90;
   const scale = Math.min(w / DW, h / DH);
   const ox = w / 2 - (DW / 2) * scale, oy = h / 2 - (DH / 2) * scale;
-  const colors = ["", "#aeecff", "#57e6de", "#96ef9b", "#ffee86", "#ffbf66",
+  const classic = ["", "#aeecff", "#57e6de", "#96ef9b", "#ffee86", "#ffbf66",
     "#ff906e", "#ff76aa", "#e689ff", "#b299ff", "#7cafff", "#fffbe4"];
+  const ice = ["", "#eef6ff", "#c5dff2", "#9ec8e6", "#7eb0d8", "#6a9cc8", "#8fd0e4", "#c5d4ea", "#dce8f6", "#a8bdd2", "#7f9bb6", "#f7fbff"];
+  const golds = ["", "#fff8dc", "#ffe9a4", "#ffd56a", "#f0c14a", "#e8a820", "#d4922a", "#c98418", "#ffd98a", "#fff1c0", "#e8b84a", "#fffbe8"];
+  const colors = skin === 1 ? ice : skin === 2 ? golds : classic;
+  let glitter = 0;
   const board = Array<number>(N * N).fill(0);
   const x = (i: number) => BX + (i % N) * cell + cell / 2;
   const y = (i: number) => BY + Math.floor(i / N) * cell + cell / 2;
@@ -42,8 +46,8 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     const face = ctx.createLinearGradient(0, -41, 0, 41);
     if (i) {
       face.addColorStop(0, "#ffffff");
-      face.addColorStop(.12, color);
-      face.addColorStop(1, color + "cf");
+      face.addColorStop(skin ? .28 : .12, color);
+      face.addColorStop(1, skin === 1 ? "#31445c" : skin === 2 ? "#6e4810" : color + "cf");
     }
     return face;
   });
@@ -277,7 +281,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       ctx.globalCompositeOperation = "lighter";
       for (let j = 0; j < 8; j++) {
         const x = -35 + j * 10, tip = -50 - Math.sin(j * 5 + time * 8) * 6;
-        ctx.fillStyle = j % 2 ? "#ff9d38c0" : "#ff507abc";
+        ctx.fillStyle = skin === 1 ? (j % 2 ? "#b9dcffc0" : "#f4f8ffbc") : skin === 2 ? (j % 2 ? "#ffe08ac0" : "#fff6c0bc") : (j % 2 ? "#ff9d38c0" : "#ff507abc");
         ctx.beginPath();
         ctx.moveTo(x - 8, -34);
         ctx.quadraticCurveTo(x - 6, -42, x + 4, tip);
@@ -374,6 +378,17 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     }
     const real = Math.max(0, Math.min(.05, (now - last) / 1000));
     const dt = fx.step(real);
+    if (skin === 2) {
+      glitter += real;
+      if (glitter > 0.35) {
+        glitter = 0;
+        const filled = board.flatMap((n, i) => n ? [i] : []);
+        if (filled.length) {
+          const i = filled[Math.floor(Math.random() * filled.length)];
+          fx.burst(x(i), y(i), "#fff4c2", 2, 28);
+        }
+      }
+    }
     last = now;
     pulse = Math.max(0, pulse - real);
     fever = Math.max(0, fever - dt);

@@ -20,7 +20,7 @@ const CFG = {
 
 const DW = 324, DH = 456, BX = 12, BY = 96;
 
-const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
+const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random, skin: look }) => {
   const events = new AbortController();
   const { signal } = events;
   const cfg = CFG[difficulty];
@@ -44,7 +44,12 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     g.addColorStop(1, dark);
     return g;
   }
-  const coats = { mole: skin("#f4ac72", "#9a4b41"), gold: skin("#fff998", "#ff9c18"), bomb: skin("#ff7382", "#bd1448") };
+  const coats = {
+    mole: skin(look === 1 ? "#e8f4ff" : look === 2 ? "#ffe7a4" : "#f4ac72", look === 1 ? "#5e7f9c" : look === 2 ? "#b56a10" : "#9a4b41"),
+    gold: skin("#fff998", "#ff9c18"),
+    bomb: skin("#ff7382", "#bd1448"),
+  };
+  let glitter = 0;
   type Kind = keyof typeof coats;
   let kind: Kind = "mole";
   let score = 0, lives: number = cfg.lives, streak = 0, frenzy = 0, wave = 1;
@@ -192,12 +197,13 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       text(ctx, "×", 0, -1, 47, "#ffffff", { weight: 900 });
     } else {
       const gold = type === "gold";
-      const accent = gold ? "#fff8b6" : "#ffcea0";
+      const accent = gold ? "#fff8b6" : look === 1 ? "#f7fbff" : look === 2 ? "#fff3c8" : "#ffcea0";
       for (let s = -1; s <= 1; s += 2) {
-        oval(23 * s, -21, 10, 11, gold ? "#ffbd32" : "#c7694c");
+        oval(23 * s, -21, 10, 11, gold ? "#ffbd32" : look === 1 ? "#8eb4d0" : look === 2 ? "#e0a83a" : "#c7694c");
         oval(23 * s, -21, 6, 7, accent);
       }
       oval(0, 4, 33, 37, coats[type]);
+      if (look && !gold) oval(-10, -8, 12, 6, look === 1 ? "#ffffffa0" : "#fff8d8a0");
       oval(0, 13, 19, 14, accent);
       for (let s = -1; s <= 1; s += 2) {
         oval(13 * s, -6, 4, hit && playing ? 1 : 6, "#291a2b");
@@ -310,6 +316,13 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     pulse = Math.max(0, pulse - real);
     impact = Math.max(0, impact - dt);
     time += dt;
+    if (look === 2 && playing && kind !== "bomb" && hole >= 0) {
+      glitter += real;
+      if (glitter > 0.28) {
+        glitter = 0;
+        fx.burst(x(hole), y(hole) - 18, "#fff4c2", 2, 36);
+      }
+    }
     fx.danger = playing && !finish && (lives === 1 || limit - elapsed < 5) ? .8 : 0;
     if (finish) delay -= dt;
     else if (!playing) {

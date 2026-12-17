@@ -319,6 +319,22 @@ const PETALS = [
   { o: "#ffffff", i: "#ffd6ea" },
   { o: "#2bb8dd", i: "#a6ecfa" },
 ];
+const ICE_PETALS = [
+  { o: "#9ec4de", i: "#f4f8ff" },
+  { o: "#d5e4f2", i: "#ffffff" },
+  { o: "#6a98b8", i: "#c5d8ea" },
+  { o: "#b7c6e0", i: "#eef3ff" },
+  { o: "#e8f2ff", i: "#ffffff" },
+  { o: "#7eb0d0", i: "#d7e8f6" },
+];
+const GOLD_PETALS = [
+  { o: "#e8a018", i: "#ffe08a" },
+  { o: "#ffd24a", i: "#fff6c4" },
+  { o: "#c47a10", i: "#ffd98a" },
+  { o: "#fff1a8", i: "#fffef4" },
+  { o: "#f0b429", i: "#ffe9a0" },
+  { o: "#ffe9b0", i: "#fff8dc" },
+];
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const easeBack = (t: number) => {
@@ -330,7 +346,9 @@ const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60
 // ---------- Game ----------
 
 const start: StartGame = (api) => {
-  const { ctx, canvas, w, h, theme, mode, difficulty } = api;
+  const { ctx, canvas, w, h, theme, mode, difficulty, skin } = api;
+  const petals = skin === 1 ? ICE_PETALS : skin === 2 ? GOLD_PETALS : PETALS;
+  let glitter = 0;
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   const fx = new Fx();
   let lastHaptic = 0;
@@ -847,20 +865,26 @@ const start: StartGame = (api) => {
       }
       ctx.globalCompositeOperation = "lighter";
       const gl = ctx.createRadialGradient(0, 0, 0, 0, 0, s * 0.6 * p2);
-      gl.addColorStop(0, "#ffd96655");
-      gl.addColorStop(1, "#ffd96600");
+      gl.addColorStop(0, skin === 1 ? "#e8f4ff55" : "#ffd96655");
+      gl.addColorStop(1, skin === 1 ? "#e8f4ff00" : "#ffd96600");
       ctx.fillStyle = gl;
       ctx.beginPath();
       ctx.arc(0, 0, s * 0.6 * p2, 0, TAU);
       ctx.fill();
       ctx.globalCompositeOperation = "source-over";
       const cg = ctx.createRadialGradient(0, -s * 0.05, 0, 0, 0, s * 0.27 * p2);
-      cg.addColorStop(0, "#fff6c2");
-      cg.addColorStop(1, "#ffb830");
+      cg.addColorStop(0, skin === 1 ? "#ffffff" : "#fff6c2");
+      cg.addColorStop(1, skin === 1 ? "#b7cbe0" : "#ffb830");
       ctx.fillStyle = cg;
       ctx.beginPath();
       ctx.arc(0, 0, s * 0.26 * p2, 0, TAU);
       ctx.fill();
+      if (skin) {
+        ctx.fillStyle = skin === 1 ? "#ffffffcc" : "#fff8d8cc";
+        ctx.beginPath();
+        ctx.ellipse(-s * 0.08 * p2, -s * 0.1 * p2, Math.max(0.4, s * 0.07 * p2), Math.max(0.2, s * 0.035 * p2), -0.6, 0, TAU);
+        ctx.fill();
+      }
     }
     ctx.restore();
   }
@@ -898,7 +922,7 @@ const start: StartGame = (api) => {
         const a = time * 2 + (k * TAU) / 6;
         ctx.beginPath();
         ctx.arc(w / 2 + Math.cos(a) * 18, h / 2 + 4 + Math.sin(a) * 18, 4, 0, TAU);
-        ctx.fillStyle = PETALS[k % PETALS.length].o;
+        ctx.fillStyle = petals[k % PETALS.length].o;
         ctx.fill();
       }
       fx.drawOverlay(ctx, w, h);
@@ -982,7 +1006,7 @@ const start: StartGame = (api) => {
       let sc = 1;
       if (bump[i] >= 0) sc += 0.35 * Math.sin(clamp01(bump[i] / 0.7) * Math.PI);
       const wob = wig[i] > 0 ? Math.sin(time * 38) * 0.3 * Math.min(1, wig[i]) : conf[i] ? Math.sin(time * 9) * 0.04 : 0;
-      drawFlower(x, y, s, grow[i], time, i * 1.7, PETALS[(i * 5 + level) % PETALS.length], wob, sc);
+      drawFlower(x, y, s, grow[i], time, i * 1.7, petals[(i * 5 + level) % PETALS.length], wob, sc);
       if (conf[i]) {
         ctx.strokeStyle = C.bad;
         ctx.lineWidth = 2.5;
@@ -990,6 +1014,18 @@ const start: StartGame = (api) => {
         rrect(ctx, x - cs / 2 + 2, y - cs / 2 + 2, cs - 4, cs - 4, 8);
         ctx.stroke();
         ctx.globalAlpha = 1;
+      }
+    }
+    if (skin === 2) {
+      const slot = (time * 3) | 0;
+      if (slot !== glitter) {
+        glitter = slot;
+        const planted: number[] = [];
+        for (let i = 0; i < n * n; i++) if (st[i] === 2) planted.push(i);
+        if (planted.length) {
+          const i = planted[(Math.random() * planted.length) | 0];
+          fx.burst(cx(i), cy(i), "#fff4c2", 2, 24);
+        }
       }
     }
     if (hintCell >= 0) {
@@ -1075,7 +1111,7 @@ const start: StartGame = (api) => {
         const { i } = waveQ.shift()!;
         bump[i] = 0;
         const x = bx + ((i % n) + 0.5) * cs, y = by + (((i / n) | 0) + 0.5) * cs;
-        const pal = PETALS[(i * 5 + level) % PETALS.length];
+        const pal = petals[(i * 5 + level) % PETALS.length];
         fx.burst(x, y, pal.o, 18, 220);
         fx.burst(x, y, pal.i, 10, 150);
         fx.ring(x, y, "#ffd966", cs);

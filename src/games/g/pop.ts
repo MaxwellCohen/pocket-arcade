@@ -18,7 +18,7 @@ const DIFF = {
   hard: { lives: 2, speed: 1.9, spawn: 1.35, power: 28 },
 };
 
-const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
+const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random, skin }) => {
   const D = DIFF[difficulty];
   const scale = Math.min(w / 360, h / 480);
   const height = Math.min(780, h / scale);
@@ -35,7 +35,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   ctx.clip();
 
   const fx = new Fx();
-  let frame = 0, last = performance.now(), time = 0;
+  let frame = 0, last = performance.now(), time = 0, spark = -1;
   let lastHaptic = 0;
   const buzz = (k: "tap" | "hit" | "big") => {
     const t = performance.now();
@@ -144,7 +144,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
           l.y + (l.v - l.y) * i / 8 + Math.cos(i * 4) * 9);
       }
       ctx.lineTo(l.u, l.v);
-      ctx.strokeStyle = l.laser ? "#ff289a89" : "#8863ff90";
+      ctx.strokeStyle = l.laser ? "#ff289a89" : skin === 1 ? "#d5e6f8cc" : skin === 2 ? "#ffd56acc" : "#8863ff90";
       ctx.lineWidth = 8;
       ctx.stroke();
       ctx.lineWidth = 2;
@@ -381,6 +381,21 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       box(0, 0, 3, height, 1, boosts.laser[2]);
       box(357, 0, 3, height, 1, boosts.laser[2]);
       if (pointer >= 0) aura(lastX, lastY, boosts.laser[2], 9);
+    }
+    if (skin) {
+      const cx = lastY ? lastX : 180;
+      const cy = lastY ? lastY : height * 0.62;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(-0.7);
+      box(-3, -18, 6, 34, 3, skin === 1 ? "#d5e2f0" : "#f0c14a");
+      box(-2, -16, 2, 18, 1, "#ffffffbb");
+      dot(0, -20, 5, skin === 1 ? "#f7fbff" : "#fff6c8");
+      ctx.restore();
+      if (skin === 2) {
+        const mark = time * 8 | 0;
+        if (mark !== spark) { spark = mark; fx.burst(cx, cy, "#fff6c8", 3, 40); }
+      }
     }
   }
 

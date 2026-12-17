@@ -1,3 +1,4 @@
+import { looks, progress, recordRun, trophies } from "./trophies";
 import { dailyBest, dailyKey, dailyRandom, localDate, streak } from "./daily";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { getGame, loadGame, thumbUrl } from "../games/registry";
@@ -68,7 +69,18 @@ export function GamePlayer({
   const [newBest, setNewBest] = useState(false);
   const [over, setOver] = useState<string | null>(null);
   const [run, setRun] = useState(0);
-  const info = getGame(slug);
+  const info = getGame(slug)!;
+  const [skin, setSkin] = useState(0);
+  const [level, setLevel] = useState(0);
+  const [toast, setToast] = useState("");
+  const skinKey = `arcade:skin:${slug}`;
+  const awards = (p: ReturnType<typeof progress>) => [...p.global, ...trophies(info, p)];
+  const previous = useRef<boolean[]>([]);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(""), 2500);
+    return () => clearTimeout(timer);
+  }, [toast]);
   const [runs, setRuns] = useState(0);
   const [seconds, setSeconds] = useState(0);
   const started = useRef(0);
@@ -98,6 +110,14 @@ export function GamePlayer({
       if (!g) return setMissing(true);
       const date = new URLSearchParams(location.search).get("daily") === "1" ? localDate() : undefined;
       const saved = date ? {} : savedSettings(slug);
+      const data = progress();
+      previous.current = awards(data).map(t => t.earned);
+      const unlocked = info.unlock.filter(n => data.best[slug] >= n).length;
+      setLevel(unlocked);
+      try {
+        const selected = Number(localStorage.getItem(skinKey));
+        if (looks[selected] && selected <= unlocked) setSkin(selected);
+      } catch {}
       setGame(g);
       setSettings({
         date,
@@ -134,6 +154,7 @@ export function GamePlayer({
         if (localStorage.getItem(key) === null) localStorage.setItem(key, "0");
       } catch {}
     }
+    recordRun(slug, settings.mode, game.meta.modes.map(m => m.id), progress().days);
     setBest(readBest(slug, settings));
     const canvas = document.createElement("canvas");
     canvas.setAttribute("role", "img");
@@ -161,7 +182,7 @@ export function GamePlayer({
       isPaused: () => !!pausedRef.current,
       daily: !!settings.date,
       random: settings.date ? dailyRandom(`${settings.date}:${slug}`) : Math.random,
-      skin: 0,
+      skin,
       setScore: (s) => {
         if (ended) return;
         scoreRef.current = s;
@@ -179,6 +200,15 @@ export function GamePlayer({
           setNewBest(prev > 0 || scoreRef.current > 0);
           haptic("big");
         }
+        if (settings.difficulty === "hard" && /^(Match won!|You win!|All 33 pairs!|(?:All fields|Field) cleared!|All levels clear!|Solved in |Cleared in |Board filled!|2000 m in )/.test(msg ?? "")) {
+          try { localStorage.setItem("arcade:hardWin", "1"); } catch {}
+        }
+        const data = progress();
+        const current = awards(data);
+        const earned = current.filter((t, i) => t.earned && !previous.current[i]);
+        previous.current = current.map(t => t.earned);
+        setLevel(info.unlock.filter(n => data.best[slug] >= n).length);
+        setToast(earned.map(t => t.name).join(" · "));
         setOver(msg ?? "Game over");
       },
     });
@@ -218,6 +248,20 @@ export function GamePlayer({
     };
   }, [playing]);
 
+  useEffect(() => {
+    const keydown = (e: KeyboardEvent) => {
+      if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === "Escape" && playing && !over) setPause(pausedRef.current ? false : "paused");
+      if (e.key === "Enter" && settings && (!playing || over) &&
+          !(e.target instanceof Element && e.target.closest("button, a"))) {
+        e.preventDefault();
+        play();
+      }
+    };
+    window.addEventListener("keydown", keydown);
+    return () => window.removeEventListener("keydown", keydown);
+  }, [playing, over, settings]);
+
   const toMenu = () => {
     setPause(false);
     setPlaying(false);
@@ -237,6 +281,7 @@ export function GamePlayer({
 
   return (
     <div class="player" style={{ "--a": colors[0], "--b": colors[1] }}>
+      {toast && <div class="award-toast" role="status">🏆 {toast}</div>}
       <div class="bar">
         <a href="/" class="btn" aria-label="Back to all games">←</a>
         <span class="title">{name}</span>
@@ -290,6 +335,16 @@ export function GamePlayer({
                   {readBest(slug, settings) > 0 && <p class="best-line">Best: {readBest(slug, settings).toLocaleString()}</p>}
                 </>
               )}
+              <p class="label">Look</p>
+              <div class="seg">
+                {looks.map((look, i) => (
+                  <button key={look} disabled={i > level} aria-pressed={skin === i} class={skin === i ? "on" : ""} onClick={() => {
+                    setSkin(i);
+                    try { localStorage.setItem(skinKey, String(i)); } catch {}
+                  }}>{look}{i > level && " 🔒"}</button>
+                ))}
+              </div>
+              {level < 2 && <p class="mode-desc">Score {info.unlock.slice(level).map((n, i) => n.toLocaleString() + " for " + looks[level + i + 1]).join(" · ")}</p>}
               <button class="play-again" onClick={play}>Play</button>
             </div>
           </div>

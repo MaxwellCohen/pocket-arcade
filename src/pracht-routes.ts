@@ -11,6 +11,10 @@ export const routes = [
     id: "play-slug",
     path: "/play/:slug",
   },
+  {
+    id: "trophies",
+    path: "/trophies",
+  },
 ] as const satisfies readonly HrefRouteDefinition[];
 
 export const href = createHref(routes);

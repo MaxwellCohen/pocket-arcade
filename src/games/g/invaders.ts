@@ -17,7 +17,7 @@ const CFG = {
   hard: { lives: 2, speed: 1.42, fire: 0.46, shot: 1.42, drop: 1.5, dropChance: 0.1, grace: 0.8, bossHp: 1.45, aim: 0.65, descent: 24, cooldown: 0.28 },
 };
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused, random }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused, random, skin }) => {
   const cfg = CFG[difficulty];
   const maxLives = mode === "last" ? 1 : cfg.lives;
   // world is 360x600; world y=28 sits just under the shared HUD + power row
@@ -48,6 +48,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   let time = 0;
+  let spark = -1;
   let end = "";
   let outro = 0;
   let score = 0;
@@ -168,7 +169,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const drops: { x: number; y: number; kind: number }[] = [];
   const aliens: { x: number; y: number; row: number; hp: number; max: number; hit: number }[] = [];
   const blocks: { x: number; y: number; hp: number }[] = [];
-  const shipFill = gradient(-18, 32, "#fff", "#00bae9");
+  const shipFill = skin === 1 ? gradient(-18, 32, "#f7fbff", "#8ea4be") : skin === 2 ? gradient(-18, 32, "#fff4c4", "#e0971c") : gradient(-18, 32, "#fff", "#00bae9");
   const hull = gradient(-10, 22, "#ffffff88", "#00003840");
 
   const isBoss = () => mode === "boss" || wave % 5 === 0;
@@ -475,7 +476,9 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         c.stroke();
       }
       c.rotate(Math.max(-0.28, Math.min(0.28, (targetX - x) / 140)));
-      box(-4, 4, 8, 15 + Math.sin(time * 34) * 4, 4, "#ffb95b");
+      const flame = skin === 1 ? "#d4e8ff" : skin === 2 ? "#ffd98a" : "#ffb95b";
+      const canopy = missiles.left ? missiles.color : skin === 1 ? "#3e5674" : skin === 2 ? "#7a4f10" : "#244a9b";
+      box(-4, 4, 8, 15 + Math.sin(time * 34) * 4, 4, flame);
       c.fillStyle = shipFill;
       c.beginPath();
       c.moveTo(0, -19);
@@ -483,8 +486,17 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       c.lineTo(0, 7);
       c.lineTo(-17, 12);
       c.fill();
-      box(-3, -8, 6, 13, 3, missiles.left ? missiles.color : "#244a9b");
+      if (skin) {
+        c.globalAlpha = 0.55;
+        box(-7, -14, 4, 16, 2, "#fff");
+        c.globalAlpha = 1;
+      }
+      box(-3, -8, 6, 13, 3, canopy);
       if (spread.left) for (let side = -1; side <= 1; side += 2) disc(side * 11, 5, 3, spread.color);
+      if (skin === 2) {
+        const mark = time * 8 | 0;
+        if (mark !== spark) { spark = mark; fx.burst(x, 562, "#fff6c8", 3, 44); }
+      }
       c.restore();
     }
   }

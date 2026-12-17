@@ -16,9 +16,10 @@ const DIFF = {
   hard: { lives: 1, tempo: 1.16, rewardEvery: 4, revFrom: 8 },
 };
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random, skin }) => {
   const D = DIFF[difficulty];
-  const colors = [C.bad, C.good, C.warn, "#78aaff"];
+  const colors = skin === 1 ? ["#7ec8ea", "#f2f7ff", "#5b7fa3", "#c6b6ff"] : skin === 2 ? ["#fff4c2", "#ffbf3a", "#c98414", "#ffe08a"] : [C.bad, C.good, C.warn, "#78aaff"];
+  let glitter = 0;
   const symbols = ["▲", "●", "■", "◆"];
   const arrows = ["↑", "→", "←", "↓"];
   const scale = Math.min(w / 360, h / 540);
@@ -45,8 +46,14 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   };
   const pads = colors.map(color => {
     const g = c.createLinearGradient(0, -75, 0, 75);
-    g.addColorStop(0, color + "80");
-    g.addColorStop(1, color + "26");
+    if (skin) {
+      g.addColorStop(0, "#ffffff");
+      g.addColorStop(.38, color);
+      g.addColorStop(1, skin === 1 ? "#24364c" : "#6a4010");
+    } else {
+      g.addColorStop(0, color + "80");
+      g.addColorStop(1, color + "26");
+    }
     return g;
   });
 
@@ -207,8 +214,9 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         c.restore();
       }
       const ink = glow > .45 ? C.bg : color;
-      text(c, symbols[i], 0, -3, 55, ink);
-      text(c, arrows[i], 0, 51, 18, ink);
+      const metal = skin && glow <= .45;
+      text(c, symbols[i], 0, -3, 55, metal ? (skin === 1 ? "#1c2838" : "#4a2e08") : ink);
+      text(c, arrows[i], 0, 51, 18, metal ? "#f7fbff" : ink);
       if (rings[i] > 0) {
         c.globalCompositeOperation = "lighter";
         c.globalAlpha = rings[i] * 1.65;
@@ -263,6 +271,14 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     const elapsed = Math.min(.05, (now - last) / 1000);
     last = now;
     const dt = fx.step(elapsed);
+    if (skin === 2) {
+      glitter += dt;
+      if (glitter > 0.3) {
+        glitter = 0;
+        const i = Math.floor(Math.random() * 4);
+        fx.burst(x(i), y(i), "#fff4c2", 2, 30);
+      }
+    }
     notify -= dt; saving -= dt; impact -= dt;
     combo.tick(dt);
     time += dt;

@@ -19,7 +19,7 @@ const DIFF = {
   hard: { charges: [1, 1, 0, 0], par: .8, scramble: 1.15, freeze: 8, ghost: 5, clock: 85, bonus: 16 },
 };
 
-const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
+const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random, skin }) => {
   const D = DIFF[difficulty];
   const scale = Math.min(w / 360, h / 520);
   const height = Math.min(780, h / scale);
@@ -43,7 +43,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     lastHaptic = t;
     haptic(kind);
   };
-  let frame = 0, last = performance.now(), time = 0, pulse = 0, fever = 0;
+  let frame = 0, last = performance.now(), time = 0, pulse = 0, fever = 0, glitter = 0;
   let over = false, ending = 0;
   const rand = random;
   const tau = Math.PI * 2;
@@ -155,6 +155,14 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     fever = Math.max(0, fever - dt);
     time += dt;
     entrance = Math.max(0, entrance - dt * 3);
+    if (skin === 2 && n) {
+      glitter += dt;
+      if (glitter > 0.34) {
+        glitter = 0;
+        const i = Math.floor(Math.random() * n * n);
+        if (tiles[i]) fx.burst(cx(i), cy(i), "#fff4c2", 2, 24);
+      }
+    }
     backdrop(ctx, 360, height, time, theme, { level, pulse });
     if (fever > 0) {
       ctx.fillStyle = "#ff568e24";
@@ -243,8 +251,20 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       if (v === i + 1) marked.add(v);
       const hue = 173 + ((v - 1) % n + 2 * Math.floor((v - 1) / n)) * 48 / (n - 1);
       const g = ctx.createLinearGradient(-size / 2, -size / 2, size / 2, size / 2);
-      g.addColorStop(0, "hsl(" + hue + " 95% 81%)");
-      g.addColorStop(1, "hsl(" + (hue + 18) + " 88% 65%)");
+      if (skin === 1) {
+        const h = 200 + (v * 17) % 36;
+        g.addColorStop(0, "#f5f9ff");
+        g.addColorStop(.4, "hsl(" + h + " 35% 78%)");
+        g.addColorStop(1, "hsl(" + h + " 28% 52%)");
+      } else if (skin === 2) {
+        const h = 38 + (v * 11) % 18;
+        g.addColorStop(0, "#fff8e4");
+        g.addColorStop(.35, "hsl(" + h + " 92% 64%)");
+        g.addColorStop(1, "hsl(" + h + " 78% 40%)");
+      } else {
+        g.addColorStop(0, "hsl(" + hue + " 95% 81%)");
+        g.addColorStop(1, "hsl(" + (hue + 18) + " 88% 65%)");
+      }
       colors[v] = g;
     });
   }

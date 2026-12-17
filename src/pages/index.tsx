@@ -20,7 +20,7 @@ function DailyChallenge() {
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
   }, []);
-  if (!now) return null;
+  if (!now) return <div class="daily" aria-hidden="true" />;
   const date = localDate(now);
   const game = games[(Date.parse(date) / 86400000) % games.length];
   const left = Math.ceil((new Date(now).setHours(24, 0, 0, 0) - now.getTime()) / 1000);
@@ -28,7 +28,7 @@ function DailyChallenge() {
     .map((n) => String(n).padStart(2, "0")).join(":");
   return (
     <a class="daily" href={`/play/${game.slug}?daily=1`}>
-      <span class="mini-art"><img src={thumbUrl(game.slug)!} alt="" /></span>
+      <span class="mini-art"><img src={thumbUrl(game.slug)!} alt="" width={360} height={450} loading="lazy" decoding="async" /></span>
       <span>
         <span class="kicker">Daily Challenge</span>
         <strong>{game.name}</strong>
@@ -44,7 +44,7 @@ function Card({ g, i, best }: { g: GameInfo; i: number; best?: number }) {
     <li style={{ "--a": g.colors[0], "--b": g.colors[1], "--i": i }}>
       <a href={`/play/${g.slug}`} class="card">
         <span class="art">
-          {thumbUrl(g.slug) ? <img class="shot" src={thumbUrl(g.slug)!} alt="" loading={i < 6 ? "eager" : "lazy"} /> : <span class="emoji">{g.emoji}</span>}
+          {thumbUrl(g.slug) ? <img class="shot" src={thumbUrl(g.slug)!} alt="" width={360} height={450} loading="lazy" decoding="async" /> : <span class="emoji">{g.emoji}</span>}
           {g.isNew && <span class="tag">NEW</span>}
           {best ? <span class="best-badge">★ {best.toLocaleString()}</span> : null}
         </span>
@@ -83,7 +83,7 @@ export function Component() {
       <div class="sky" aria-hidden="true" />
       <header class="hero">
         <h1>Pocket<span>Arcade</span></h1>
-        <p>{games.length} games · tap to play</p>
+        <p>{games.length} games · tap to play · <a class="trophy-link" href="/trophies">🏆 Trophies</a></p>
       </header>
 
       <a href={`/play/${featured.slug}`} class="feature" style={{ "--a": featured.colors[0], "--b": featured.colors[1] }}>
@@ -93,26 +93,24 @@ export function Component() {
           <span class="feature-blurb">{featured.blurb}</span>
           <span class="feature-cta">{recent.length ? "Continue" : "Play now"}</span>
         </div>
-        {thumbUrl(featured.slug) ? <img class="feature-shot" src={thumbUrl(featured.slug)!} alt="" /> : <span class="feature-emoji">{featured.emoji}</span>}
+        {thumbUrl(featured.slug) ? <img class="feature-shot" src={thumbUrl(featured.slug)!} alt="" width={360} height={450} loading="lazy" decoding="async" /> : <span class="feature-emoji">{featured.emoji}</span>}
       </a>
 
       <DailyChallenge />
 
-      {recent.length > 0 && (
         <section>
-          <h2 class="section">Jump back in</h2>
+          <h2 class="section">{recent.length ? "Jump back in" : "Quick picks"}</h2>
           <ul class="recent">
-            {recent.map((g) => (
+            {(recent.length ? recent : games.slice(0, 8)).map((g) => (
               <li key={g.slug} style={{ "--a": g.colors[0], "--b": g.colors[1] }}>
                 <a href={`/play/${g.slug}`} class="mini">
-                  <span class="mini-art">{thumbUrl(g.slug) ? <img src={thumbUrl(g.slug)!} alt="" /> : g.emoji}</span>
+                  <span class="mini-art">{thumbUrl(g.slug) ? <img src={thumbUrl(g.slug)!} alt="" width={360} height={450} loading="lazy" decoding="async" /> : g.emoji}</span>
                   <span class="mini-name">{g.name}</span>
                 </a>
               </li>
             ))}
           </ul>
         </section>
-      )}
 
       <div class="filters" role="group" aria-label="Filter games">
         {[{ id: "all" as const, name: "All" }, ...categories].map((c) => (

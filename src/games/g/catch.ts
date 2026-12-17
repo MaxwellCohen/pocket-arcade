@@ -18,7 +18,7 @@ const DIFF = {
   hard: { lives: 2, speed: 1.32, spawn: 1.22, bomb: 1.75, power: 26, basket: .78 },
 };
 
-const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
+const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random, skin }) => {
   const D = DIFF[difficulty];
   const scale = Math.min(w / 360, h / 480);
   const height = Math.min(780, h / scale);
@@ -35,7 +35,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   ctx.clip();
 
   const fx = new Fx();
-  let frame = 0, last = performance.now(), time = 0;
+  let frame = 0, last = performance.now(), time = 0, spark = -1;
   let lastHaptic = 0;
   const buzz = (k: "tap" | "hit" | "big") => {
     const t = performance.now();
@@ -112,8 +112,16 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   let x = 180, target = 180, lives = classic ? D.lives : 0, squash = 0;
   let nextPower = 3 * D.power / 15, powerIndex = Math.floor(rand() * 5), rainDrop = 0, shock = 0, explosion = 0;
   const weave = ctx.createLinearGradient(0, 0, 0, 34);
-  weave.addColorStop(0, "#ffad55");
-  weave.addColorStop(1, "#be513a");
+  if (skin === 1) {
+    weave.addColorStop(0, "#f4f8ff");
+    weave.addColorStop(1, "#8ea4be");
+  } else if (skin === 2) {
+    weave.addColorStop(0, "#ffe7a8");
+    weave.addColorStop(1, "#b87a16");
+  } else {
+    weave.addColorStop(0, "#ffad55");
+    weave.addColorStop(1, "#be513a");
+  }
 
   let ending = "", delay = 0, score = 0, wave = 1;
 
@@ -337,9 +345,12 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     }
     ctx.translate(0, -32);
     box(-37, 0, 74, 33, 13, weave);
-    for (let i = -2; i <= 2; i++) box(i * 12 - 2, 7, 5, 20, 2, "#ffd080");
-    box(-42, -5, 84, 12, 6, active.wide ? boosts.wide[2] : active.double ? boosts.double[2] : "#ffb644");
-    box(-39, -4, 78, 4, 2, "#ffecae");
+    const stripe = skin === 1 ? "#d7e4f2" : skin === 2 ? "#7a4e0c" : "#ffd080";
+    const lip = active.wide ? boosts.wide[2] : active.double ? boosts.double[2] : skin === 1 ? "#e7eef8" : skin === 2 ? "#ffe08a" : "#ffb644";
+    const shine = skin === 1 ? "#ffffff" : skin === 2 ? "#fff6c8" : "#ffecae";
+    for (let i = -2; i <= 2; i++) box(i * 12 - 2, 7, 5, 20, 2, stripe);
+    box(-42, -5, 84, 12, 6, lip);
+    box(-39, -4, 78, 4, 2, shine);
     ctx.restore();
   }
 
@@ -365,6 +376,10 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     }
     basket(x - offset());
     if (active.double) basket(x + offset());
+    if (skin === 2) {
+      const mark = time * 8 | 0;
+      if (mark !== spark) { spark = mark; fx.burst(x - offset(), rim - 8, "#fff6c8", 3, 40); }
+    }
   }
 
   let pointer: number | null = null, direction = 0;

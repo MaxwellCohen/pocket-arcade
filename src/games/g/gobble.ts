@@ -17,7 +17,7 @@ const CFG = {
   hard: { delay: 0.12, minDelay: 0.1, walls: 6, maxWalls: 60, bonus: 1.7, expiry: 4.5, time: 28 },
 };
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused, random }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused, random, skin }) => {
   const cfg = CFG[difficulty];
   // board is 360x520 at world y 40..560; sits under the shared HUD + power row
   const HUD_BOTTOM = 90;
@@ -47,6 +47,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   let time = 0;
+  let spark = -1;
   let timeLeft = cfg.time;
   let end = "";
   let outro = 0;
@@ -140,7 +141,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let progress = 0;
   let anchor: PointerEvent | undefined;
   const tiles = gradient(40, 520, "#152d3c", "#151731");
-  const scales = Array.from({ length: 24 }, (_, i) => "hsl(" + (82 + 5 * i) + " 85% 62%)");
+  const scales = skin === 1
+    ? Array.from({ length: 24 }, (_, i) => "hsl(" + (206 + i * 2) + " 16% " + (58 + (i % 5)) + "%)")
+    : skin === 2
+      ? Array.from({ length: 24 }, (_, i) => "hsl(" + (36 + i) + " 82% " + (48 + (i % 4) * 2) + "%)")
+      : Array.from({ length: 24 }, (_, i) => "hsl(" + (82 + 5 * i) + " 85% 62%)");
   const berry = gradient(-9, 18, "#ffb5ac", "#fb3268");
 
   function turn(next: number) {
@@ -354,7 +359,12 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     disc(x, y, radius + 3, tint);
     c.globalAlpha = ghost.left ? (i ? 0.38 : 0.68) : 1;
     disc(x, y, radius, tint);
+    if (!i && skin) disc(x - 3, y - 4, 3.2, "#ffffff73");
     c.globalAlpha = 1;
+    if (!i && skin === 2) {
+      const mark = time * 8 | 0;
+      if (mark !== spark) { spark = mark; fx.burst(x, y, "#fff6c8", 3, 36); }
+    }
     if (!i && magnet.left) {
       c.beginPath();
       c.arc(x, y, 16 + Math.sin(time * 8) * 2, 0, 6.29);

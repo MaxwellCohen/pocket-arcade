@@ -40,6 +40,8 @@ type Gem = { color: number; power?: Power };
 type Phase = "idle" | "swap" | "return" | "clear" | "drop" | "shuffle" | "finish";
 
 const colors = ["#ff4072", "#25dfff", "#ffd33c", "#28eda4", "#bb72ff", "#ff8338", "#729aff"];
+const ICE = ["#ff9db5", "#9be9ff", "#ffe9a0", "#9ff5d3", "#dcb8ff", "#ffbf96", "#b8ccff"];
+const GOLD_GEMS = ["#e0115f", "#0f82e8", "#ffc61a", "#08b86b", "#9b30ff", "#ff6a00", "#3d5afe"];
 const cell = 42;
 const size = cell * 8;
 const x = (i: number) => (i % 8 + 0.5) * cell;
@@ -47,7 +49,7 @@ const y = (i: number) => ((i >> 3) + 0.5) * cell;
 const clamp = (t: number) => Math.max(0, Math.min(1, t));
 const ease = (t: number) => t * t * (3 - 2 * t);
 
-function sprite(color: string, index: number) {
+function sprite(color: string, index: number, metal?: { dark: string; palette: readonly string[] }) {
   const image = document.createElement("canvas");
   image.width = image.height = 132;
   const g = image.getContext("2d")!;
@@ -67,10 +69,11 @@ function sprite(color: string, index: number) {
     g.closePath();
   }
 
+  const palette = metal?.palette ?? colors;
   const face = g.createLinearGradient(-6, -17, 6, 17);
   face.addColorStop(0, "#ffffff");
   face.addColorStop(0.34, color);
-  face.addColorStop(1, "#362056");
+  face.addColorStop(1, metal?.dark ?? "#362056");
   path(1);
   g.shadowColor = color + "88";
   g.shadowBlur = 12;
@@ -86,7 +89,7 @@ function sprite(color: string, index: number) {
     g.lineTo(bx * 0.59, by * 0.59);
     g.lineTo(ax * 0.59, ay * 0.59);
     g.closePath();
-    g.fillStyle = prism ? colors[k % colors.length] :
+    g.fillStyle = prism ? palette[k % palette.length] :
       ["#ffffff77", "#ffffff20", "#120a4740", "#ffffff33"][k % 4];
     g.fill();
   }
@@ -104,10 +107,16 @@ function sprite(color: string, index: number) {
   g.beginPath();
   g.ellipse(-4, -6, 3.2, 1.3, -0.62, 0, Math.PI * 2);
   g.fill();
+  if (metal) {
+    g.fillStyle = "#ffffffd0";
+    g.beginPath();
+    g.ellipse(-7, -11, 2.2, 0.7, -0.5, 0, Math.PI * 2);
+    g.fill();
+  }
   return image;
 }
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused, random }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused, random, skin }) => {
   const pick = (n: number) => Math.floor(random() * n);
   // Bolt kink and fallback spark color are draw-only; keep them off the seeded stream.
   const spark = (n: number) => Math.floor(Math.random() * n);
@@ -116,7 +125,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const fx = new Fx();
   const fever = new Combo(1e9, 3, 5);
   const controls = new AbortController();
-  const images = [...colors, "#fffaff"].map(sprite);
+  const gemColors = skin === 1 ? ICE : skin === 2 ? GOLD_GEMS : colors;
+  const metal = skin === 1 || skin === 2 ? { dark: skin === 1 ? "#243044" : "#6a3c08", palette: gemColors } : undefined;
+  const images = [...gemColors, "#fffaff"].map((color, index) => sprite(color, index, metal));
+  let glitter = 0;
   const board: Gem[] = [];
   const falls = new Uint8Array(64);
   const hit = new Set<number>();
@@ -294,7 +306,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   function pop(i: number, count: number, tint?: string) {
-    fx.burst(x(i), y(i), tint ?? colors[board[i].color] ?? colors[spark(colors.length)], count, 170);
+    fx.burst(x(i), y(i), tint ?? gemColors[board[i].color] ?? gemColors[spark(gemColors.length)], count, 170);
   }
 
   function announce(name: string, tint: string, i: number) {
@@ -1053,6 +1065,14 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     const real = Math.max(0, Math.min(0.05, (now - last) / 1000));
     last = now;
     update(fx.step(real));
+    if (skin === 2) {
+      glitter += real;
+      if (glitter > 0.42) {
+        glitter = 0;
+        const i = Math.floor(Math.random() * 64);
+        fx.burst(x(i), y(i), "#fff4c2", 2, 30);
+      }
+    }
     draw();
     if (phase === "finish" && progress >= 1) {
       stop();

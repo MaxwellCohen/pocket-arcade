@@ -19,7 +19,7 @@ const WIN = 7;
 const OY = 56; // court offset below the HUD
 const LH = 656; // logical height
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random, skin }) => {
   const D = DIFF[difficulty];
   const survival = mode === "survival", chaos = mode === "chaos";
   const scale = Math.min(w / 360, h / LH), left = (w - 360 * scale) / 2, top = (h - LH * scale) / 2;
@@ -52,7 +52,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let player = 180, target = 180, cpu = 180, points = 0, opponent = 0, score = 0, hits = 0, lives = D.lives;
   let level = 1, radius = baseR, pickup = -1, power = 0, px = 0;
   let bottomHit = 0, topHit = 0;
-  let time = 0, last = performance.now(), frame = 0, delay = 0, pointer = -1, pulse = 0;
+  let time = 0, last = performance.now(), frame = 0, delay = 0, pointer = -1, pulse = 0, spark = -1;
   let intro = true, finished = false, result = "";
 
   function addScore(n: number) {
@@ -259,7 +259,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     c.fillStyle = "#bdc9ff52";
     for (let i = 4; i < 360; i += 16) c.fillRect(i, 299, 8, 2);
     paddle(cpu, 43, cpuRadius(), topHit, shrink > 0 ? colors[7] : coral);
-    paddle(player, 547, radius, bottomHit, timers[6] ? colors[6] : timers[0] ? gold : aqua);
+    paddle(player, 547, radius, bottomHit, timers[6] ? colors[6] : timers[0] ? gold : skin === 1 ? "#d7e6f6" : skin === 2 ? "#f0c14a" : aqua);
     if (timers[5]) {
       c.fillStyle = colors[5] + "40"; c.fillRect(0, 561, 360, 10);
       c.fillStyle = colors[5]; c.fillRect(0, 565, 360, 3);
@@ -296,6 +296,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       disc(b.x, b.y, 8, "#fff");
       c.globalAlpha = 1;
       c.globalCompositeOperation = "source-over";
+    }
+    if (skin === 2) {
+      const mark = time * 8 | 0;
+      if (mark !== spark) { spark = mark; fx.burst(player, 547, "#fff6c8", 3, 36); }
     }
     fx.drawWorld(c);
     c.restore();

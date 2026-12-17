@@ -17,7 +17,7 @@ const DIFF = {
 };
 const RUSH_TIME = 60;
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random, skin }) => {
   const D = DIFF[difficulty];
   const night = mode === "night", rush = mode === "coins";
   const scale = Math.min(w / 390, h / 315);
@@ -55,7 +55,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let score = 0, bonus = 0, coins = 0;
   let pickup = 0, smoke = 0, danger = 0, lives = D.lives;
   let nextPower = 2, power = 0, travelScore = 0, timeLeft = RUSH_TIME, inv = 0;
-  let altitude = 0, velocity = 0, jumps = 0, buffered = 0, slide = 0, squash = 0;
+  let altitude = 0, velocity = 0, jumps = 0, buffered = 0, slide = 0, squash = 0, spark = -1;
   let time = 0, last = performance.now(), frame = 0, dust = 0, pointer = -1, fingerY = 0;
   let ready = 1.15, goShown = false, finish = 0, finishMsg = "";
   let death = 0, fell = false, speed = 215 * D.speed, lastHaptic = 0;
@@ -343,15 +343,21 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       rect(-7, -11, 14, 18, 3, timers[0] ? colors[0] : colors[4]);
       c.restore();
     }
+    const torso = timers[2] ? colors[2] : timers[4] ? colors[4] : skin === 1 ? "#d7e4f2" : skin === 2 ? "#e8b84a" : mint;
+    const lead = skin === 1 ? "#eef3f8" : skin === 2 ? "#fff1b8" : mint;
+    const back = skin === 1 ? "#a8bdd2" : skin === 2 ? "#a86e16" : "#40b7bf";
+    const scarf = skin === 1 ? "#f7fbff" : skin === 2 ? "#fff6d0" : pink;
+    const arm = skin === 1 ? "#c5d4e4" : skin === 2 ? "#d4921a" : "#36b5be";
     for (let i = -1; i <= 1; i += 2) {
-      rect(i * (5 + 7 * stride) - 4, -11 - Math.max(0, i * stride * 4), 9, 11, 3, i === 1 ? mint : "#40b7bf");
+      rect(i * (5 + 7 * stride) - 4, -11 - Math.max(0, i * stride * 4), 9, 11, 3, i === 1 ? lead : back);
     }
     c.translate(0, altitude ? 0 : -Math.abs(stride) * 2);
-    rect(-27, -22 + stride * 2, 23, 5, 2, pink);
-    rect(-13, -35, 28, 27, 8, timers[2] ? colors[2] : timers[4] ? colors[4] : mint);
+    rect(-27, -22 + stride * 2, 23, 5, 2, scarf);
+    rect(-13, -35, 28, 27, 8, torso);
+    if (skin && !timers[2] && !timers[4]) rect(-4, -33, 8, 4, 2, "#ffffff77");
     rect(-5, -30, 21, 13, 5, "#151933");
     rect(6, -27, 6, 6, 2, "#fff");
-    rect(-15 - stride * 4, -18, 10, 8, 4, "#36b5be");
+    rect(-15 - stride * 4, -18, 10, 8, 4, arm);
     c.restore();
   }
 
@@ -402,6 +408,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (!night) drawItems();
     if (timers[4]) for (let j = 4; j >= 1; j--) runner(offset - j * 8, j);
     runner(offset);
+    if (skin === 2 && !death) {
+      const mark = time * 8 | 0;
+      if (mark !== spark) { spark = mark; fx.burst(68, ground - altitude - 22, "#fff6c8", 3, 40); }
+    }
     if (night) {
       const R = D.lamp * (1 + Math.sin(time * 9) * .02);
       const cy = ground - altitude - 22;

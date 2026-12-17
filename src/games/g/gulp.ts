@@ -63,7 +63,7 @@ const dist2 = (a: Point, b: Point) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
 const bigger = (a: Orb, b: Orb) => a.mass * 10 >= b.mass * 11;
 const radius = (mass: number) => 5.2 * Math.min(mass, 800) ** 0.4 + 18 * Math.log(Math.max(1, mass / 800));
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficulty, setScore, gameOver, isPaused, haptic, random: rng }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficulty, setScore, gameOver, isPaused, haptic, random: rng, skin }) => {
   const random = (a: number, b: number) => a + rng() * (b - a);
   const glitter = (a: number, b: number) => a + Math.random() * (b - a);
   let lastHaptic = 0;
@@ -96,7 +96,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     x: glitter(0, width), y: glitter(0, height), color: i % 2 ? "#7025ef29" : "#1454ba33", r: glitter(180, 420),
   }));
   const camera = { ...mid };
-  let zoom = unit, time = 0, death = 0, nextWave = 0, ready = 1.1, ended = false, endMsg = "Absorbed!", timeLeft = TIMED;
+  let zoom = unit, time = 0, death = 0, nextWave = 0, ready = 1.1, ended = false, endMsg = "Absorbed!", timeLeft = TIMED, spark = -1;
   let dashRect: Rect | undefined;
   const active: Record<Power, number> = { Surge: 0, Magnet: 0, Shield: 0, Split: 0, "Spike Shell": 0, Vortex: 0, Ghost: 0, "Mass Bomb": 0 };
   const clone = { ...mid };
@@ -567,13 +567,15 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   function body(b: Orb, x: number, y: number, r: number, hero = false) {
     const player = b === me, threat = !player && bigger(b, me), prey = !player && bigger(me, b);
     const beat = Math.sin(time * 4 + b.phase);
-    const rim = player ? cyan : threat ? red : prey ? green : "#c2bcef";
+    const rim = player ? (skin === 1 ? "#e8eef6" : skin === 2 ? "#ffd56a" : cyan) : threat ? red : prey ? green : "#c2bcef";
     c.save();
     c.translate(x, y);
     halo(0, 0, r * 1.95, rim + (player ? "aa" : "73"));
     if (threat) ring(0, 0, r + 6 + beat * 2, red + "b0", 2.5);
-    const sprite = blobFill(player ? "you" : b.color, player
-      ? [[0, "#e1ffff"], [0.35, b.color], [0.78, "#3271fd"], [1, "#9955ff"]]
+    const sprite = blobFill(player ? (skin === 1 ? "you-silver" : skin === 2 ? "you-gold" : "you") : b.color, player
+      ? skin === 1 ? [[0, "#ffffff"], [0.35, "#d7e4f2"], [0.78, "#8ea4be"], [1, "#5c7090"]]
+      : skin === 2 ? [[0, "#fff8dc"], [0.35, "#ffe08a"], [0.78, "#e0971a"], [1, "#7a5010"]]
+      : [[0, "#e1ffff"], [0.35, b.color], [0.78, "#3271fd"], [1, "#9955ff"]]
       : [[0, "#ffffff"], [0.35, b.color], [0.78, b.color + "ab"], [1, "#221252"]]);
     blobPath(r, b.phase);
     c.save();
@@ -638,7 +640,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     }
     for (const t of trail) if (t.life > 0) {
       c.globalAlpha = t.life;
-      disc(t.x, t.y, me.r * (.65 + t.life), active.Surge ? powers.Surge : cyan);
+      disc(t.x, t.y, me.r * (.65 + t.life), active.Surge ? powers.Surge : skin === 2 ? "#ffd56a" : skin === 1 ? "#d7e6f6" : cyan);
     }
     c.translate(me.x, me.y);
     c.globalAlpha = 1;
@@ -698,9 +700,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
           c.globalAlpha = .54; ring(me.x, me.y, r + 4, powers.Ghost, 4);
         }
         body(me, me.x, me.y, r);
+        if (skin === 2 && !death) {
+          const mark = time * 8 | 0;
+          if (mark !== spark) { spark = mark; fx.burst(me.x, me.y, "#fff6c8", 3, 36); }
+        }
         c.globalAlpha = 1;
         ring(me.x, me.y, r + 8, "#ffffff35", 2);
-        ring(me.x, me.y, r + 8, cooldown > 0 ? "#fff" : cyan + "bd", 2, 1 - Math.max(0, cooldown) / recharge);
+        ring(me.x, me.y, r + 8, cooldown > 0 ? "#fff" : (skin === 1 ? "#d7e6f6" : skin === 2 ? "#ffd56a" : cyan) + "bd", 2, 1 - Math.max(0, cooldown) / recharge);
       }
       fx.drawWorld(c);
     }
@@ -730,7 +736,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     for (const b of blobs) {
       if (b !== me) disc(mx + b.x * ratio, my + b.y * ratio, 1.5, bigger(b, me) ? red : bigger(me, b) ? green : violet);
     }
-    disc(mx + me.x * ratio, my + me.y * ratio, 4, cyan);
+    disc(mx + me.x * ratio, my + me.y * ratio, 4, skin === 1 ? "#d7e6f6" : skin === 2 ? "#ffd56a" : cyan);
     disc(mx + me.x * ratio, my + me.y * ratio, 2.2, "#fff");
     c.globalAlpha = 1;
     const can = cooldown <= 0;

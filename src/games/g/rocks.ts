@@ -17,7 +17,7 @@ const CFG = {
   hard: { lives: 2, speed: 1.02, spawn: 1.05, pickup: 1.35, slack: -1, grace: 1.5, time: 75 },
 };
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused, random }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused, random, skin }) => {
   const cfg = CFG[difficulty];
   const maxLives = mode === "onehit" ? 1 : cfg.lives;
   const HUD_BOTTOM = 96;
@@ -48,6 +48,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   let time = 0;
+  let spark = -1;
   let end = "";
   let outro = 0;
   let score = 0;
@@ -182,7 +183,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const fragments: { x: number; y: number; vx: number; r: number; life: number }[] = [];
   const pickups: { x: number; y: number; kind: number }[] = [];
   const stone = gradient(-1, 2, "#fad7b8", "#875476");
-  const shipFill = gradient(-19, 33, "#ffffff", "#32deff");
+  const shipFill = skin === 1 ? gradient(-19, 33, "#f7fbff", "#9aafc4") : skin === 2 ? gradient(-19, 33, "#fff1c0", "#d4921a") : gradient(-19, 33, "#ffffff", "#32deff");
   const shape = new Path2D();
   for (let i = 0; i < 12; i++) {
     const radius = i % 2 ? 1.06 : 0.91;
@@ -404,8 +405,12 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       if (laser.left) disc(0, -17, 5, laser.color);
       if (twice.left) text(c, "×2", 22, -8, 12, twice.color);
       const flame = 26 + 6 * Math.sin(time * 36);
-      box(-4, 8, 8, flame, 4, "#3b84ff");
-      box(-2, 8, 4, flame * 0.7, 2, "#bfffff");
+      const jet = skin === 1 ? "#cfe4ff" : skin === 2 ? "#ffd98a" : "#3b84ff";
+      const core = skin === 1 ? "#f4f8ff" : skin === 2 ? "#fff6d0" : "#bfffff";
+      const canopy = phase.left ? phase.color : mini.left ? mini.color : skin === 1 ? "#4a627c" : skin === 2 ? "#7a5010" : "#164a88";
+      const fin = skin === 1 ? "#9eb4cc" : skin === 2 ? "#a86e14" : "#ff688d";
+      box(-4, 8, 8, flame, 4, jet);
+      box(-2, 8, 4, flame * 0.7, 2, core);
       c.fillStyle = shipFill;
       c.beginPath();
       c.moveTo(0, -20);
@@ -413,9 +418,18 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       c.lineTo(0, 8);
       c.lineTo(-16, 13);
       c.fill();
-      box(-3, -9, 6, 15, 3, phase.left ? phase.color : mini.left ? mini.color : "#164a88");
-      box(-13, 5, 4, 10, 2, "#ff688d");
-      box(9, 5, 4, 10, 2, "#ff688d");
+      if (skin) {
+        c.globalAlpha = 0.5;
+        box(-6, -16, 4, 14, 2, "#fff");
+        c.globalAlpha = 1;
+      }
+      box(-3, -9, 6, 15, 3, canopy);
+      box(-13, 5, 4, 10, 2, fin);
+      box(9, 5, 4, 10, 2, fin);
+      if (skin === 2) {
+        const mark = time * 8 | 0;
+        if (mark !== spark) { spark = mark; fx.burst(x, y + 16, "#fff6c8", 3, 42); }
+      }
       c.restore();
     }
   }
@@ -495,7 +509,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       if ((f.life -= dt) <= 0) fragments.splice(i, 1);
     }
     if (!end && (exhaust -= dt) <= 0) {
-      fx.burst(x, y + (mini.left ? 14 : 23), phase.left ? phase.color : "#59e5ff", 1, 70);
+      fx.burst(x, y + (mini.left ? 14 : 23), phase.left ? phase.color : skin === 2 ? "#ffe7a8" : skin === 1 ? "#d7e8ff" : "#59e5ff", 1, 70);
       exhaust = 0.04;
     }
     c.save();

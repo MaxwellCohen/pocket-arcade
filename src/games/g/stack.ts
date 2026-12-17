@@ -16,7 +16,7 @@ const DIFF = {
   hard: { speed: 1.15, tol: 2.9, grow: 1, growCap: 2, perks: 3 },
 };
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, skin }) => {
   const D = DIFF[difficulty];
   const narrow = mode === "narrow", fast = mode === "speed";
   const startW = narrow ? 104 : 172, maxW = narrow ? 130 : 185, mult = narrow ? 2 : 1;
@@ -28,10 +28,25 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   function slab(x: number, width: number, level: number) {
     const hue = (170 + level * 13) % 360;
     const face = c.createLinearGradient(0, 0, width, width * .23);
+    if (skin === 1) {
+      const h = 198 + (level * 7) % 28;
+      face.addColorStop(0, "#f4f8ff");
+      face.addColorStop(.35, "hsl(" + h + " 28% 78%)");
+      face.addColorStop(1, "hsl(" + h + " 22% 48%)");
+      return { x, width, level, face, top: "hsl(" + h + " 18% 92%)", side: "hsl(" + (h + 8) + " 20% 36%)" };
+    }
+    if (skin === 2) {
+      const h = 40 + (level * 4) % 16;
+      face.addColorStop(0, "#fff8e0");
+      face.addColorStop(.3, "hsl(" + h + " 90% 62%)");
+      face.addColorStop(1, "hsl(" + h + " 80% 38%)");
+      return { x, width, level, face, top: "hsl(" + h + " 95% 78%)", side: "hsl(" + (h + 8) + " 70% 28%)" };
+    }
     face.addColorStop(0, "hsl(" + hue + " 79% 59%)");
     face.addColorStop(1, "hsl(" + (hue + 18) + " 74% 41%)");
     return { x, width, level, face, top: "hsl(" + hue + " 92% 77%)", side: "hsl(" + (hue + 22) + " 65% 33%)" };
   }
+  let glitter = 0;
   type Block = ReturnType<typeof slab>;
   const blocks = [slab((300 - startW) / 2, startW, 0)];
   const cuts: { block: Block; dx: number; dy: number; vx: number; vy: number; angle: number }[] = [];
@@ -86,6 +101,14 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     c.strokeStyle = effect >= 0 ? colors[effect] : "#ffffff69";
     c.lineWidth = effect >= 0 ? 3 : 1.2;
     c.stroke();
+    if (skin) {
+      c.strokeStyle = skin === 1 ? "#ffffffaa" : "#fff6c0aa";
+      c.lineWidth = 1.5;
+      c.beginPath();
+      c.moveTo(8, -1);
+      c.lineTo(42, -22);
+      c.stroke();
+    }
     if (b.level === count && age < .25) {
       c.globalAlpha = .85 - age * 3.4;
       c.fillStyle = "#fff";
@@ -245,6 +268,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     const dt = fx.step(elapsed);
     time += dt;
     age += dt;
+    if (skin === 2 && !lost) {
+      glitter += dt;
+      if (glitter > 0.22) {
+        glitter = 0;
+        fx.burst(moving.x + moving.width / 2 + 30, y(moving) - 16, "#fff4c2", 2, 28);
+      }
+    }
     combo.tick(dt);
     if (ready > 0) {
       ready -= elapsed;

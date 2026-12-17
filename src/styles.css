@@ -98,7 +98,7 @@ a { color: inherit; text-decoration: none; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 
 /* ---------- Start sheet ---------- */
-.sheet-wrap { position: absolute; inset: 0; overflow-y: auto; display: flex; align-items: center; justify-content: center; padding: 16px;
+.sheet-wrap { position: absolute; inset: 0; overflow-y: auto; display: flex; align-items: safe center; justify-content: center; padding: 16px;
   background: radial-gradient(70% 50% at 50% 0%, color-mix(in srgb, var(--a) 22%, transparent), transparent 70%), radial-gradient(60% 40% at 100% 100%, color-mix(in srgb, var(--b) 18%, transparent), transparent 70%), #0d0f1a; }
 .sheet { width: 100%; max-width: 380px; display: flex; flex-direction: column; align-items: center; text-align: center; animation: pop .45s both cubic-bezier(.2, 1.4, .4, 1); }
 .sheet-emoji { font-size: 3.4rem; filter: drop-shadow(0 6px 16px color-mix(in srgb, var(--a) 60%, transparent)); animation: bob 2.4s ease-in-out infinite; }
@@ -141,7 +141,7 @@ a { color: inherit; text-decoration: none; }
 .mini-art { width: 64px; height: 64px; border-radius: 18px; display: grid; place-items: center; font-size: 2rem;
   background: radial-gradient(circle at 30% 20%, #ffffff40, transparent 55%), linear-gradient(135deg, var(--a), var(--b)); box-shadow: 0 6px 16px #0006; }
 .mini:active .mini-art { transform: scale(.92); }
-.mini-name { font-size: .72rem; font-weight: 700; color: #a9adc8; text-align: center; line-height: 1.2; }
+.mini-name { min-height: 2.4em; font-size: .72rem; font-weight: 700; color: #a9adc8; text-align: center; line-height: 1.2; }
 
 .filters { position: sticky; top: 0; z-index: 2; display: flex; gap: 8px; margin: 0 -14px 14px; padding: calc(8px + env(safe-area-inset-top)) 14px 10px; overflow-x: auto; scrollbar-width: none;
   background: linear-gradient(#0d0f1af2 70%, #0d0f1a00); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
@@ -157,7 +157,7 @@ a { color: inherit; text-decoration: none; }
 .art:has(.shot)::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--a) 55%, transparent); z-index: 1; }
 .tag { z-index: 2; }
 @media (hover: hover) { .card:hover .shot { transform: scale(1.04); } }
-.feature-shot { position: relative; width: 104px; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 14px; transform: rotate(4deg); box-shadow: 0 10px 24px #0007, 0 0 0 2px #ffffff55; }
+.feature-shot { height: auto; position: relative; width: 104px; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 14px; transform: rotate(4deg); box-shadow: 0 10px 24px #0007, 0 0 0 2px #ffffff55; }
 .mini-art { overflow: hidden; }
 .mini-art img { width: 100%; height: 100%; object-fit: cover; }
 
@@ -181,3 +181,23 @@ body { touch-action: manipulation; }
 .daily .kicker { color: #ffda7a; }
 .daily strong { display: block; margin: 3px 0; color: white; font-size: 1.1rem; }
 .daily-clock { margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 1.5; }
+
+.daily { min-height: 94px; }
+@media (max-width: 480px) {
+  .daily { min-height: 114px; }
+  .feature-name, .feature-blurb { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+}
+.feature { min-height: 220px; }
+.trophy-link { color: #ffda7a; font-weight: 800; }
+.collection section { margin: 28px 0; }
+.awards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 255px), 1fr)); gap: 8px; list-style: none; padding: 0; }
+.awards li { display: flex; gap: 12px; align-items: center; border-radius: 16px; padding: 14px; background: #202441; opacity: .72; }
+.awards small { display: block; margin-top: 3px; color: #c6cbe5; }
+.awards .earned { opacity: 1; color: #ffda7a; box-shadow: inset 0 0 0 1px #ffda7a66; }
+.award-toast { pointer-events: none; position: absolute; z-index: 5; top: calc(10px + env(safe-area-inset-top)); left: 5%; width: 90%; text-align: center; border-radius: 16px; background: #ffda7a; color: #141729; padding: 12px; font-weight: 900; box-shadow: 0 6px 24px #0006; }
+.player { max-width: 480px; margin: auto; box-shadow: 0 0 120px #7257ff38, 0 0 0 1px #ffffff14; }
+@media (min-width: 768px) {
+  .home:not(.collection) { max-width: 1200px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(138px, 1fr)); gap: 16px; }
+  .player { max-height: 960px; border-radius: 24px; overflow: hidden; }
+}

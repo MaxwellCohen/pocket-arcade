@@ -17,7 +17,7 @@ const CFG = {
   hard: { lives: 2, speed: 640, pw: 0.62, drop: 1.55, dropChance: 0.14, hpCap: 3, hpAdd: 1, creep: 6 },
 };
 
-const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused, random }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, haptic, isPaused, random, skin }) => {
   const cfg = CFG[difficulty];
   // world is 360x600; world y=40 (top wall) sits just under the shared HUD + power row
   const HUD_BOTTOM = 94;
@@ -47,6 +47,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   let time = 0;
+  let spark = -1;
   let end = "";
   let won = false;
   let outro = 0;
@@ -141,7 +142,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let lastX = 180;
   const colors = ["#8191b0", "#4eeac6", "#9583ff", "#ff6389"];
   const fills = colors.map(color => gradient(-10, 22, color, color + "94"));
-  const bat = gradient(540, 14, "#c4fbff", "#29b2f5");
+  const bat = skin === 1 ? gradient(540, 14, "#f7fbff", "#8ea6c0") : skin === 2 ? gradient(540, 14, "#fff4c4", "#e09a1e") : gradient(540, 14, "#c4fbff", "#29b2f5");
   const bricks: { x: number; y: number; hp: number; hit: number; bomb: boolean }[] = [];
   const drops: { x: number; y: number; kind: number }[] = [];
   const beams: { x: number; y: number }[] = [];
@@ -497,7 +498,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (!end) {
       const half = width / 2 + kick * 4;
       box(paddle - half, 540 + kick * 3, half * 2, 14 - kick * 3, 7, bat);
-      box(paddle - 17, 544 + kick * 3, 34, 4, 2, "#ffffffa8");
+      box(paddle - 17, 544 + kick * 3, 34, 4, 2, skin === 2 ? "#fff1b8" : "#ffffffa8");
+      if (skin === 2) {
+        const mark = time * 8 | 0;
+        if (mark !== spark) { spark = mark; fx.burst(paddle, 546, "#fff6c8", 3, 40); }
+      }
       if (shrink.left || sticky.left || wide.left) {
         box(paddle - half, 540, half * 2, 5, 3, shrink.left ? shrink.color : sticky.left ? sticky.color : wide.color);
       }

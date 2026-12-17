@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useSignal, useSignalEffect } from "@preact/signals";
 import { games } from "../games/registry";
 import { progress, trophies } from "../components/trophies";
 import { pageHead } from "./_seo";
@@ -14,8 +14,9 @@ export function head() {
 }
 
 export function Component() {
-  const [data, setData] = useState(() => progress(false));
-  useEffect(() => setData(progress()), []);
+  const state = useSignal(progress(false));
+  useSignalEffect(() => { state.value = progress(); });
+  const data = state.value;
   const groups = [
     { title: "Across the arcade", items: data.global },
     ...games.map(g => ({ title: <a href={`/play/${g.slug}`}>{g.emoji} {g.name} →</a>, items: trophies(g, data) })),

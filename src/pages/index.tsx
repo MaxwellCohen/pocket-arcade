@@ -1,7 +1,7 @@
 import { dailyBest, localDate, streak } from "../components/daily";
 import { pageHead } from "./_seo";
 import { img } from "../images";
-import { useEffect, useState } from "preact/hooks";
+import { useSignal, useSignalEffect } from "@preact/signals";
 import { categories, games, getGame, thumbUrl, type Category, type GameInfo } from "../games/registry";
 
 export const RENDER_MODE = "ssg";
@@ -32,13 +32,14 @@ function Thumbnail({ game, kind, priority = false }: {
 }
 
 function DailyChallenge() {
-  const [now, setNow] = useState<Date | null>(null);
-  useEffect(() => {
-    const tick = () => setNow(new Date());
+  const clock$ = useSignal<Date | null>(null);
+  useSignalEffect(() => {
+    const tick = () => { clock$.value = new Date(); };
     tick();
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
-  }, []);
+  });
+  const now = clock$.value;
   if (!now) return <div class="daily" aria-hidden="true" />;
   const date = localDate(now);
   const game = games[(Date.parse(date) / 86400000) % games.length];
@@ -75,14 +76,14 @@ function Card({ g, i, best }: { g: GameInfo; i: number; best?: number }) {
 }
 
 export function Component() {
-  const [filter, setFilter] = useState<Category | "all">("all");
-  const [recent, setRecent] = useState<GameInfo[]>([]);
-  const [bests, setBests] = useState<Record<string, number>>({});
+  const filter = useSignal<Category | "all">("all");
+  const recent$ = useSignal<GameInfo[]>([]);
+  const bests$ = useSignal<Record<string, number>>({});
 
-  useEffect(() => {
+  useSignalEffect(() => {
     try {
       const slugs: string[] = JSON.parse(localStorage.getItem("arcade:recent") ?? "[]");
-      setRecent(slugs.map((s) => getGame(s)).filter((g): g is GameInfo => !!g));
+      recent$.value = slugs.map((s) => getGame(s)).filter((g): g is GameInfo => !!g);
       const b: Record<string, number> = {};
       for (let k = 0; k < localStorage.length; k++) {
         const key = localStorage.key(k)!;
@@ -90,12 +91,15 @@ export function Component() {
         const slug = key.split(":")[2];
         b[slug] = Math.max(b[slug] ?? 0, Number(localStorage.getItem(key)) || 0);
       }
-      setBests(b);
+      bests$.value = b;
     } catch {}
-  }, []);
+  });
+
+  const recent = recent$.value;
+  const bests = bests$.value;
 
   const featured = recent[0] ?? getGame("strike")!;
-  const shown = filter === "all" ? games : games.filter((g) => g.category === filter);
+  const shown = filter.value === "all" ? games : games.filter((g) => g.category === filter.value);
 
   return (
     <div class="home">
@@ -133,14 +137,14 @@ export function Component() {
 
       <div class="filters" role="group" aria-label="Filter games">
         {[{ id: "all" as const, name: "All" }, ...categories].map((c) => (
-          <button key={c.id} aria-pressed={filter === c.id} class={`chip ${filter === c.id ? "on" : ""}`} onClick={() => setFilter(c.id)}>
+          <button key={c.id} aria-pressed={filter.value === c.id} class={`chip ${filter.value === c.id ? "on" : ""}`} onClick={() => filter.value = c.id}>
             {c.name}
             <span class="count">{c.id === "all" ? games.length : games.filter((g) => g.category === c.id).length}</span>
           </button>
         ))}
       </div>
 
-      <ul class="grid" key={filter}>
+      <ul class="grid" key={filter.value}>
         {shown.map((g, i) => <Card key={g.slug} g={g} i={i} best={bests[g.slug]} />)}
       </ul>
       <footer>

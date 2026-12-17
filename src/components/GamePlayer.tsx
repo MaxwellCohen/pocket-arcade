@@ -284,7 +284,7 @@ export function GamePlayer({
       {toast && <div class="award-toast" role="status">🏆 {toast}</div>}
       <div class="bar">
         <a href="/" class="btn" aria-label="Back to all games">←</a>
-        <span class="title">{name}</span>
+        <h1 class="title">{name}</h1>
         <span class="score" key={score}>{score}</span>
         {playing && !over && (
           <>

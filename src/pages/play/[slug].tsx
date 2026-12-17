@@ -15,8 +15,11 @@ export async function loader({ params }: LoaderArgs) {
 }
 
 export function head({ data }: { data: Awaited<ReturnType<typeof loader>> }) {
-  return pageHead(`${data.name} · Pocket Arcade`, `Play ${data.name} for free. ${data.blurb}`,
-    `/play/${data.slug}`, `/thumbs/${data.slug}.jpg`);
+  return pageHead(
+    `${data.name}: play free · Pocket Arcade`,
+    `Play ${data.name} free in your browser. ${data.blurb} No download — open it and beat your best score.`,
+    `/play/${data.slug}`,
+  );
 }
 
 export function Component({ data }: RouteComponentProps<typeof loader>) {

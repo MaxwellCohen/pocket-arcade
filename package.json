@@ -12,7 +12,8 @@
     "dev": "pracht typegen && pracht dev",
     "typegen": "pracht typegen",
     "typecheck": "pracht typegen && tsrs --noEmit && tsrs --noEmit --project tsconfig.client.json",
-    "preview": "pracht preview"
+    "preview": "pracht preview",
+    "upload-images": "node --env-file-if-exists=.env.local scripts/upload-images.mjs"
   },
   "dependencies": {
     "@pracht/adapter-static": "^1.0.0",
@@ -24,6 +25,7 @@
     "preact": "^11.0.1",
     "preact-render-to-string": "^6.7.0",
     "tsrs": "0.24.0-ts7.1.0-beta",
+    "uploadthing": "^7.7.4",
     "vite": "^8.0.0"
   }
 }

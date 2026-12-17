@@ -1,5 +1,6 @@
 import type { ShellProps } from "@pracht/core";
 import "../styles.css";
+import { IMAGE_ORIGIN, img } from "../images";
 
 export function Shell({ children }: ShellProps) {
   return <main>{children}</main>;
@@ -19,8 +20,9 @@ export function head() {
     title: "Pocket Arcade",
     link: [
       { rel: "manifest", href: "/manifest.webmanifest" },
-      { rel: "icon", href: "/favicon.png", type: "image/png" },
-      { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+      { rel: "preconnect", href: IMAGE_ORIGIN },
+      { rel: "icon", href: img("/favicon.png"), type: "image/png" },
+      { rel: "apple-touch-icon", href: img("/apple-touch-icon.png") },
     ],
     script: [
       {

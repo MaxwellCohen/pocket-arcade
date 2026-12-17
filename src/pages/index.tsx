@@ -1,5 +1,6 @@
 import { dailyBest, localDate, streak } from "../components/daily";
 import { pageHead } from "./_seo";
+import { img } from "../images";
 import { useEffect, useState } from "preact/hooks";
 import { categories, games, getGame, thumbUrl, type Category, type GameInfo } from "../games/registry";
 
@@ -8,9 +9,27 @@ export const RENDER_MODE = "ssg";
 export function head() {
   return pageHead("Pocket Arcade · Free games for your phone",
     `Play ${games.length} free action, puzzle and quick-play games in your browser. Tap to start, beat your best score and play offline.`,
-    "/", "/og.png");
+    "/");
 }
 
+
+function Thumbnail({ game, kind, priority = false }: {
+  game: GameInfo; kind?: "shot" | "feature-shot"; priority?: boolean;
+}) {
+  const src = (w: number) => `${img(`/thumbs/${game.slug}-${w}.webp`)} ${w}w`;
+  const sizes = kind === "shot"
+    ? "(max-width: 351px) calc(100vw - 48px), (max-width: 519px) calc(50vw - 40px), (max-width: 687px) calc(33.33vw - 38px), 150px"
+    : kind === "feature-shot" ? "104px" : "64px";
+  return (
+    <picture class="thumbnail">
+      <source type="image/webp" sizes={sizes}
+        srcSet={[180, 280, 360].map(src).join(", ")} />
+      <img class={kind} src={thumbUrl(game.slug)!} alt="" width={360} height={450}
+        loading={priority || kind === "feature-shot" ? "eager" : "lazy"}
+        fetchPriority={priority ? "high" : "auto"} decoding="async" />
+    </picture>
+  );
+}
 
 function DailyChallenge() {
   const [now, setNow] = useState<Date | null>(null);
@@ -28,7 +47,7 @@ function DailyChallenge() {
     .map((n) => String(n).padStart(2, "0")).join(":");
   return (
     <a class="daily" href={`/play/${game.slug}?daily=1`}>
-      <span class="mini-art"><img src={thumbUrl(game.slug)!} alt="" width={360} height={450} loading="lazy" decoding="async" /></span>
+      <span class="mini-art"><Thumbnail game={game} /></span>
       <span>
         <span class="kicker">Daily Challenge</span>
         <strong>{game.name}</strong>
@@ -44,7 +63,7 @@ function Card({ g, i, best }: { g: GameInfo; i: number; best?: number }) {
     <li style={{ "--a": g.colors[0], "--b": g.colors[1], "--i": i }}>
       <a href={`/play/${g.slug}`} class="card">
         <span class="art">
-          {thumbUrl(g.slug) ? <img class="shot" src={thumbUrl(g.slug)!} alt="" width={360} height={450} loading="lazy" decoding="async" /> : <span class="emoji">{g.emoji}</span>}
+          {thumbUrl(g.slug) ? <Thumbnail game={g} kind="shot" priority={i === 0} /> : <span class="emoji">{g.emoji}</span>}
           {g.isNew && <span class="tag">NEW</span>}
           {best ? <span class="best-badge">★ {best.toLocaleString()}</span> : null}
         </span>
@@ -93,7 +112,7 @@ export function Component() {
           <span class="feature-blurb">{featured.blurb}</span>
           <span class="feature-cta">{recent.length ? "Continue" : "Play now"}</span>
         </div>
-        {thumbUrl(featured.slug) ? <img class="feature-shot" src={thumbUrl(featured.slug)!} alt="" width={360} height={450} loading="lazy" decoding="async" /> : <span class="feature-emoji">{featured.emoji}</span>}
+        {thumbUrl(featured.slug) ? <Thumbnail game={featured} kind="feature-shot" /> : <span class="feature-emoji">{featured.emoji}</span>}
       </a>
 
       <DailyChallenge />
@@ -104,7 +123,7 @@ export function Component() {
             {(recent.length ? recent : games.slice(0, 8)).map((g) => (
               <li key={g.slug} style={{ "--a": g.colors[0], "--b": g.colors[1] }}>
                 <a href={`/play/${g.slug}`} class="mini">
-                  <span class="mini-art">{thumbUrl(g.slug) ? <img src={thumbUrl(g.slug)!} alt="" width={360} height={450} loading="lazy" decoding="async" /> : g.emoji}</span>
+                  <span class="mini-art">{thumbUrl(g.slug) ? <Thumbnail game={g} /> : g.emoji}</span>
                   <span class="mini-name">{g.name}</span>
                 </a>
               </li>

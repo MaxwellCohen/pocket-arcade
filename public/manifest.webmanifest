@@ -9,7 +9,7 @@
   "background_color": "#0d0f1a",
   "theme_color": "#0d0f1a",
   "icons": [
-    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "https://uezcely97u.ufs.sh/f/9rsfJBHwbmaXvUV24EpcGL8STRuNij2gE4FkaOBCe0x9qDpd", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "https://uezcely97u.ufs.sh/f/9rsfJBHwbmaXLNUrriFcDGCr7kO45amYpv0JnMsw3xl6INXz", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
   ]
 }

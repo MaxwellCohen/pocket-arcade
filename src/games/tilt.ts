@@ -8,8 +8,6 @@
 export type Tilt = {
   /** Steering per axis in [-1, 1], or undefined until the sensor reports. */
   read(): { x: number; y: number } | undefined;
-  /** Ask for sensor access where the browser requires it (iOS). Call from a user gesture. */
-  ask(): void;
   /** Treat the current pose as level. */
   recenter(): void;
 };
@@ -23,23 +21,32 @@ function axis(v: number) {
 }
 
 export function tilt(signal: AbortSignal): Tilt {
-  let now: { x: number; y: number } | undefined, base = { x: 0, y: 0 }, asked = false;
+  let now: { x: number; y: number } | undefined, base = { x: 0, y: 0 }, asking = false;
   window.addEventListener("deviceorientation", e => {
     if (e.beta === null || e.gamma === null) return;
-    const a = ((screen.orientation?.angle ?? 0) % 360 + 360) % 360, b = e.beta, g = e.gamma;
+    const turn = screen.orientation?.angle ?? (window as { orientation?: number }).orientation ?? 0;
+    const a = (turn % 360 + 360) % 360, b = e.beta, g = e.gamma;
     const x = a === 90 ? b : a === 270 ? -b : a === 180 ? -g : g;
     const y = a === 90 ? -g : a === 270 ? g : a === 180 ? -b : b;
     if (!now) base = { x, y };
     now = { x, y };
   }, { signal });
+  // iOS only grants sensor access from a completed tap (touchend or click, not
+  // pointerdown). Once the player answers, later calls resolve without a
+  // prompt; a call without a gesture rejects, so the next tap asks again.
+  const request = (globalThis.DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> } | undefined)?.requestPermission;
+  if (request) {
+    const ask = () => {
+      if (asking) return;
+      asking = true;
+      // Called as a method: WebKit's requestPermission needs its receiver.
+      request.call(DeviceOrientationEvent).catch(() => { asking = false; });
+    };
+    window.addEventListener("touchend", ask, { signal });
+    window.addEventListener("click", ask, { signal });
+  }
   return {
     read: () => now && { x: axis(now.x - base.x), y: axis(now.y - base.y) },
-    ask() {
-      if (asked) return;
-      asked = true;
-      const api = globalThis.DeviceOrientationEvent as unknown as { requestPermission?: () => Promise<string> } | undefined;
-      api?.requestPermission?.().catch(() => "denied");
-    },
     recenter() { if (now) base = { ...now }; },
   };
 }

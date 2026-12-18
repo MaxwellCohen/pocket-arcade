@@ -450,7 +450,6 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
     if (ending) return;
     if (isPaused() && e.type !== "pointerup" && e.type !== "pointercancel") return;
     if (e.type === "pointerdown" && pointer === null) {
-      motion.ask();
       pointer = e.pointerId;
       canvas.setPointerCapture(pointer);
     }

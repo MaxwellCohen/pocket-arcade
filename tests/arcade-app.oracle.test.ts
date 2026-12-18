@@ -8,7 +8,6 @@
  * ```ts
  * getGame("jewels") // → GameInfo for Gemquake; undefined for unknown slugs
  * thumbUrl("jewels") // → hosted https://uezcely97u.ufs.sh/... URL; null for unknown slugs
- * thumbUrl("legion") // → null while its artwork is not hosted, so the card shows its emoji
  * img("/thumbs/jewels.jpg") // → hosted URL; throws Error for unmapped asset paths
  * pageHead(title, desc, "/play/jewels", imgPath) // → canonical, OpenGraph, and Twitter tags
  * readBest("jewels", { mode: "classic", difficulty: "normal" }) // → best score or 0
@@ -30,9 +29,8 @@
  *   and `loadGame` stay consistent: unique slugs, valid categories and card
  *   metadata, strictly increasing positive `unlock` pairs, throwing `img` on
  *   missing paths, and loadable `{ start, meta }` with non-empty unique modes
- *   and instructions. A game whose artwork is hosted gets a hosted thumbnail
- *   plus 180/280/360 WebP URLs; a game whose artwork is pending (today
- *   `legion`) gets `thumbUrl → null`, which the home page turns into its emoji.
+ *   and instructions. Every registered game gets a hosted thumbnail plus
+ *   180/280/360 WebP URLs.
  * - For every title, description, path, and relative/absolute/default image,
  *   `pageHead` builds canonical URL `SITE_URL + path`, mirrors it to `og:url`,
  *   prefixes relative images with `SITE_URL` while keeping `http(s)` images
@@ -95,8 +93,6 @@ if (typeof globalThis.Path2D === "undefined") {
 interface RegistryCase {
   slug: string;
   known: boolean;
-  // Model-only: whether the catalog promises hosted artwork for this game.
-  hostedArt: boolean;
 }
 
 const KNOWN_SLUGS: ReadonlyArray<string> = [
@@ -126,18 +122,13 @@ const KNOWN_SLUGS: ReadonlyArray<string> = [
   "legion",
 ];
 
-// Registered games whose thumbnail is not uploaded yet. When art for one is
-// hosted, remove it here; the `art-pending` state and its calibration go with
-// the last entry.
-const ART_PENDING_SLUGS = new Set(["legion"]);
-
 const WIDE_ASPECT_SLUGS = new Set(["runner", "gulp"]);
 const NEW_BADGE_SLUGS = new Set(["gulp", "strike", "bloom", "legion"]);
 
 const REGISTRY_CASES: ReadonlyArray<RegistryCase> = [
-  ...KNOWN_SLUGS.map((slug) => ({ slug, known: true, hostedArt: !ART_PENDING_SLUGS.has(slug) })),
-  { slug: "nonexistent-game", known: false, hostedArt: false },
-  { slug: "", known: false, hostedArt: false },
+  ...KNOWN_SLUGS.map((slug) => ({ slug, known: true })),
+  { slug: "nonexistent-game", known: false },
+  { slug: "", known: false },
 ];
 
 const CATEGORY_IDS = new Set(categories.map((c) => c.id));
@@ -152,24 +143,22 @@ oracleProperty({
   ],
   law: {
     statement:
-      "For every registered game and unknown slug, getGame, thumbUrl, img, and loadGame agree on existence, valid card metadata, category and unlock ordering, and loadable GameMeta + StartGame modules; a game with hosted artwork gets hosted HTTPS artwork URLs (jpg + 180/280/360 webp), and a game whose artwork is pending gets thumbUrl null.",
+      "For every registered game and unknown slug, getGame, thumbUrl, img, and loadGame agree on existence, valid card metadata, category and unlock ordering, and loadable GameMeta + StartGame modules; every registered game gets hosted HTTPS artwork URLs (jpg + 180/280/360 webp).",
     authority:
-      "README.md ('Add a game'), src/games/registry.ts, src/images.ts, src/pages/index.tsx:19-30 and :66 (emoji fallback when thumbUrl is null); Decision by MaxwellCohen (GitHub MaxwellCohen), 2026-12-18: every registered game faces the catalog law, and a game without uploaded art returns thumbUrl null.",
+      "README.md ('Add a game'), src/games/registry.ts, src/images.ts, src/pages/index.tsx:19-30; Decision by MaxwellCohen (GitHub MaxwellCohen), 2026-12-18: every registered game faces the catalog law, with its thumbnail art uploaded to match the other games.",
     limits:
       "Checks asset mapping in src/images.json and module loading; does not perform live network HTTP fetches against UploadThing.",
   },
   histories: {
     enumerated: REGISTRY_CASES,
-    states: ["known-game", "unknown-slug", "art-pending"],
+    states: ["known-game", "unknown-slug"],
   },
   label: (h) => (h.known ? `game:${h.slug}` : `unknown:${h.slug || "empty"}`),
   model: (plan) => ({
     known: plan.known,
-    hostedArt: plan.hostedArt,
     slug: plan.slug,
   }),
-  reached: (plan) =>
-    !plan.known ? ["unknown-slug"] : plan.hostedArt ? ["known-game"] : ["known-game", "art-pending"],
+  reached: (plan) => (plan.known ? ["known-game"] : ["unknown-slug"]),
   driver: async (plan, observe) => {
     try {
       const info = getGame(plan.slug);
@@ -217,17 +206,12 @@ oracleProperty({
         "validUnlock",
         info !== undefined && info.unlock[0] > 0 && info.unlock[1] > info.unlock[0],
       );
-      // Artwork: a game with hosted art must resolve all four image paths
-      // (img throws otherwise, recorded as an error); a pending one exposes
-      // only its thumbUrl, which the check expects to be null.
-      if (plan.hostedArt) {
-        const jpg = img(`/thumbs/${plan.slug}.jpg`);
-        const variants = [jpg, ...[180, 280, 360].map((px) => img(`/thumbs/${plan.slug}-${px}.webp`))];
-        observe("thumbMatchesImg", thumb === jpg);
-        observe("allUrlsHosted", variants.every((u) => u.startsWith(IMAGE_ORIGIN)));
-      } else {
-        observe("thumb", thumb);
-      }
+      // Artwork: all four image paths must resolve (img throws otherwise,
+      // recorded as an error) to hosted URLs, and thumbUrl is the jpg.
+      const jpg = img(`/thumbs/${plan.slug}.jpg`);
+      const variants = [jpg, ...[180, 280, 360].map((px) => img(`/thumbs/${plan.slug}-${px}.webp`))];
+      observe("thumbMatchesImg", thumb === jpg);
+      observe("allUrlsHosted", variants.every((u) => u.startsWith(IMAGE_ORIGIN)));
       observe("loadedStartFn", loaded !== null && typeof loaded.start === "function");
       const modeIds = loaded?.meta.modes.map((m) => m.id) ?? [];
       observe(
@@ -257,18 +241,14 @@ oracleProperty({
       );
     }
 
-    const art = expected.hostedArt
-      ? (differs("thumbMatchesImg", "registry-and-images-integrity", get("thumbMatchesImg"), true) ??
-        differs("allUrlsHosted", "registry-and-images-integrity", get("allUrlsHosted"), true))
-      : differs("thumb", "registry-and-images-integrity", get("thumb"), null);
-
     return (
       differs("found", "registry-and-images-integrity", get("found"), true) ??
       differs("uniqueSlug", "registry-and-images-integrity", get("uniqueSlug"), true) ??
       differs("validCategory", "registry-and-images-integrity", get("validCategory"), true) ??
       differs("validCardMetadata", "registry-and-images-integrity", get("validCardMetadata"), true) ??
       differs("validUnlock", "registry-and-images-integrity", get("validUnlock"), true) ??
-      art ??
+      differs("thumbMatchesImg", "registry-and-images-integrity", get("thumbMatchesImg"), true) ??
+      differs("allUrlsHosted", "registry-and-images-integrity", get("allUrlsHosted"), true) ??
       differs("loadedStartFn", "registry-and-images-integrity", get("loadedStartFn"), true) ??
       differs("validMeta", "registry-and-images-integrity", get("validMeta"), true) ??
       pass
@@ -281,13 +261,6 @@ oracleProperty({
       history: { enumerated: "game:jewels" },
       corrupt: (trace) =>
         trace.map((o) => (o.checkpoint === "thumbMatchesImg" ? { ...o, value: false } : o)),
-    },
-    {
-      name: "rejects a hosted thumbnail claimed for a game whose art is pending",
-      law: "registry-and-images-integrity",
-      history: { enumerated: "game:legion" },
-      corrupt: (trace) =>
-        trace.map((o) => (o.checkpoint === "thumb" ? { ...o, value: `${IMAGE_ORIGIN}/f/fake` } : o)),
     },
     {
       name: "rejects unmapped image path failing to throw",

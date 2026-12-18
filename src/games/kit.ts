@@ -399,9 +399,8 @@ export class Fx {
   time = 0;
 
   /** Advance effects; returns the dt the game should simulate with. */
-  step(dt: number) {
-    this.time += dt;
-    const real = dt;
+  step(real: number) {
+    const dt = this.dilate(real);
     // Adaptive quality: sustained frames over ~22ms halve the particle budget.
     if (real > 0.022) {
       if (++this.slowFrames > 45 && this.cap > 80) {
@@ -409,13 +408,6 @@ export class Fx {
         this.slowFrames = 0;
       }
     } else if (this.slowFrames > 0) this.slowFrames--;
-    if (this.stopT > 0) {
-      this.stopT -= real;
-      dt = 0;
-    } else if (this.slowT > 0) {
-      this.slowT -= real;
-      dt *= 0.35;
-    }
     this.shakeAmt = Math.max(0, this.shakeAmt - real * 40);
     this.zoom = Math.max(0, this.zoom - real * 0.6);
     this.flashT = Math.max(0, this.flashT - real);
@@ -441,6 +433,20 @@ export class Fx {
     for (const b of this.banners) b.t += real;
     this.banners = this.banners.filter((b) => b.t < 1.4);
     return dt;
+  }
+
+  /** Advance the clock: hit-stop freezes simulated time, then slow-mo scales it. */
+  private dilate(real: number) {
+    this.time += real;
+    if (this.stopT > 0) {
+      this.stopT -= real;
+      return 0;
+    }
+    if (this.slowT > 0) {
+      this.slowT -= real;
+      return real * 0.35;
+    }
+    return real;
   }
 
   private kill(i: number) {

@@ -48,7 +48,8 @@ export function trophies(g: GameInfo, p: ReturnType<typeof progress>) {
 
 export function recordRun(slug: string, mode: string, modes: string[], days: number) {
   try {
-    localStorage.setItem("arcade:longest", String(days));
+    const longest = Number(localStorage.getItem("arcade:longest")) || 0;
+    localStorage.setItem("arcade:longest", String(Math.max(longest, days)));
     const key = `arcade:played:${slug}:`;
     localStorage.setItem(key + mode, "1");
     if (modes.length > 1 && modes.every(id => localStorage.getItem(key + id)))

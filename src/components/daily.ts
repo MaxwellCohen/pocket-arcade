@@ -17,9 +17,10 @@ export function streak(date: string, record = false) {
   try {
     const key = "arcade:streak";
     const last = JSON.parse(localStorage.getItem(key) ?? "{}");
+    if (last.day > day) return Number(record);
     if (last.day === day) return last.count as number;
     const count = (last.day === day - 1 ? last.count : 0) + Number(record);
-    if (record && !(last.day > day)) localStorage.setItem(key, JSON.stringify({ day, count }));
+    if (record) localStorage.setItem(key, JSON.stringify({ day, count }));
     return count as number;
   } catch {
     return Number(record);
@@ -28,7 +29,7 @@ export function streak(date: string, record = false) {
 
 export function dailyRandom(seed: string) {
   let state = 2166136261;
-  for (const char of seed) state = Math.imul(state ^ char.charCodeAt(0), 16777619);
+  for (const char of seed) state = Math.imul(state ^ char.codePointAt(0)!, 16777619);
   return () => {
     state = (state + 0x6d2b79f5) | 0;
     let t = Math.imul(state ^ (state >>> 15), 1 | state);

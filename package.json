@@ -12,6 +12,9 @@
     "dev": "pracht typegen && pracht dev",
     "typegen": "pracht typegen",
     "typecheck": "pracht typegen && tsrs --noEmit && tsrs --noEmit --project tsconfig.client.json",
+    "test:oracles": "vitest run",
+    "oracle:gaps": "oracle-gaps --package . --source src/components/daily.ts,src/components/trophies.ts,src/games/kit.ts,src/games/g/bloom.ts,src/games/registry.ts,src/images.ts,src/pages/_seo.ts,src/components/GamePlayer.tsx --seed 42",
+    "lint:oracles": "eslint src tests",
     "preview": "pracht preview",
     "upload-images": "node --env-file-if-exists=.env.local scripts/upload-images.mjs"
   },
@@ -22,10 +25,16 @@
   "devDependencies": {
     "@pracht/cli": "^1.18.1",
     "@pracht/vite-plugin": "^1.0.1",
+    "@tanstack/eslint-plugin-oracles": "^0.0.1",
+    "@tanstack/oracles": "^0.0.7",
+    "@typescript-eslint/parser": "^8.76.0",
+    "eslint": "^9.39.5",
+    "fast-check": "^4.11.1",
     "preact": "^11.0.1",
     "preact-render-to-string": "^6.7.0",
     "tsrs": "0.24.0-ts7.1.0-beta",
     "uploadthing": "^7.7.4",
-    "vite": "^8.0.0"
+    "vite": "^8.0.0",
+    "vitest": "^4.1.12"
   }
 }

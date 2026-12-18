@@ -180,79 +180,33 @@ export function logicSolve(n: number, reg: Uint8Array, pre: number[] = []) {
   const cand = new Uint8Array(N).fill(1);
   const done = [new Uint8Array(n), new Uint8Array(n), new Uint8Array(n)];
   const unitOf = (t: number, i: number) => (t === 0 ? (i / n) | 0 : t === 1 ? i % n : reg[i]);
-  let placed = 0;
   const steps: Step[] = [];
-  let level = 1;
+  let live = N;
+  let placed = 0;
 
-  const rule = (c: Uint8Array, i: number) => {
-    const r = (i / n) | 0, cc = i % n, g = reg[i];
-    for (let j = 0; j < N; j++) {
-      const jr = (j / n) | 0, jc = j % n;
-      if (jr === r || jc === cc || reg[j] === g || (Math.abs(jr - r) <= 1 && Math.abs(jc - cc) <= 1)) c[j] = 0;
-    }
+  /** A flower at i rules out j: same row, column or plot, or touching. */
+  const blocks = (i: number, j: number) => {
+    const dr = ((i / n) | 0) - ((j / n) | 0), dc = (i % n) - (j % n);
+    return dr === 0 || dc === 0 || reg[i] === reg[j] || (dr * dr <= 1 && dc * dc <= 1);
+  };
+  const clear = (j: number) => {
+    if (cand[j]) (cand[j] = 0), live--;
   };
   const place = (i: number) => {
     placed++;
     done[0][(i / n) | 0] = done[1][i % n] = done[2][reg[i]] = 1;
-    rule(cand, i);
+    for (let j = 0; j < N; j++) if (blocks(i, j)) clear(j);
+  };
+  const bits = (x: number) => {
+    let k = 0;
+    for (; x; x &= x - 1) k++;
+    return k;
   };
   for (const i of pre) place(i);
 
-  const subsets = (kmin: number, kmax: number) => {
-    const pairs = [[2, 0], [2, 1], [0, 2], [1, 2]];
-    for (const [A, B] of pairs) {
-      let undone = 0;
-      for (let u = 0; u < n; u++) if (!done[A][u]) undone |= 1 << u;
-      const m = (1 << n) - 1;
-      for (let mask = 1; mask <= m; mask++) {
-        if ((mask & undone) !== mask) continue;
-        let k = 0;
-        for (let u = 0; u < n; u++) k += (mask >> u) & 1;
-        if (k < kmin || k > kmax) continue;
-        let uni = 0;
-        for (let i = 0; i < N; i++) if (cand[i] && (mask >> unitOf(A, i)) & 1) uni |= 1 << unitOf(B, i);
-        let kb = 0;
-        for (let u = 0; u < n; u++) kb += (uni >> u) & 1;
-        if (kb !== k) continue;
-        let changed = false;
-        for (let j = 0; j < N; j++) {
-          if (cand[j] && (uni >> unitOf(B, j)) & 1 && !((mask >> unitOf(A, j)) & 1)) {
-            cand[j] = 0;
-            changed = true;
-          }
-        }
-        if (changed) return true;
-      }
-    }
-    return false;
-  };
-
-  const contradiction = () => {
-    const tmp = new Uint8Array(N);
-    for (let i = 0; i < N; i++) {
-      if (!cand[i]) continue;
-      tmp.set(cand);
-      rule(tmp, i);
-      const cr = (i / n) | 0, cc = i % n, cg = reg[i];
-      for (let t = 0; t < 3; t++) {
-        const skip = t === 0 ? cr : t === 1 ? cc : cg;
-        for (let u = 0; u < n; u++) {
-          if (done[t][u] || u === skip) continue;
-          let any = false;
-          for (let j = 0; j < N && !any; j++) if (tmp[j] && unitOf(t, j) === u) any = true;
-          if (!any) {
-            cand[i] = 0;
-            return true;
-          }
-        }
-      }
-    }
-    return false;
-  };
-
-  while (placed < n) {
-    let did = false;
-    outer: for (let t = 0; t < 3; t++) {
+  // Rule 1: an open row, column or plot with one candidate left gets the flower.
+  const singles = () => {
+    for (let t = 0; t < 3; t++) {
       for (let u = 0; u < n; u++) {
         if (done[t][u]) continue;
         let cnt = 0, last = -1;
@@ -260,16 +214,50 @@ export function logicSolve(n: number, reg: Uint8Array, pre: number[] = []) {
         if (cnt === 1) {
           steps.push({ cell: last, t, id: u });
           place(last);
-          did = true;
-          break outer;
         }
       }
     }
-    if (did) continue;
-    if (subsets(1, 1)) level = Math.max(level, 2);
-    else if (contradiction()) level = Math.max(level, 3);
-    else if (subsets(2, n - 1)) level = Math.max(level, 4);
-    else break;
+  };
+  // Rules 2 (one unit) and 4 (k units): k open plots confined to k lines of one
+  // direction clear the rest of those lines, and k open lines confined to k plots
+  // clear the rest of those plots.
+  const confine = (one: boolean) => {
+    for (const [A, B] of [[2, 0], [2, 1], [0, 2], [1, 2]]) {
+      let open = 0;
+      for (let u = 0; u < n; u++) if (!done[A][u]) open |= 1 << u;
+      for (let mask = open; mask; mask = (mask - 1) & open) {
+        const k = bits(mask);
+        if ((k === 1) !== one) continue;
+        let uni = 0;
+        for (let i = 0; i < N; i++) if (cand[i] && (mask >> unitOf(A, i)) & 1) uni |= 1 << unitOf(B, i);
+        if (bits(uni) === k) for (let j = 0; j < N; j++) if ((uni >> unitOf(B, j)) & 1 && !((mask >> unitOf(A, j)) & 1)) clear(j);
+      }
+    }
+  };
+  // Rule 3: a candidate whose flower would leave another open unit without room goes.
+  const contradiction = () => {
+    for (let i = 0; i < N; i++) {
+      for (let t = 0; t < 3 && cand[i]; t++) {
+        const own = unitOf(t, i);
+        for (let u = 0; u < n && cand[i]; u++) {
+          if (done[t][u] || u === own) continue;
+          let room = false;
+          for (let j = 0; j < N && !room; j++) room = cand[j] === 1 && unitOf(t, j) === u && !blocks(i, j);
+          if (!room) clear(i);
+        }
+      }
+    }
+  };
+
+  // Apply the lowest rule that makes progress, restarting from rule 1 after each;
+  // the level is the hardest rule that was ever needed.
+  const rules = [singles, () => confine(true), contradiction, () => confine(false)];
+  let level = 1;
+  for (let r = 0; r < rules.length && placed < n; ) {
+    const before = live;
+    rules[r]();
+    if (live < before) (level = Math.max(level, r + 1)), (r = 0);
+    else r++;
   }
   return { solved: placed === n, level, steps };
 }

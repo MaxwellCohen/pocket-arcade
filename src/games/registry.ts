@@ -50,11 +50,10 @@ export const games: GameInfo[] = [
   { slug: "gulp", name: "Glutton Glow", emoji: "🟣", blurb: "Drag or tilt to absorb smaller blobs, flee bigger ones.", colors: ["#c471f5", "#12c2e9"], category: "action", isNew: true, unlock: [300, 900], gesture: "drag", tip: "Drag or tilt to eat smaller blobs", aspect: 1.2 },
   { slug: "strike", name: "Starblaze Squadron", emoji: "🚀", blurb: "Fly up through enemy squadrons and bosses.", colors: ["#ff512f", "#6a5cff"], category: "action", isNew: true, unlock: [30000, 150000], gesture: "drag", tip: "Drag to fly" },
   { slug: "bloom", name: "Bloom Plots", emoji: "🌸", blurb: "One flower per garden plot. No two may touch.", colors: ["#ffb88c", "#de6fa1"], category: "puzzle", isNew: true, unlock: [900, 2200], gesture: "tap", tip: "Double-tap to plant" },
+  { slug: "legion", name: "Legion Lanes", emoji: "⚔️", blurb: "Pick gates to grow your army, then topple the giant.", colors: ["#3d8bff", "#ff3c6e"], category: "action", isNew: true, unlock: [2500, 10000], gesture: "drag", tip: "Drag to steer your army" },
 ];
 
-const modules = import.meta.glob<{ default: StartGame; meta?: GameMeta }>("./g/*.ts");
-
-const fallbackMeta: GameMeta = { modes: [{ id: "classic", name: "Classic", desc: "" }], howTo: [] };
+const modules = import.meta.glob<{ default: StartGame; meta: GameMeta }>("./g/*.ts");
 
 /** Gameplay screenshots hosted on UploadThing (src/images.json), captured from the real games. */
 const thumbs = new Set(["bloom", "bop", "bricks", "catch", "flap", "gobble", "gulp", "hop", "invaders", "jewels", "lights", "memory", "merge", "mines", "paddle", "pop", "rocks", "runner", "simon", "slide", "stack", "strike", "tictac"]);
@@ -71,5 +70,5 @@ export async function loadGame(slug: string): Promise<{ start: StartGame; meta: 
   const load = modules[`./g/${slug}.ts`];
   if (!load) return null;
   const mod = await load();
-  return { start: mod.default, meta: mod.meta ?? fallbackMeta };
+  return { start: mod.default, meta: mod.meta };
 }

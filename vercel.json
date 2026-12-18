@@ -15,7 +15,7 @@
         { "key": "X-Content-Type-Options", "value": "nosniff" },
         { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
         { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
-        { "key": "Permissions-Policy", "value": "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()" },
+        { "key": "Permissions-Policy", "value": "accelerometer=(self), camera=(), geolocation=(), gyroscope=(self), magnetometer=(), microphone=(), payment=(), usb=()" },
         { "key": "Content-Security-Policy", "value": "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; script-src 'self' 'sha256-JSezX+jolreAZWkjvqsG7I9aOSRibhE5XpkLqAacI/M='; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://uezcely97u.ufs.sh; font-src 'self'; connect-src 'self' https://uezcely97u.ufs.sh; worker-src 'self'; manifest-src 'self'; upgrade-insecure-requests" }
       ]
     }

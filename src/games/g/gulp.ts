@@ -164,7 +164,6 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   }
   function down(e: PointerEvent) {
     if (isPaused() || death || e.button !== 0) return;
-    motion.ask();
     const x = e.offsetX, y = e.offsetY;
     if (dashRect && hit(dashRect, x, y)) { burst(); return; }
     if (stick) return;

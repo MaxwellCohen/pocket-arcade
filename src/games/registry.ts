@@ -47,7 +47,7 @@ export const games: GameInfo[] = [
   { slug: "pop", name: "Pop Rocket", emoji: "🎈", blurb: "Pop balloons before they float away.", colors: ["#ff9a9e", "#a18cff"], category: "quick", unlock: [800, 3000], gesture: "tap", tip: "Tap to pop balloons" },
   { slug: "slide", name: "Shuffle Shift", emoji: "🧩", blurb: "Slide tiles into order.", colors: ["#667eea", "#764ba2"], category: "puzzle", unlock: [1500, 4000], gesture: "tapCells", tip: "Tap a tile to slide it" },
   { slug: "hop", name: "Frog to the Moon", emoji: "🐸", blurb: "Bounce up platforms, tilt or drag to steer.", colors: ["#96fbc4", "#3ec9f5"], category: "quick", unlock: [5000, 30000], gesture: "hold", tip: "Hold either side to steer" },
-  { slug: "gulp", name: "Glutton Glow", emoji: "🟣", blurb: "Absorb smaller energy blobs, flee bigger ones.", colors: ["#c471f5", "#12c2e9"], category: "action", isNew: true, unlock: [300, 900], gesture: "drag", tip: "Drag to eat smaller blobs", aspect: 1.2 },
+  { slug: "gulp", name: "Glutton Glow", emoji: "🟣", blurb: "Drag or tilt to absorb smaller blobs, flee bigger ones.", colors: ["#c471f5", "#12c2e9"], category: "action", isNew: true, unlock: [300, 900], gesture: "drag", tip: "Drag or tilt to eat smaller blobs", aspect: 1.2 },
   { slug: "strike", name: "Starblaze Squadron", emoji: "🚀", blurb: "Fly up through enemy squadrons and bosses.", colors: ["#ff512f", "#6a5cff"], category: "action", isNew: true, unlock: [30000, 150000], gesture: "drag", tip: "Drag to fly" },
   { slug: "bloom", name: "Bloom Plots", emoji: "🌸", blurb: "One flower per garden plot. No two may touch.", colors: ["#ffb88c", "#de6fa1"], category: "puzzle", isNew: true, unlock: [900, 2200], gesture: "tap", tip: "Double-tap to plant" },
 ];

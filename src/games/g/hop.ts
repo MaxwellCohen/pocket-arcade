@@ -1,5 +1,6 @@
 import type { GameMeta, StartGame } from "../types";
 import { C, Fx, backdrop, hud, powerOrb, powerRow, text } from "../kit";
+import { tilt } from "../tilt";
 
 export const meta: GameMeta = {
   modes: [
@@ -7,7 +8,7 @@ export const meta: GameMeta = {
     { id: "hardcore", name: "Hardcore", desc: "No power-ups, more crumbling ledges, double score." },
     { id: "race", name: "Rocket Race", desc: "Reach 2000 m as fast as you can." },
   ],
-  howTo: ["Hold the left or right side of the screen to steer.", "Land on ledges to keep bouncing higher.", "Grab power-ups; pink ledges crumble."],
+  howTo: ["Tilt your phone, or hold the left or right side of the screen, to steer.", "Land on ledges to keep bouncing higher.", "Grab power-ups; pink ledges crumble."],
   keys: ["← → to steer", "Hold click on left/right side"],
 };
 
@@ -167,11 +168,17 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
     fx.burst(x, y, accent, 36);
   }
 
+  let wasPaused = false;
   function tick(now: number) {
     if (isPaused()) {
+      wasPaused = true;
       last = now;
       frame = requestAnimationFrame(tick);
       return;
+    }
+    if (wasPaused) {
+      wasPaused = false;
+      motion.recenter();
     }
     const real = Math.max(0, Math.min(.05, (now - last) / 1000));
     last = now;
@@ -264,7 +271,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
 
   function update(dt: number) {
     squash = Math.max(0, squash - dt * 5);
-    x = wrap(x + direction * dt * 300);
+    x = wrap(x + heading() * dt * 300);
     const previous = y;
     for (const t of trail) t.life -= dt;
     if (active.rocket || active.jet || active.hat) {
@@ -399,7 +406,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
     for (let side = -1; side <= 1; side += 2) {
       dot(side * 10, -28, 9, hide);
       dot(side * 10, -28, 6, "#fff");
-      dot(side * 10 + direction * 2, -28, 3.5, "#131b39");
+      dot(side * 10 + heading() * 2, -28, 3.5, "#131b39");
       dot(side * 12, -18, 2.5, "#ff98a1");
       box(side * 13 - 7, -6, 14, 7, 3, feet);
       if (active.shoes) text(ctx, "≋", side * 13, 3, 15, "#faff91");
@@ -432,12 +439,18 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
   }
 
   let pointer: number | null = null, direction = 0;
+  const sensors = new AbortController(), motion = tilt(sensors.signal);
+  /** Keys and held sides win; otherwise the phone's tilt steers. */
+  function heading() {
+    return direction || (motion.read()?.x ?? 0);
+  }
 
   function steer(e: PointerEvent) {
     e.preventDefault();
     if (ending) return;
     if (isPaused() && e.type !== "pointerup" && e.type !== "pointercancel") return;
     if (e.type === "pointerdown" && pointer === null) {
+      motion.ask();
       pointer = e.pointerId;
       canvas.setPointerCapture(pointer);
     }
@@ -458,6 +471,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
   const events = ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const;
   function cleanup() {
     cancelAnimationFrame(frame);
+    sensors.abort();
     for (const event of events) canvas.removeEventListener(event, steer);
     window.removeEventListener("keydown", key);
     window.removeEventListener("keyup", key);

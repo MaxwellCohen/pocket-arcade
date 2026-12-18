@@ -1,5 +1,6 @@
 import type { Difficulty, GameMeta, StartGame } from "../types";
 import { C, Combo, Fx, actionButton, backdrop, hit, hud, panel, powerOrb, powerRow, reducedMotion, text, type Rect } from "../kit";
+import { tilt } from "../tilt";
 
 export const meta: GameMeta = {
   modes: [
@@ -7,7 +8,7 @@ export const meta: GameMeta = {
     { id: "hunted", name: "Hunted", desc: "Bigger hunters, about twice your mass, stalk you from the start." },
     { id: "timed", name: "Timed", desc: "Biggest mass in 3 minutes. Getting eaten costs half your mass." },
   ],
-  howTo: ["Drag or use arrow keys to move. Eat smaller, flee bigger.", "Double-tap, Space or the button to dash."],
+  howTo: ["Drag, tilt your phone or use arrow keys to move. Eat smaller, flee bigger.", "Double-tap, Space or the button to dash."],
   keys: ["Arrow keys to move", "Space/double-click to dash"],
 };
 
@@ -143,6 +144,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     if (!x && !y && stick) {
       x = stick.dx / 34;
       y = stick.dy / 34;
+    } else if (!x && !y) {
+      ({ x, y } = motion.read() ?? { x, y });
     }
     const d = Math.hypot(x, y);
     if (d > 0.08 && dash <= 0) {
@@ -161,6 +164,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   }
   function down(e: PointerEvent) {
     if (isPaused() || death || e.button !== 0) return;
+    motion.ask();
     const x = e.offsetX, y = e.offsetY;
     if (dashRect && hit(dashRect, x, y)) { burst(); return; }
     if (stick) return;
@@ -199,9 +203,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     keys.clear();
     stick = undefined;
     lastTap = -Infinity;
+    motion.recenter();
   }
   const controls = new AbortController();
   const opts = { signal: controls.signal };
+  const motion = tilt(controls.signal);
   canvas.addEventListener("pointerdown", down, opts);
   canvas.addEventListener("pointermove", move, opts);
   canvas.addEventListener("pointerup", up, opts);

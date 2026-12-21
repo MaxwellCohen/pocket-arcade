@@ -2,8 +2,9 @@
  * This oracle owns Pocket Arcade's application shell contracts: the game
  * registry and hosted image catalog (`src/games/registry.ts`, `src/images.ts`),
  * SEO metadata generation (`src/pages/_seo.ts#pageHead`), best-score storage
- * lookup (`src/components/GamePlayer.tsx#readBest`), and the `GameApi`
- * lifecycle contract across every registered game.
+ * lookup (`src/components/record.ts#readBest`), and the `GameApi`
+ * contract across every registered game: its lifecycle, the keys it leaves to
+ * the page while paused, and touches on a scaled board.
  *
  * ```ts
  * getGame("jewels") // → GameInfo for Gemquake; undefined for unknown slugs
@@ -12,6 +13,8 @@
  * pageHead(title, desc, "/play/jewels", imgPath) // → canonical, OpenGraph, and Twitter tags
  * readBest("jewels", { mode: "classic", difficulty: "normal" }) // → best score or 0
  * start(api) // → runs 10 frames with finite draws, freezes on pause, cleans up all RAFs & listeners
+ * // → Space and Enter still press the focused button when paused
+ * // → a touch lands on the same spot when the board is shown at another size
  * ```
  *
  * Why does a newly added game break the home page, social previews, or mobile
@@ -44,9 +47,18 @@
  *   game-over, and haptics under pointer/keyboard input while `isPaused()` is
  *   true across a 60-second pause, resumes without instant death, and cancels
  *   every animation frame and event listener on `cleanup()`.
+ * - For every game, Space and Enter press the focused button while paused. A
+ *   browser presses the button itself unless the page cancels the key's
+ *   `keydown` or `keyup`, so a game that cancels either one leaves Resume dead.
+ * - For every game and board size, a touch does the same thing at the same
+ *   spot of the picture. The player rescales a running board with a CSS
+ *   transform, where `offsetX` stays in the board's own pixels and `clientX`
+ *   does not.
  *
  * Each model derives expected outputs directly from the catalog invariants,
- * URL rules, storage map, and `GameApi` contract in `src/games/types.ts`.
+ * URL rules, storage map, and `GameApi` contract in `src/games/types.ts`. The
+ * touch law needs no model of any game: it plays one seeded run twice, on a
+ * full-size and a rescaled board, and compares every draw call and score.
  *
  * Limits: The lifecycle harness mocks Canvas2D, `Path2D`, `requestAnimationFrame`,
  * and DOM event targets in Node to verify lifecycle, pause isolation, finite
@@ -60,7 +72,7 @@ import { categories, games, getGame, loadGame, thumbUrl } from "../src/games/reg
 import imagesJson from "../src/images.json";
 import { IMAGE_ORIGIN, img } from "../src/images";
 import { createMemoryStorage, withStorage } from "./support/storage";
-import { readBest } from "../src/components/GamePlayer";
+import { readBest } from "../src/components/record";
 import { dailyRandom } from "../src/components/daily";
 import type { Difficulty } from "../src/games/types";
 
@@ -406,7 +418,7 @@ oracleProperty({
 });
 
 // ============================================================================
-// 3. GamePlayer readBest
+// 3. readBest
 // ============================================================================
 
 interface ReadBestHistory {
@@ -450,11 +462,11 @@ function modelReadBest(h: ReadBestHistory): number {
 
 oracleProperty({
   id: "read-best-lookup",
-  owns: ["src/components/GamePlayer.tsx#readBest"],
+  owns: ["src/components/record.ts#readBest"],
   law: {
     statement:
       "For every slug, mode, difficulty, optional daily date, and storage state, readBest reads arcade:daily:<date>:<slug> when date is set and arcade:best:<slug>:<mode>:<difficulty> otherwise, returning Number(value) || 0 and 0 if storage throws.",
-    authority: "src/components/GamePlayer.tsx:22-30",
+    authority: "src/components/record.ts (`bestKey`, `readBest`)",
     limits: "Covers finite non-negative integer scores, missing keys, non-numeric strings, and throwing storage.",
   },
   histories: {
@@ -569,15 +581,25 @@ oracleProperty({
 // 4. Every registered game's GameApi lifecycle contract
 // ============================================================================
 
+/** How the board is shown: its CSS scale and the screen position of its corner. */
+interface Shown {
+  scale: number;
+  left: number;
+  top: number;
+}
+const FULL_SIZE: Shown = { scale: 1, left: 0, top: 0 };
+
 // Calls that put pixels on the canvas.
 const DRAW_CALLS = new Set(["fill", "stroke", "fillRect", "strokeRect", "fillText", "strokeText", "drawImage", "putImageData"]);
 
-function createGameHarness(w = 390, h = 700) {
+function createGameHarness(w = 390, h = 700, shown = FULL_SIZE) {
   let nowMs = 1000;
   let nextRafId = 1;
   const rafMap = new Map<number, FrameRequestCallback>();
   const nonFiniteCalls: string[] = [];
   let drawCalls = 0;
+  const drawn: string[] = [];
+  let recording = false;
 
   type Listener = { target: string; type: string; fn: (e: unknown) => void; capture: boolean };
   const makeTarget = (targetName: string) => {
@@ -643,6 +665,8 @@ function createGameHarness(w = 390, h = 700) {
           if (prop in target) return target[prop as string];
           return (...args: unknown[]) => {
             if (DRAW_CALLS.has(String(prop))) drawCalls++;
+            // Every call, paths and transforms included: they carry the positions.
+            if (recording) drawn.push(`${String(prop)} ${args.map((a) => (typeof a === "number" ? a.toFixed(6) : typeof a)).join(" ")}`);
             if (args.some((a) => typeof a === "number" && !Number.isFinite(a))) {
               nonFiniteCalls.push(String(prop));
             }
@@ -669,7 +693,12 @@ function createGameHarness(w = 390, h = 700) {
     style: {},
     setPointerCapture() {},
     releasePointerCapture() {},
-    getBoundingClientRect: () => ({ left: 0, top: 0, width: w, height: h, right: w, bottom: h }),
+    hasPointerCapture: () => false,
+    getBoundingClientRect: () => {
+      const { scale, left, top } = shown;
+      const [width, height] = [w * scale, h * scale];
+      return { left, top, x: left, y: top, width, height, right: left + width, bottom: top + height };
+    },
     getContext: () => makeCtx(),
     ...cvsL,
   } as unknown as HTMLCanvasElement;
@@ -729,6 +758,13 @@ function createGameHarness(w = 390, h = 700) {
     cvsL,
     nonFiniteCalls,
     drawCalls: () => drawCalls,
+    drawn,
+    /** Steps one frame and adds its picture to `drawn`. */
+    recordFrame() {
+      recording = true;
+      this.stepFrame();
+      recording = false;
+    },
     stepFrame(dtMs = 16.666) {
       nowMs += dtMs;
       const entries = Array.from(rafMap.entries());
@@ -936,6 +972,245 @@ oracleProperty({
             ? { ...o, value: { ...(o.value as object), nonFiniteDraws: ["classic: set globalAlpha=NaN"] } }
             : o,
         ),
+    },
+  ],
+});
+
+// ============================================================================
+// 5. Keys that belong to the page while a game is paused
+// ============================================================================
+
+const BUTTON_KEYS = [
+  { key: " ", code: "Space" },
+  { key: "Enter", code: "Enter" },
+] as const;
+
+interface PausedKeyCase {
+  slug: string;
+  key: (typeof BUTTON_KEYS)[number];
+}
+
+const PAUSED_KEY_CASES: ReadonlyArray<PausedKeyCase> = ALL_SLUGS.flatMap((slug) =>
+  BUTTON_KEYS.map((key) => ({ slug, key })),
+);
+
+oracleProperty({
+  id: "paused-keys-press-buttons",
+  owns: ["src/games/registry.ts#loadGame"],
+  law: {
+    statement: "For every game, Space and Enter press the focused button while paused.",
+    authority:
+      "Decision by MaxwellCohen (GitHub MaxwellCohen), 2026-12-21: for every game, Space and Enter press the focused button while paused.",
+    limits:
+      "Checks that no game cancels the key's keydown or keyup in any mode; the browser's own button press is not simulated.",
+  },
+  histories: {
+    enumerated: PAUSED_KEY_CASES,
+    states: ["Space", "Enter"],
+  },
+  label: (plan) => `paused:${plan.slug}:${plan.key.code}`,
+  // The browser presses the button only when nobody cancelled either event.
+  model: () => [] as string[],
+  reached: (plan) => [plan.key.code],
+  driver: async ({ slug, key }, observe) => {
+    const { start, meta } = (await loadGame(slug))!;
+    const cancelled: string[] = [];
+    for (const mode of meta.modes) {
+      const harness = createGameHarness();
+      let paused = false;
+      try {
+        const cleanup = start({
+          ctx: harness.ctx,
+          canvas: harness.canvas,
+          w: 390,
+          h: 700,
+          theme: { a: "#ff8a00", b: "#6a5cff" },
+          mode: mode.id,
+          difficulty: "normal",
+          haptic() {},
+          isPaused: () => paused,
+          daily: true,
+          random: dailyRandom(`2026-12-21:${slug}`),
+          skin: 0,
+          setScore() {},
+          gameOver() {},
+        });
+        for (let f = 0; f < 10; f++) harness.stepFrame();
+        paused = true;
+        harness.stepFrame();
+        for (const type of ["keydown", "keyup"]) {
+          harness.winL.dispatch(type, {
+            ...key,
+            type,
+            repeat: false,
+            preventDefault: () => cancelled.push(`${mode.id}: ${type}`),
+          });
+        }
+        cleanup();
+      } finally {
+        harness.restore();
+      }
+    }
+    observe("cancelled", cancelled);
+  },
+  check: (_plan, observations, expected) =>
+    differs(
+      "cancelled",
+      "paused-keys-press-buttons",
+      observations.find((o) => o.checkpoint === "cancelled")?.value,
+      expected,
+    ) ?? pass,
+  calibrations: [
+    {
+      name: "a game that cancels Space on keyup only",
+      law: "paused-keys-press-buttons",
+      history: { enumerated: "paused:bricks:Space" },
+      corrupt: (trace) => trace.map((o) => ({ ...o, value: ["classic: keyup"] })),
+    },
+  ],
+});
+
+// ============================================================================
+// 6. Touches on a board shown at another size
+// ============================================================================
+
+// Powers of two and whole pixels, so the screen coordinates are exact.
+const RESCALED: ReadonlyArray<Shown> = [
+  { scale: 0.5, left: 96, top: 64 },
+  { scale: 2, left: 16, top: 128 },
+];
+
+const TOUCH_CASES = ALL_SLUGS.flatMap((slug) => RESCALED.map((shown) => ({ slug, shown })));
+
+// Where fingers go down and lift, in board pixels: drags just long enough or
+// too short to be a swipe, taps over the whole board, then long drags. The short
+// drags come first, because a tap may arm a power that swallows a swipe.
+const GESTURES: ReadonlyArray<readonly [x: number, y: number, toX: number, toY: number]> = [
+  [130, 420, 146, 420],
+  [130, 420, 114, 420],
+  [195, 350, 195, 380],
+  [195, 350, 195, 334],
+  [195, 350, 195, 362],
+  ...[90, 200, 300].flatMap((x) => [130, 260, 350, 440, 560].map((y) => [x, y, x, y] as const)),
+  [195, 350, 325, 350],
+  [195, 350, 65, 350],
+  [195, 350, 195, 230],
+  [195, 350, 195, 470],
+];
+
+async function playGestures(slug: string, shown: Shown, touching: boolean) {
+  const { start, meta } = (await loadGame(slug))!;
+  const harness = createGameHarness(390, 700, shown);
+  const scores: number[] = [];
+  // Cosmetic effects may use Math.random, so both runs get the same stream.
+  const { random } = Math;
+  Math.random = dailyRandom("cosmetic");
+  try {
+    const cleanup = start({
+      ctx: harness.ctx,
+      canvas: harness.canvas,
+      w: 390,
+      h: 700,
+      theme: { a: "#ff8a00", b: "#6a5cff" },
+      mode: meta.modes[0]!.id,
+      difficulty: "easy",
+      haptic() {},
+      isPaused: () => false,
+      daily: true,
+      random: dailyRandom(`2026-12-21:${slug}`),
+      skin: 0,
+      setScore: (score) => scores.push(score),
+      gameOver: () => scores.push(-1),
+    });
+    const touch = (type: string, x: number, y: number) => {
+      if (!touching) return;
+      harness.cvsL.dispatch(type, {
+        type,
+        offsetX: x,
+        offsetY: y,
+        clientX: shown.left + x * shown.scale,
+        clientY: shown.top + y * shown.scale,
+        pointerId: 1,
+        pointerType: "touch",
+        isPrimary: true,
+        button: 0,
+        buttons: type === "pointerup" ? 0 : 1,
+        preventDefault() {},
+      });
+    };
+    // "READY" lasts a little over a second.
+    for (let f = 0; f < 80; f++) harness.stepFrame();
+    for (const [x, y, toX, toY] of GESTURES) {
+      const dragged = toX !== x || toY !== y;
+      touch("pointerdown", x, y);
+      harness.stepFrame();
+      if (dragged) {
+        for (const t of [0.25, 0.5, 0.75, 1]) {
+          touch("pointermove", x + (toX - x) * t, y + (toY - y) * t);
+          harness.stepFrame();
+        }
+      }
+      harness.recordFrame();
+      touch("pointerup", toX, toY);
+      // A drag gets the time of a whole jump before the next one.
+      for (let f = 0; f < (dragged ? 45 : 10); f++) harness.stepFrame();
+      harness.recordFrame();
+    }
+    cleanup();
+  } finally {
+    Math.random = random;
+    harness.restore();
+  }
+  return [...harness.drawn, `scores ${scores.join(" ")}`];
+}
+
+/** The first line where two runs part, or null when they are the same run. */
+function parting(a: string[], b: string[]) {
+  const at = a.findIndex((line, i) => line !== b[i]);
+  return at < 0 && a.length === b.length ? null : `${a[at]} / ${b[at]}`;
+}
+
+oracleProperty({
+  id: "rescaled-board-touch",
+  owns: ["src/games/registry.ts#loadGame"],
+  law: {
+    statement:
+      "For every game and size the board is shown at, a touch does the same thing at the same spot of the picture.",
+    authority:
+      "Decision by MaxwellCohen (GitHub MaxwellCohen), 2026-12-21: for every resize or rotation, the current run survives, and the picture is scaled to fit; src/games/types.ts (the playfield size is fixed for the life of one run).",
+    limits:
+      "Plays the first mode of each game with taps and drags at half and double size; multi-touch and mouse hover are not covered.",
+  },
+  histories: {
+    enumerated: TOUCH_CASES,
+    states: ["smaller", "larger"],
+  },
+  label: ({ slug, shown }) => `touch:${slug}:x${shown.scale}`,
+  // The same run at full size is the reference, so nothing may part from it.
+  model: () => ({ parts: null, feelsTouch: true }),
+  reached: ({ shown }) => [shown.scale < 1 ? "smaller" : "larger"],
+  driver: async ({ slug, shown }, observe) => {
+    const full = await playGestures(slug, FULL_SIZE, true);
+    observe("touch", {
+      parts: parting(full, await playGestures(slug, shown, true)),
+      // Without this, a game that ignored every gesture would pass unseen.
+      feelsTouch: parting(full, await playGestures(slug, FULL_SIZE, false)) !== null,
+    });
+  },
+  check: (_plan, observations, expected) =>
+    differs(
+      "touch",
+      "rescaled-board-touch",
+      observations.find((o) => o.checkpoint === "touch")?.value,
+      expected,
+    ) ?? pass,
+  calibrations: [
+    {
+      name: "a paddle that follows the finger at half speed",
+      law: "rescaled-board-touch",
+      history: { enumerated: "touch:paddle:x0.5" },
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { parts: "moveTo 1.000000 / moveTo 0.500000", feelsTouch: true } })),
     },
   ],
 });

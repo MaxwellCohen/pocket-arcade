@@ -310,7 +310,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     drop();
   }
   function key(e: KeyboardEvent) {
-    if (e.key !== " ") return;
+    if (e.key !== " " || isPaused()) return;
     e.preventDefault();
     if (!e.repeat) drop();
   }

@@ -457,13 +457,13 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
     if (e.type === "pointerup" || e.type === "pointercancel") {
       pointer = null;
       direction = 0;
-    } else direction = e.clientX - canvas.getBoundingClientRect().left < w / 2 ? -1 : 1;
+    } else direction = e.offsetX < w / 2 ? -1 : 1;
   }
 
   function key(e: KeyboardEvent) {
     if (ending || !["ArrowLeft", "ArrowRight", " "].includes(e.key)) return;
-    e.preventDefault();
-    if (isPaused() && e.type === "keydown") return;
+    if (!isPaused()) e.preventDefault();
+    else if (e.type === "keydown") return;
     if (e.key !== " ") direction = e.type === "keyup" ? 0 : e.key === "ArrowLeft" ? -1 : 1;
   }
 

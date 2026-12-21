@@ -557,7 +557,7 @@ oracleProperty({
     statement:
       "For every registered game and progress snapshot, trophies(g, p) returns First run, Silver look unlocked, and Gold look unlocked earned at runs > 0, best >= unlock[0], and best >= unlock[1].",
     authority:
-      "src/components/trophies.ts:4,39-47 and src/components/GamePlayer.tsx:121,385-394 (Classic/Silver/Gold looks unlock at info.unlock thresholds)",
+      "src/components/trophies.ts:4,39-47 and src/components/GamePlayer.tsx:69,328-332 (Classic/Silver/Gold looks unlock at info.unlock thresholds)",
     limits: "Covers non-negative run counts and scores for all registered games.",
   },
   histories: {
@@ -722,7 +722,7 @@ oracleProperty({
     statement:
       "For every stored longest streak and sequence of recordRun calls, each played mode is stored under arcade:played:<slug>:<mode>, arcade:longest holds the largest streak stored or reported so far (it never decreases), arcade:variety is set iff a multi-mode game has every mode played, and storage errors never throw.",
     authority:
-      "Decision by MaxwellCohen (GitHub MaxwellCohen), 2026-12-17: the longest streak never decreases. 'All angles: Try every mode of one game' (src/components/trophies.ts:35) and GamePlayer's call after each run (src/components/GamePlayer.tsx:163).",
+      "Decision by MaxwellCohen (GitHub MaxwellCohen), 2026-12-17: the longest streak never decreases. 'All angles: Try every mode of one game' (src/components/trophies.ts:35) and GamePlayer's call after each run (src/components/GamePlayer.tsx:142).",
     limits:
       "days are whole numbers 0..14 and stored longest values are well-formed; a non-numeric arcade:longest counts as 0.",
   },

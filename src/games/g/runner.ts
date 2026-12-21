@@ -498,11 +498,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (e.type === "pointerdown") {
       if (pointer !== -1) return;
       pointer = e.pointerId;
-      fingerY = e.clientY;
+      fingerY = e.offsetY;
       canvas.setPointerCapture(pointer);
     } else if (pointer === e.pointerId) {
       if (e.type === "pointercancel") pointer = -1;
-      else if (e.clientY - fingerY > 21 * scale) {
+      else if (e.offsetY - fingerY > 21 * scale) {
         duck();
         pointer = -1;
       } else if (e.type === "pointerup") {
@@ -512,9 +512,9 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     }
   }
   function key(e: KeyboardEvent) {
-    if (e.key !== " " && e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    if (e.key !== " " && e.key !== "ArrowUp" && e.key !== "ArrowDown" || isPaused()) return;
     e.preventDefault();
-    if (!e.repeat && !isPaused()) e.key === "ArrowDown" ? duck() : jump();
+    if (!e.repeat) e.key === "ArrowDown" ? duck() : jump();
   }
   const events = ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const;
   function cleanup() {

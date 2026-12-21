@@ -214,7 +214,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let duration = 0;
   let selected = -1;
   let cursor = -1;
-  let anchor: PointerEvent | undefined;
+  let anchor: { id: number; x: number; y: number } | undefined;
   let origin = -1;
   let from = -1;
   let to = -1;
@@ -705,11 +705,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       const row = Math.floor((e.offsetY - top) / (scale * cell));
       if (col < 0 || row < 0 || row >= 8 || col >= 8) return;
       canvas.setPointerCapture(e.pointerId);
-      anchor = e;
+      anchor = { id: e.pointerId, x: e.offsetX, y: e.offsetY };
       origin = row * 8 + col;
-    } else if (anchor && anchor.pointerId === e.pointerId) {
-      const dx = e.clientX - anchor.clientX;
-      const dy = e.clientY - anchor.clientY;
+    } else if (anchor?.id === e.pointerId) {
+      const dx = e.offsetX - anchor.x;
+      const dy = e.offsetY - anchor.y;
       if (Math.max(Math.abs(dx), Math.abs(dy)) > 13 * scale) {
         const dest = neighbor(origin, Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : 8 * Math.sign(dy));
         if (dest !== origin && !armed) {

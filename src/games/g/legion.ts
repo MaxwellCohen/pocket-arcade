@@ -620,11 +620,11 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     if (e.type === "pointerdown") {
       if (pointer !== -1) return;
       pointer = e.pointerId;
-      startX = e.clientX;
+      startX = e.offsetX;
       startPX = px;
       canvas.setPointerCapture(pointer);
     } else if (e.pointerId === pointer) {
-      if (e.type === "pointermove") target = startPX + (e.clientX - startX) / HW;
+      if (e.type === "pointermove") target = startPX + (e.offsetX - startX) / HW;
       else pointer = -1;
     }
   }

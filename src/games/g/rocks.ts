@@ -121,7 +121,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   let x = 180;
   const keys = new Set<string>();
-  let drag: PointerEvent | undefined;
+  let drag: { x: number; y: number } | undefined;
 
   function pointer(e: PointerEvent) {
     e.preventDefault();
@@ -132,13 +132,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (!e.isPrimary) return;
     if (e.type === "pointerdown") {
       canvas.setPointerCapture(e.pointerId);
-      drag = e;
+      drag = { x: e.offsetX, y: e.offsetY };
     }
     if (drag && e.type !== "pointercancel") {
-      targetX += (e.clientX - drag.clientX) / scale;
-      targetY += (e.clientY - drag.clientY) / scale;
+      targetX += (e.offsetX - drag.x) / scale;
+      targetY += (e.offsetY - drag.y) / scale;
       clamp();
-      drag = e;
+      drag = { x: e.offsetX, y: e.offsetY };
     }
     if (e.type === "pointerup" || e.type === "pointercancel") drag = undefined;
   }
@@ -146,7 +146,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   function key(e: KeyboardEvent) {
     if (isPaused() && e.type === "keydown") return;
     if (!e.code.startsWith("Arrow") && e.code !== "Space") return;
-    e.preventDefault();
+    if (!isPaused()) e.preventDefault();
     if (e.type === "keydown") keys.add(e.code);
     else keys.delete(e.code);
   }

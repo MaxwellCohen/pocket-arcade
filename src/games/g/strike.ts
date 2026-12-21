@@ -745,8 +745,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
 
   function down(e: PointerEvent) {
     if (isPaused() || e.button !== 0 || mode === "dead") return;
-    const rect = canvas.getBoundingClientRect();
-    const x = (e.clientX - rect.left - left) / scale, y = (e.clientY - rect.top) / scale;
+    const x = (e.offsetX - left) / scale, y = e.offsetY / scale;
     if (hypot(x - bombX, y - bombY) <= bombR + 7) {
       bomb(); tapped = -Infinity; return;
     }
@@ -754,16 +753,16 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     if (e.timeStamp - tapped < 310 && hypot(x - tapX, y - tapY) < 42) bomb();
     tapped = -Infinity;
     pointer = e.pointerId; press = e.timeStamp; travel = 0;
-    lastX = e.clientX; lastY = e.clientY; tapX = x; tapY = y;
+    lastX = e.offsetX; lastY = e.offsetY; tapX = x; tapY = y;
     canvas.setPointerCapture(pointer);
   }
   function drag(e: PointerEvent) {
     if (e.pointerId !== pointer) return;
-    if (isPaused()) { lastX = e.clientX; lastY = e.clientY; return; }
-    const dx = (e.clientX - lastX) / scale, dy = (e.clientY - lastY) / scale;
+    if (isPaused()) { lastX = e.offsetX; lastY = e.offsetY; return; }
+    const dx = (e.offsetX - lastX) / scale, dy = (e.offsetY - lastY) / scale;
     travel += hypot(dx, dy);
     position(px + dx, py + dy);
-    lastX = e.clientX; lastY = e.clientY;
+    lastX = e.offsetX; lastY = e.offsetY;
   }
   function up(e: PointerEvent) {
     if (e.pointerId !== pointer) return;
@@ -772,7 +771,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   }
   function keyboard(e: KeyboardEvent) {
     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space", "KeyB"].includes(e.code) || mode === "dead") return;
-    e.preventDefault();
+    if (!isPaused()) e.preventDefault();
     if (e.type === "keyup") { keys.delete(e.code); return; }
     if (e.repeat || isPaused()) return;
     if (e.code === "KeyB") bomb();

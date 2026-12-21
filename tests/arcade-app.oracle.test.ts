@@ -12,6 +12,7 @@
  * pageHead(title, desc, "/play/jewels", imgPath) // → canonical, OpenGraph, and Twitter tags
  * readBest("jewels", { mode: "classic", difficulty: "normal" }) // → best score or 0
  * start(api) // → runs 10 frames with finite draws, freezes on pause, cleans up all RAFs & listeners
+ * start(api) // → never passes a negative radius to arc, arcTo, ellipse, roundRect, or createRadialGradient
  * ```
  *
  * Why does a newly added game break the home page, social previews, or mobile
@@ -44,14 +45,21 @@
  *   game-over, and haptics under pointer/keyboard input while `isPaused()` is
  *   true across a 60-second pause, resumes without instant death, and cancels
  *   every animation frame and event listener on `cleanup()`.
+ * - For every game, no shape is drawn with a negative radius. A real canvas
+ *   throws there, so a tile that shrinks to `roundRect(x, y, 2, 2, -0.76)` on
+ *   its last frames ends the run; a mock that accepts the call hides it. The
+ *   edge lives in clears, bursts, and fades, so this law plays each mode under
+ *   seeded taps, drags, and keys, and restarts it whenever a run ends.
  *
  * Each model derives expected outputs directly from the catalog invariants,
- * URL rules, storage map, and `GameApi` contract in `src/games/types.ts`.
+ * URL rules, storage map, and `GameApi` contract in `src/games/types.ts`. The
+ * radius law reads each call's radius arguments by the HTML Standard's rule.
  *
  * Limits: The lifecycle harness mocks Canvas2D, `Path2D`, `requestAnimationFrame`,
  * and DOM event targets in Node to verify lifecycle, pause isolation, finite
  * geometry, and cleanup; visual aesthetics and full playthrough win paths are
- * outside this headless harness.
+ * outside this headless harness. The radius law covers the states that its
+ * seeded input reaches in a bounded run, not every state of every game.
  */
 
 import fc from "fast-check";
@@ -64,6 +72,33 @@ import { readBest } from "../src/components/GamePlayer";
 import { dailyRandom } from "../src/components/daily";
 import type { Difficulty } from "../src/games/types";
 
+// The radius arguments of a path call, by the HTML Standard's signatures. A
+// canvas throws when any of them is negative.
+function negativeRadius(call: string, args: ReadonlyArray<unknown>): boolean {
+  const radii = (() => {
+    switch (call) {
+      case "arc":
+        return [args[2]];
+      case "arcTo":
+        return [args[4]];
+      case "ellipse":
+        return [args[2], args[3]];
+      case "createRadialGradient":
+        return [args[2], args[5]];
+      case "roundRect":
+        // One radius or a list of them, each a number or an { x, y } point.
+        return [args[4]].flat().flatMap((r) => (typeof r === "object" && r ? Object.values(r) : [r]));
+      default:
+        return [];
+    }
+  })();
+  return radii.some((r) => typeof r === "number" && r < 0);
+}
+
+// Path2D is one global class, so its calls report to the harness that is
+// playing now.
+let onPathCall: (call: string, args: ReadonlyArray<unknown>) => void = () => {};
+
 // Ensure Path2D exists in Node for games (such as gulp.ts) that instantiate
 // static Path2D silhouettes at module load time.
 if (typeof globalThis.Path2D === "undefined") {
@@ -75,10 +110,19 @@ if (typeof globalThis.Path2D === "undefined") {
     moveTo() {}
     lineTo() {}
     closePath() {}
-    arc() {}
-    ellipse() {}
+    arc(...args: unknown[]) {
+      onPathCall("arc", args);
+    }
+    arcTo(...args: unknown[]) {
+      onPathCall("arcTo", args);
+    }
+    ellipse(...args: unknown[]) {
+      onPathCall("ellipse", args);
+    }
     rect() {}
-    roundRect() {}
+    roundRect(...args: unknown[]) {
+      onPathCall("roundRect", args);
+    }
     bezierCurveTo() {}
     quadraticCurveTo() {}
     addPath() {}
@@ -120,10 +164,13 @@ const KNOWN_SLUGS: ReadonlyArray<string> = [
   "strike",
   "bloom",
   "legion",
+  "cross",
+  "slice",
+  "blocks",
 ];
 
 const WIDE_ASPECT_SLUGS = new Set(["runner", "gulp"]);
-const NEW_BADGE_SLUGS = new Set(["gulp", "strike", "bloom", "legion"]);
+const NEW_BADGE_SLUGS = new Set(["gulp", "strike", "bloom", "legion", "cross", "slice", "blocks"]);
 
 const REGISTRY_CASES: ReadonlyArray<RegistryCase> = [
   ...KNOWN_SLUGS.map((slug) => ({ slug, known: true })),
@@ -577,6 +624,11 @@ function createGameHarness(w = 390, h = 700) {
   let nextRafId = 1;
   const rafMap = new Map<number, FrameRequestCallback>();
   const nonFiniteCalls: string[] = [];
+  const negativeRadiusCalls = new Set<string>();
+  const checkRadius = (call: string, args: ReadonlyArray<unknown>) => {
+    if (negativeRadius(call, args)) negativeRadiusCalls.add(call);
+  };
+  onPathCall = checkRadius;
   let drawCalls = 0;
 
   type Listener = { target: string; type: string; fn: (e: unknown) => void; capture: boolean };
@@ -605,9 +657,10 @@ function createGameHarness(w = 390, h = 700) {
         const capture = typeof opts === "boolean" ? opts : Boolean(opts?.capture);
         remove(type, fn, capture);
       },
-      dispatch(type: string, event: unknown) {
+      // One handler may serve several event types, so each event names its own.
+      dispatch(type: string, event: object) {
         for (const l of [...active]) {
-          if (l.type === type) l.fn(event);
+          if (l.type === type) l.fn({ ...event, type });
         }
       },
     };
@@ -632,6 +685,7 @@ function createGameHarness(w = 390, h = 700) {
           if (args.some((a) => typeof a === "number" && !Number.isFinite(a))) {
             nonFiniteCalls.push("createRadialGradient");
           }
+          checkRadius("createRadialGradient", args);
           return gradient();
         },
         createPattern: () => ({}),
@@ -646,6 +700,7 @@ function createGameHarness(w = 390, h = 700) {
             if (args.some((a) => typeof a === "number" && !Number.isFinite(a))) {
               nonFiniteCalls.push(String(prop));
             }
+            checkRadius(String(prop), args);
           };
         },
         set(target, prop, val) {
@@ -683,6 +738,8 @@ function createGameHarness(w = 390, h = 700) {
     cancelAnimationFrame: g.cancelAnimationFrame,
     performance: g.performance,
     devicePixelRatio: g.devicePixelRatio,
+    HTMLButtonElement: g.HTMLButtonElement,
+    HTMLAnchorElement: g.HTMLAnchorElement,
   };
 
   const raf = (cb: FrameRequestCallback) => {
@@ -696,6 +753,9 @@ function createGameHarness(w = 390, h = 700) {
 
   g.devicePixelRatio = 2;
   g.performance = { now: () => nowMs };
+  // Games ask whether a key press belongs to a focused button or link.
+  g.HTMLButtonElement = class {};
+  g.HTMLAnchorElement = class {};
   g.requestAnimationFrame = raf;
   g.cancelAnimationFrame = caf;
   g.document = {
@@ -728,6 +788,7 @@ function createGameHarness(w = 390, h = 700) {
     winL,
     cvsL,
     nonFiniteCalls,
+    negativeRadiusCalls,
     drawCalls: () => drawCalls,
     stepFrame(dtMs = 16.666) {
       nowMs += dtMs;
@@ -742,6 +803,7 @@ function createGameHarness(w = 390, h = 700) {
     leakedListeners: () =>
       [...winL.active, ...docL.active, ...cvsL.active].map((l) => `${l.target}:${l.type}`),
     restore() {
+      onPathCall = () => {};
       for (const [k, v] of Object.entries(saved)) {
         if (v === undefined) delete g[k];
         else g[k] = v;
@@ -936,6 +998,155 @@ oracleProperty({
             ? { ...o, value: { ...(o.value as object), nonFiniteDraws: ["classic: set globalAlpha=NaN"] } }
             : o,
         ),
+    },
+  ],
+});
+
+// Seeded play, long enough that clears, bursts, and fades run to their last
+// frame. One gesture spans several frames, as a finger does. Half the drags
+// start low on the screen, where games keep the pieces and tools a thumb picks
+// up. Frames alternate between 60 Hz and 120 Hz steps.
+const PLAY_FRAMES = 3600;
+const PLAY_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", " ", "Enter"];
+
+function playGesture(harness: ReturnType<typeof createGameHarness>, roll: () => number): number {
+  const step = () => harness.stepFrame(roll() < 0.5 ? 16.666 : 8.333);
+  if (roll() < 0.2) {
+    const key = PLAY_KEYS[Math.floor(roll() * PLAY_KEYS.length)]!;
+    const event = {
+      key,
+      code: key === " " ? "Space" : key,
+      repeat: false,
+      target: harness.canvas,
+      preventDefault() {},
+      stopPropagation() {},
+    };
+    harness.winL.dispatch("keydown", event);
+    step();
+    harness.winL.dispatch("keyup", event);
+    return 1;
+  }
+  const from = { x: roll() * 390, y: roll() < 0.5 ? roll() * 700 : 500 + roll() * 200 };
+  const to = { x: roll() * 390, y: roll() * 700 };
+  const steps = 1 + Math.floor(roll() * 6);
+  // A pointer event on the canvas bubbles to the window.
+  const send = (type: string, at: number) => {
+    const x = from.x + (to.x - from.x) * at;
+    const y = from.y + (to.y - from.y) * at;
+    const event = {
+      clientX: x,
+      clientY: y,
+      offsetX: x,
+      offsetY: y,
+      target: harness.canvas,
+      pointerId: 1,
+      pointerType: "touch",
+      isPrimary: true,
+      button: 0,
+      buttons: type === "pointerup" ? 0 : 1,
+      preventDefault() {},
+      stopPropagation() {},
+    };
+    harness.cvsL.dispatch(type, event);
+    harness.winL.dispatch(type, event);
+  };
+  send("pointerdown", 0);
+  for (let move = 1; move <= steps; move++) {
+    step();
+    send("pointermove", move / steps);
+  }
+  send("pointerup", 1);
+  step();
+  return steps + 1;
+}
+
+oracleProperty({
+  id: "all-games-radii",
+  owns: ["src/games/registry.ts#loadGame"],
+  law: {
+    statement: "For every game, no shape is drawn with a negative radius.",
+    authority:
+      "HTML Standard, Canvas 2D paths and gradients (arc, arcTo, ellipse, and createRadialGradient throw IndexSizeError, and roundRect throws RangeError, on a negative radius); src/games/types.ts:24 (games draw on that context)",
+    limits:
+      "Each mode plays for 3600 frames of 8 or 17 ms on normal difficulty in a 390x700 field, under one seeded stream of taps, drags, and keys. A shape that only other states draw is not covered.",
+  },
+  histories: {
+    enumerated: ALL_SLUGS,
+    states: ["action", "quick", "puzzle"],
+  },
+  label: (slug) => `radii:${slug}`,
+  // A canvas accepts every radius from zero up, so the only allowed list of
+  // rejected calls is the empty one.
+  model: () => [] as string[],
+  reached: (slug) => {
+    const info = getGame(slug);
+    return info ? [info.category] : [];
+  },
+  driver: async (slug, observe) => {
+    const info = getGame(slug);
+    const loaded = await loadGame(slug);
+    if (!info || !loaded) {
+      observe("error", `${slug} is not a loadable game`);
+      return;
+    }
+    const rejected: string[] = [];
+    // Cosmetic effects may use Math.random; seed it so a failure replays.
+    const savedRandom = Math.random;
+    try {
+      for (const mode of loaded.meta.modes) {
+        const roll = dailyRandom(`radii:${slug}:${mode.id}`);
+        Math.random = dailyRandom(`cosmetic:${slug}:${mode.id}`);
+        const harness = createGameHarness();
+        try {
+          for (let frame = 0, run = 0; frame < PLAY_FRAMES; run++) {
+            let ended = false;
+            const cleanup = loaded.start({
+              ctx: harness.ctx,
+              canvas: harness.canvas,
+              w: 390,
+              h: 700,
+              theme: { a: info.colors[0], b: info.colors[1] },
+              mode: mode.id,
+              difficulty: "normal",
+              haptic() {},
+              isPaused: () => false,
+              daily: true,
+              random: dailyRandom(`play:${slug}:${mode.id}:${run}`),
+              skin: run % 3,
+              setScore() {},
+              gameOver() {
+                ended = true;
+              },
+            });
+            while (!ended && frame < PLAY_FRAMES) frame += playGesture(harness, roll);
+            // The end of a run animates too.
+            for (let f = 0; f < 60; f++, frame++) harness.stepFrame();
+            cleanup();
+          }
+          rejected.push(...[...harness.negativeRadiusCalls].map((call) => `${mode.id}: ${call}`));
+        } finally {
+          harness.restore();
+        }
+      }
+      observe("radii", rejected);
+      observe("error", null);
+    } catch (err) {
+      observe("error", err instanceof Error ? err.message : String(err));
+    } finally {
+      Math.random = savedRandom;
+    }
+  },
+  check: (_plan, observations, expected) =>
+    differs("error", "all-games-radii", observations.find((o) => o.checkpoint === "error")?.value, null) ??
+    differs("radii", "all-games-radii", observations.find((o) => o.checkpoint === "radii")?.value, expected) ??
+    pass,
+  calibrations: [
+    {
+      name: "a cleared block that shrinks past its own corner radius",
+      law: "all-games-radii",
+      history: { enumerated: "radii:blocks" },
+      corrupt: (trace) =>
+        trace.map((o) => (o.checkpoint === "radii" ? { ...o, value: ["classic: roundRect"] } : o)),
     },
   ],
 });

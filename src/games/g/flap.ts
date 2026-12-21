@@ -422,8 +422,9 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   }
 
   function flap(e: Event) {
+    if (isPaused()) return;
     e.preventDefault();
-    if (isPaused() || death || active[3] || !playing) return;
+    if (death || active[3] || !playing) return;
     velocity = -335;
     squash = 0.25;
     fx.burst(birdX - 10, y + 10, "#fff2be", 6, 75);

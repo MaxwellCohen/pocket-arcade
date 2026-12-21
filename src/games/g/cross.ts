@@ -583,11 +583,11 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     if (e.type === "pointerdown") {
       if (pointer >= 0) return;
       pointer = e.pointerId;
-      sx = e.clientX;
-      sy = e.clientY;
+      sx = e.offsetX;
+      sy = e.offsetY;
       canvas.setPointerCapture(pointer);
     } else if (e.pointerId === pointer) {
-      const dx = e.clientX - sx, dy = e.clientY - sy;
+      const dx = e.offsetX - sx, dy = e.offsetY - sy;
       const swipe = Math.max(Math.abs(dx), Math.abs(dy)) > 22;
       if (e.type === "pointermove" && !swipe) return;
       pointer = -1;
@@ -599,8 +599,9 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
   function keyEvent(e: KeyboardEvent) {
     const dir = KEYS[e.key.toLowerCase()];
     if (dir === undefined || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (isPaused()) return;
     e.preventDefault();
-    if (!isPaused() && !e.repeat) tryHop(dir);
+    if (!e.repeat) tryHop(dir);
   }
   const pointerTypes = ["pointerdown", "pointermove", "pointerup", "pointercancel"] as const;
   function cleanup() {

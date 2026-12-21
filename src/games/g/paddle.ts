@@ -381,11 +381,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (e.type === "pointermove" && e.pointerType === "mouse" && pointer === -1) pointer = e.pointerId;
     if (pointer !== e.pointerId) return;
     if (e.type === "pointerup" || e.type === "pointercancel") pointer = -1;
-    else target = clamp((e.clientX - canvas.getBoundingClientRect().left - left) / scale, radius);
+    else target = clamp((e.offsetX - left) / scale, radius);
   }
   function key(e: KeyboardEvent) {
     if (!["ArrowLeft", "ArrowRight", " "].includes(e.key)) return;
-    e.preventDefault();
+    if (!isPaused()) e.preventDefault();
     if (e.type === "keydown") {
       if (!isPaused()) keys.add(e.key);
     }

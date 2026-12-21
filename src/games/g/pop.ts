@@ -408,9 +408,8 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     }
     if (ending || ready > 0) return;
     keyboard = false;
-    const rect = canvas.getBoundingClientRect();
-    const x = (e.clientX - rect.left - left) / scale;
-    const y = (e.clientY - rect.top - top) / scale;
+    const x = (e.offsetX - left) / scale;
+    const y = (e.offsetY - top) / scale;
     if (e.type === "pointerdown") {
       if (pointer !== -1) {
         strike(x, y, false);

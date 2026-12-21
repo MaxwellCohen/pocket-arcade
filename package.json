@@ -13,7 +13,7 @@
     "typegen": "pracht typegen",
     "typecheck": "pracht typegen && tsrs --noEmit && tsrs --noEmit --project tsconfig.client.json",
     "test:oracles": "vitest run",
-    "oracle:gaps": "oracle-gaps --package . --source src/components/daily.ts,src/components/trophies.ts,src/games/kit.ts,src/games/g/bloom.ts,src/games/registry.ts,src/images.ts,src/pages/_seo.ts,src/components/GamePlayer.tsx --seed 42",
+    "oracle:gaps": "oracle-gaps --package . --source src/components/daily.ts,src/components/trophies.ts,src/games/kit.ts,src/games/g/bloom.ts,src/games/registry.ts,src/images.ts,src/pages/_seo.ts,src/components/board.ts,src/components/record.ts,public/sw.js --seed 42",
     "lint:oracles": "eslint src tests",
     "preview": "pracht preview",
     "upload-images": "node --env-file-if-exists=.env.local scripts/upload-images.mjs"
@@ -30,6 +30,7 @@
     "@typescript-eslint/parser": "^8.76.0",
     "eslint": "^9.39.5",
     "fast-check": "^4.11.1",
+    "happy-dom": "^21.0.4",
     "preact": "^11.0.1",
     "preact-render-to-string": "^6.7.0",
     "tsrs": "0.24.0-ts7.1.0-beta",

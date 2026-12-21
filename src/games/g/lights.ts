@@ -451,9 +451,8 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   function tap(e: PointerEvent) {
     e.preventDefault();
     if (!e.isPrimary || isPaused() || won || ready > 0 || over || ending) return;
-    const rect = canvas.getBoundingClientRect();
-    const x = (e.clientX - rect.left - left) / scale;
-    const ly = (e.clientY - rect.top - top) / scale;
+    const x = (e.offsetX - left) / scale;
+    const ly = (e.offsetY - top) / scale;
     const y = ly - boardY;
     cursor = -1;
     const ti = trayRects.findIndex((r) => hit(r, x, ly));

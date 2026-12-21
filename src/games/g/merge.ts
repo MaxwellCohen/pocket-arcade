@@ -5,7 +5,7 @@ export const meta: GameMeta = {
   modes: [
     { id: "classic", name: "Classic 4x4", desc: "Merge to 2048 on the classic 4x4 board." },
     { id: "big", name: "Big 5x5", desc: "A roomier 5x5 board with smaller tiles." },
-    { id: "blitz", name: "Blitz", desc: "Score as much as you can in 3 minutes." },
+    { id: "blitz", name: "Blitz", desc: "Score as much as you can before time runs out." },
   ],
   howTo: ["Swipe or use arrow keys to slide tiles.", "Equal numbers merge. Use power gems wisely."],
   keys: ["Arrow keys slide tiles", "Drag mouse to swipe"],
@@ -420,7 +420,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     } else frame = requestAnimationFrame(tick);
   }
 
-  let swipe: PointerEvent | undefined;
+  let swipe: { id: number; x: number; y: number } | undefined;
   canvas.addEventListener("pointerdown", e => {
     e.preventDefault();
     if (isPaused()) return;
@@ -438,14 +438,14 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       return;
     }
     canvas.setPointerCapture(e.pointerId);
-    swipe = e;
+    swipe = { id: e.pointerId, x: e.offsetX, y: e.offsetY };
   }, { signal });
   canvas.addEventListener("pointercancel", () => { swipe = undefined; }, { signal });
   canvas.addEventListener("pointerup", e => {
     e.preventDefault();
-    if (swipe?.pointerId !== e.pointerId) return;
+    if (swipe?.id !== e.pointerId) return;
     if (isPaused()) { swipe = undefined; return; }
-    const dx = e.clientX - swipe.clientX, dy = e.clientY - swipe.clientY;
+    const dx = e.offsetX - swipe.x, dy = e.offsetY - swipe.y;
     swipe = undefined;
     if (Math.max(Math.abs(dx), Math.abs(dy)) < 15) return;
     move(Math.abs(dy) > Math.abs(dx) ? dy > 0 ? "down" : "up" : dx > 0 ? "right" : "left");

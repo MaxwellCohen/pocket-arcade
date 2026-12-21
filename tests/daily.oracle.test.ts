@@ -132,7 +132,7 @@ oracleProperty({
     statement:
       "For every civil date and time in 1970..2099 and every timezone offset, localDate(now) returns the local YYYY-MM-DD calendar date.",
     authority:
-      "src/pages/index.tsx:43-44 and src/components/GamePlayer.tsx:117 (daily challenge uses localDate() as YYYY-MM-DD local calendar day)",
+      "src/pages/index.tsx:43-44 and src/components/GamePlayer.tsx:103 (daily challenge uses localDate() as YYYY-MM-DD local calendar day)",
     limits:
       "Offsets are drawn from nine real zones (UTC-12..UTC+14 sampled); an invalid Date is outside the domain.",
   },
@@ -334,7 +334,7 @@ oracleProperty({
     statement:
       "For every date, slug, and storage state, dailyKey formats arcade:daily:<date>:<slug> and dailyBest formats Today's best: <score> when present or Not played yet when absent or storage throws.",
     authority:
-      "src/components/daily.ts:5-13 and src/components/GamePlayer.tsx:357 (Daily Challenge start sheet displays dailyBest)",
+      "src/components/daily.ts:5-13 and src/components/GamePlayer.tsx:298 (Daily Challenge start sheet displays dailyBest)",
     limits:
       "Numeric score strings 0..250000 are modeled; malformed non-numeric strings in storage are outside normal gameplay.",
   },
@@ -466,7 +466,7 @@ oracleProperty({
     statement:
       "For every sequence of calendar-day streak peeks and recordings, consecutive days extend the streak by 1, same-day repeats keep the current count, multi-day gaps reset it, earlier dates never overwrite a newer recorded day, and storage errors return Number(record).",
     authority:
-      "src/components/daily.ts:15-27, src/components/trophies.ts:31-32 ('Play the Daily 3/7 days in a row'), and src/components/GamePlayer.tsx:157",
+      "src/components/daily.ts:15-27, src/components/trophies.ts:31-32 ('Play the Daily 3/7 days in a row'), and src/components/GamePlayer.tsx:140",
     limits:
       "Covers valid YYYY-MM-DD dates and clean or throwing storage; invalid date strings and manually corrupted JSON payloads are outside normal app input.",
   },
@@ -649,7 +649,7 @@ oracleProperty({
     statement:
       "For every seed string, dailyRandom(seed) yields the reference sequence: FNV-1a-32 over the seed's Unicode code points seeds mulberry32, and each generator advances only its own state.",
     authority:
-      "Decision by MaxwellCohen (GitHub MaxwellCohen), 2026-12-17: dailyRandom is pinned to FNV-1a-32 over code points followed by the reference mulberry32, so a release cannot change a day's layouts. src/components/GamePlayer.tsx:356 promises 'Everyone gets the same layout today'.",
+      "Decision by MaxwellCohen (GitHub MaxwellCohen), 2026-12-17: dailyRandom is pinned to FNV-1a-32 over code points followed by the reference mulberry32, so a release cannot change a day's layouts. src/components/GamePlayer.tsx:297 promises 'Everyone gets the same layout today'.",
     limits:
       "Seeds are strings without lone surrogates (fast-check binary unit), up to 32 code points, with 1..12 draws per generator.",
   },

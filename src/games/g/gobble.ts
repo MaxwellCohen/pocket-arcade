@@ -140,7 +140,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let chew = 0;
   let direction = 1;
   let progress = 0;
-  let anchor: PointerEvent | undefined;
+  let anchor: { x: number; y: number } | undefined;
   const tiles = gradient(40, 520, "#152d3c", "#151731");
   const scales = skin === 1
     ? Array.from({ length: 24 }, (_, i) => "hsl(" + (206 + i * 2) + " 16% " + (58 + (i % 5)) + "%)")
@@ -167,13 +167,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (!e.isPrimary) return;
     if (e.type === "pointerdown") {
       canvas.setPointerCapture(e.pointerId);
-      anchor = e;
+      anchor = { x: e.offsetX, y: e.offsetY };
     } else if (anchor && e.type !== "pointercancel") {
-      const dx = e.clientX - anchor.clientX;
-      const dy = e.clientY - anchor.clientY;
+      const dx = e.offsetX - anchor.x;
+      const dy = e.offsetY - anchor.y;
       if (Math.max(Math.abs(dx), Math.abs(dy)) >= 14 * scale) {
         turn(Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : Math.sign(dy) * cols);
-        anchor = e;
+        anchor = { x: e.offsetX, y: e.offsetY };
       }
     }
     if (e.type === "pointerup" || e.type === "pointercancel") anchor = undefined;

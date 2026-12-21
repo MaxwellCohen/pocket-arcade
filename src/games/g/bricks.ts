@@ -241,7 +241,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     else if (e.code === "Space") {
       if (down && !e.repeat) launch();
     } else return;
-    e.preventDefault();
+    if (!isPaused()) e.preventDefault();
   }
 
   function drop(px: number, py: number) {

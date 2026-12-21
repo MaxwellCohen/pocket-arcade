@@ -51,12 +51,15 @@ export const games: GameInfo[] = [
   { slug: "strike", name: "Starblaze Squadron", emoji: "🚀", blurb: "Fly up through enemy squadrons and bosses.", colors: ["#ff512f", "#6a5cff"], category: "action", isNew: true, unlock: [30000, 150000], gesture: "drag", tip: "Drag to fly" },
   { slug: "bloom", name: "Bloom Plots", emoji: "🌸", blurb: "One flower per garden plot. No two may touch.", colors: ["#ffb88c", "#de6fa1"], category: "puzzle", isNew: true, unlock: [900, 2200], gesture: "tap", tip: "Double-tap to plant" },
   { slug: "legion", name: "Legion Lanes", emoji: "⚔️", blurb: "Pick gates to grow your army, then topple the giant.", colors: ["#3d8bff", "#ff3c6e"], category: "action", isNew: true, unlock: [2500, 10000], gesture: "drag", tip: "Drag to steer your army" },
+  { slug: "cross", name: "Poultry in Motion", emoji: "🐔", blurb: "Hop across roads, rivers and rails.", colors: ["#39e58c", "#ffb347"], category: "action", isNew: true, unlock: [500, 1500], gesture: "swipe", tip: "Tap to hop, swipe to turn" },
+  { slug: "slice", name: "Sushi Slash", emoji: "🍣", blurb: "Slice flying sushi, spare the pufferfish.", colors: ["#ff8a5c", "#e8405f"], category: "quick", isNew: true, unlock: [600, 2000], gesture: "swipe", tip: "Swipe to slice the sushi" },
+  { slug: "blocks", name: "Block Party", emoji: "🟨", blurb: "Fit the shapes, fill lines, keep the streak alive.", colors: ["#5a8dff", "#ff7ac8"], category: "puzzle", isNew: true, unlock: [1000, 4000], gesture: "drag", tip: "Drag shapes onto the board" },
 ];
 
 const modules = import.meta.glob<{ default: StartGame; meta: GameMeta }>("./g/*.ts");
 
 /** Gameplay screenshots hosted on UploadThing (src/images.json), captured from the real games. */
-const thumbs = new Set(["bloom", "bop", "bricks", "catch", "flap", "gobble", "gulp", "hop", "invaders", "jewels", "legion", "lights", "memory", "merge", "mines", "paddle", "pop", "rocks", "runner", "simon", "slide", "stack", "strike", "tictac"]);
+const thumbs = new Set(["blocks", "bloom", "bop", "bricks", "catch", "cross", "flap", "gobble", "gulp", "hop", "invaders", "jewels", "legion", "lights", "memory", "merge", "mines", "paddle", "pop", "rocks", "runner", "simon", "slice", "slide", "stack", "strike", "tictac"]);
 
 export function thumbUrl(slug: string) {
   return thumbs.has(slug) ? img(`/thumbs/${slug}.jpg`) : null;

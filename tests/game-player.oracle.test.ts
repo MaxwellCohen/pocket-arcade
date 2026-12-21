@@ -35,7 +35,7 @@
  *   unmounts then. Looking at another tab stores the score early, and the
  *   finish still says "New best" against the best from before the run.
  * - For every winning ending on Hard, "Hard earned" is awarded. An ending is
- *   only its message, so every message the 24 games can end on is listed here
+ *   only its message, so every message the games can end on is listed here
  *   as a win or not.
  *
  * The model keeps the run's playfield, score and open dialog, and computes the
@@ -604,6 +604,9 @@ const STOPS = [
   "Session complete", "Ship destroyed", "Ship lost!", "Sliced at 2000 m", "The giant stands · Level 5",
   "The wall closed in!", "Time! 31 coins", "Time's up", "Time’s up!", "Time's up on level 3  ★ 7",
   "Time's up! Mass 2048", "Tower · 12 blocks",
+  "Customer left! Served 3", "Dropped the sushi! 12 sliced", "Flattened!", "No room left!",
+  "Order mix-up! Served 3", "Out of room · Level 4", "Sliced a pufferfish!", "Snatched by the hawk!",
+  "Soggy chicken!", "Time's up! 12 lines", "Time's up! 12 sliced",
 ];
 
 interface Ending {

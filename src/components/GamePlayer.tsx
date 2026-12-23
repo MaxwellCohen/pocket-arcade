@@ -36,6 +36,18 @@ function share(name: string, score: number, date?: string) {
   else navigator.clipboard?.writeText(`${text} ${url}`).catch(() => {});
 }
 
+/** Drawn, not typed: arrow characters change size and baseline with each device's font. */
+const ICONS = {
+  back: "M20 12H4m7-7-7 7 7 7",
+  play: "M8 5v14l11-7Z",
+  pause: "M8 5v14M16 5v14",
+  restart: "M20 12a8 8 0 1 1-2.34-5.66L20 8.7M20 3.5v5.2h-5.2",
+};
+
+const Icon = ({ name }: { name: keyof typeof ICONS }) => (
+  <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d={ICONS[name]} /></svg>
+);
+
 export function GamePlayer({
   slug,
   name,
@@ -265,7 +277,7 @@ export function GamePlayer({
   return (
     <div class="player" style={{ "--a": colors[0], "--b": colors[1], "--goal": goal?.done ?? 1 }}>
       <div class="bar">
-        <a href="/" class="btn" aria-label="Back to all games">←</a>
+        <a href="/" class="btn" aria-label="Back to all games"><Icon name="back" /></a>
         <div class="title">
           <h1>{name}</h1>
           {goal?.label && <p class="goal">{goal.label}</p>}
@@ -274,10 +286,10 @@ export function GamePlayer({
         {playing && !over && (
           <>
             <button class="btn" aria-label="How to play" onClick={() => setPause("help")}>?</button>
-            <button class="btn" onClick={() => setPause(paused ? false : "paused")} aria-label={paused ? "Resume" : "Pause"}>{paused ? "▶" : "❚❚"}</button>
+            <button class="btn" onClick={() => setPause(paused ? false : "paused")} aria-label={paused ? "Resume" : "Pause"}><Icon name={paused ? "play" : "pause"} /></button>
           </>
         )}
-        <button class="btn" onClick={() => (playing ? setRun((r) => r + 1) : play())} aria-label="Restart" disabled={!settings}>↻</button>
+        <button class="btn" onClick={() => (playing ? setRun((r) => r + 1) : play())} aria-label="Restart" disabled={!settings}><Icon name="restart" /></button>
       </div>
       <div class="stage">
         <div class="canvas-wrap" ref={wrap} />

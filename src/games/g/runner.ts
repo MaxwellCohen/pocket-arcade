@@ -7,7 +7,7 @@ export const meta: GameMeta = {
     { id: "night", name: "Night Run", desc: "Lights out. You only see what your headlamp and beacons show." },
     { id: "coins", name: "Coin Rush", desc: "60 seconds. Collect coins; crashes cost time, not your life." },
   ],
-  howTo: ["Tap to jump, tap again in the air to double jump.", "Swipe down to slide under drones.", "Grab coins for streaks and power-ups."],
+  howTo: ["Tap to jump, tap again in the air to double jump.", "Swipe down to slide under drones, or stomp them from above.", "Grab coins for streaks and power-ups."],
   keys: ["Space/↑ jump (again: double)", "↓ or drag down to slide"],
 };
 
@@ -17,6 +17,8 @@ const DIFF = {
   hard: { speed: 1.36, gap: 0.74, lives: 1, powGap: 8, powVar: 3, dur: 0.75, lamp: 170, penalty: 9 },
 };
 const RUSH_TIME = 60;
+/** Upward speed after stomping a drone. */
+const BOUNCE = 560;
 
 const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random, skin }) => {
   const D = DIFF[difficulty];
@@ -54,6 +56,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const icons = ["↑", "⬡", "✚", "∪", "»"], colors = [C.info, mint, "#ff9a55", C.violet, C.pink];
   const durations = [4, 1, 6, 8, 3].map((d, i) => (i === 1 ? d : d * D.dur)), timers = new Float32Array(5);
   const items: { x: number; y: number; kind: number }[] = [];
+  /** Drones stomped since the runner last touched the road. */
+  let stomps = 0;
   let distance = 0, next = width + 40, pattern = 0, wave = 1;
   let score = 0, bonus = 0, coins = 0;
   let pickup = 0, smoke = 0, danger = 0, lives = D.lives;
@@ -81,6 +85,12 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     for (let i = -span; i <= span; i++) {
       items.push({ x: x + size / 2 + i * 34, y: ground - (kind === "drone" ? 12 : 105 - Math.abs(i) * 14),
         kind: !i && reward ? power++ % powers.length : -1 });
+    }
+    if (kind === "drone" && pattern % 10 === 0) {
+      // A squad flies one bounce apart, so stomping the first can carry you over all three.
+      const step = speed * BOUNCE * 2 / 1700;
+      for (let i = 1; i < 3; i++) obstacles.push({ x: x + step * i, width: size, kind, height: 0 });
+      next += step * 2;
     }
     next += size + speed * (Math.max(.91, 1.21 - wave * .034) + random() * .32) * D.gap * (rush ? .85 : 1);
   }
@@ -140,7 +150,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       altitude += velocity * dt - 850 * dt * dt;
       velocity -= 1700 * dt;
       if (altitude <= 0) {
-        altitude = jumps = velocity = 0;
+        altitude = jumps = velocity = stomps = 0;
         squash = .14;
         fx.burst(72, ground, "#c8c4ff", 7, 100);
         if (buffered > 0) {
@@ -209,6 +219,19 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       }
       if (timers[0]) continue;
       const smash = timers[2] || timers[4];
+      if (!smash && b.kind === "drone" && velocity < 0 && altitude > 34 && altitude < 66 && b.x < 91 && end > 59) {
+        obstacles.splice(i, 1);
+        altitude = 60;
+        velocity = BOUNCE;
+        jumps = 1;
+        slide = buffered = 0;
+        const reward = 50 * ++stomps * (combo.fever > 0 ? 2 : 1);
+        bonus += reward;
+        fx.impact(75, ground - 60, C.info, .6);
+        fx.popup(95, ground - 112, (stomps > 1 ? "STOMP x" + stomps : "STOMP!") + " +" + reward, C.info, true);
+        buzz("hit");
+        continue;
+      }
       const hit = b.kind === "gap" ? b.x < 72 && end > 78 && altitude <= 0 :
         b.x < (smash ? 101 : 87) && end > 63 && (b.kind === "gate" ? altitude + 2 < b.height : altitude < 60 && altitude + body > 23);
       if (!smash && !timers[1] && b.x > 75 && b.x < 172 && !altitude) danger = (172 - b.x) / 97;

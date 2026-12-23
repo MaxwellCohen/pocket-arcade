@@ -8,7 +8,7 @@ export const meta: GameMeta = {
     { id: "hardcore", name: "Hardcore", desc: "No power-ups, more crumbling ledges, double score." },
     { id: "race", name: "Rocket Race", desc: "Reach 2000 m as fast as you can." },
   ],
-  howTo: ["Tilt your phone, or hold the left or right side of the screen, to steer.", "Land on ledges to keep bouncing higher.", "Grab power-ups; pink ledges crumble."],
+  howTo: ["Tilt your phone, or hold the left or right side of the screen, to steer.", "Land on ledges to keep bouncing higher.", "Stomp bats from above for a huge bounce; pink ledges crumble."],
   keys: ["← → to steer", "Hold click on left/right side"],
 };
 
@@ -110,6 +110,11 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
   const platforms: Platform[] = [{ x: 180, y: 0, width: 120, phase: 0,
     kind: "normal", broken: false, bounce: 0 }];
   let x = 180, y = 0, vy = 620, camera = 0, best = 0, bonus = 0, combo = 0;
+  /** Bats hover between ledges. Falling onto one bounces you; anything else is harmless. */
+  const bats: { x: number; y: number; phase: number }[] = [];
+  /** Bats stomped since the last ledge. */
+  let stomps = 0;
+  const batX = (b: { x: number; phase: number }) => b.x + 34 * Math.sin(time * 1.6 + b.phase);
   let squash = 0, highestLanding = 0, count = 0, chain = 0, nextPower = 2 * D.pow / 17, powerIndex = Math.floor(rand() * 5);
   const trail = Array.from({ length: 5 }, () => ({ x: 0, y: 0, life: 0 }));
   let exhaust = 0, tail = 0;
@@ -236,12 +241,14 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
         y: p.y + 82 + rand() * 23 + level * 18 + D.gap, width: 96 - level * 30 + D.wide,
         phase: rand() * tau, kind, pickup, coin: !pickup && count % 3 !== 0, broken: false, bounce: 0 };
       platforms.push(p);
+      if (count % 5 === 3) bats.push({ x: p.x < 180 ? 265 : 95, y: p.y + 46, phase: rand() * tau });
     }
   }
 
   function land(p: Platform) {
     const spring = p.kind === "spring";
     const px = platformX(p), py = screenY(p.y);
+    stomps = 0;
     y = p.y;
     vy = spring ? 982 : active.shoes ? 815 : 620;
     fx.burst(px, py, "#daf6ff", 5, 90);
@@ -314,6 +321,19 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
         break;
       }
     }
+    if (vy < 0) for (let i = bats.length - 1; i >= 0; i--) {
+      const b = bats[i], dx = Math.abs(x - batX(b));
+      if (Math.min(dx, 360 - dx) > 32 || previous < b.y - 4 || y > b.y + 14) continue;
+      bats.splice(i, 1);
+      const reward = 20 * ++stomps * (fever ? 2 : 1), py = screenY(b.y);
+      vy = 860;
+      squash = 1;
+      bonus += reward;
+      fx.impact(batX(b), py, C.violet, .7);
+      fx.popup(x, py - 30, (stomps > 1 ? "STOMP x" + stomps : "STOMP!") + " +" + reward * mul, "#e6ccff", true);
+      buzz("hit");
+      break;
+    }
     if (fever) bonus += Math.max(0, Math.floor(y) - best);
     best = Math.max(best, Math.floor(y));
     if (race) raceTime += dt;
@@ -332,6 +352,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
     }
     camera = Math.max(camera, y - height * .5 + 65);
     while (platforms.length > 1 && screenY(platforms[0].y) > height + 10) platforms.shift();
+    while (bats.length && screenY(bats[0].y) > height + 30) bats.shift();
     generate();
     if (active.shield && screenY(y) > height - 15 && vy < 0) {
       active.shield = 0;
@@ -414,7 +435,27 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
     ctx.restore();
   }
 
+  function bat(px: number, py: number, phase: number) {
+    const flap = Math.sin(time * 14 + phase);
+    ctx.fillStyle = "#7a4bd0";
+    for (let side = -1; side <= 1; side += 2) {
+      ctx.beginPath();
+      ctx.moveTo(px + side * 6, py - 3);
+      ctx.lineTo(px + side * 32, py - 10 - flap * 9);
+      ctx.lineTo(px + side * 25, py + 3 - flap * 4);
+      ctx.lineTo(px + side * 17, py + 1);
+      ctx.lineTo(px + side * 8, py + 8);
+      ctx.fill();
+    }
+    ball(ctx, px, py, 13, C.violet);
+    for (let side = -1; side <= 1; side += 2) {
+      dot(px + side * 5, py - 2, 3.8, "#fff");
+      dot(px + side * 5, py - 1, 1.9, "#131b39");
+    }
+  }
+
   function draw() {
+    for (const b of bats) bat(batX(b), screenY(b.y) + Math.sin(time * 3 + b.phase) * 3, b.phase);
     for (const p of platforms) ledge(p);
     if (!ending || won) {
       if (!reduced) for (const t of trail) {

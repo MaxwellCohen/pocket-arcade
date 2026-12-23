@@ -1,5 +1,6 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Combo, Fx, TAU, backdrop, block, hit, hud, powerRow, rrect, shade, text, tray, type Rect } from "../kit";
+import { C, Combo, Fx, TAU, backdrop, block, hit, hud, powerRow, rrect, shade, text, tray, bar, type Rect } from "../kit";
+import { tone } from "../sound";
 
 export const meta: GameMeta = {
   modes: [
@@ -7,9 +8,12 @@ export const meta: GameMeta = {
     { id: "reverse", name: "Reverse", desc: "Every round, repeat the pattern backwards." },
     { id: "speed", name: "Speed", desc: "The pattern plays fast. Keep up." },
   ],
-  howTo: ["Watch the pads light up in order.", "Tap them back in the same order.", "Earn power cards every other round."],
+  howTo: ["Watch the pads light up in order.", "Tap them back in the same order.", "Answer before the bar runs out for a speed bonus."],
   keys: ["Arrows press the 4 pads", "1-4 use power cards", "Click a pad to press it"],
 };
+
+/** Each pad has its own note, so a pattern is also a tune. */
+const NOTES = [659, 523, 392, 330];
 
 const DIFF = {
   easy: { lives: 3, tempo: 1.6, rewardEvery: 1, revFrom: 12 },
@@ -38,6 +42,9 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let phase: "watch" | "repeat" | "clear" | "lost" = "watch";
   let score = 0, index = 0, wait = 0, time = 0, duration = 0, bonus = 0;
   let frame = 0, last = performance.now(), reverse = false, expected = -1;
+  /** Seconds left to earn the speed bonus this round. */
+  let quick = 0;
+  const quickTime = () => 1 + sequence.length * .62;
   let trayRects: Rect[] = [], lastHaptic = 0;
   const buzz = (k: "tap" | "hit" | "big") => {
     const t = performance.now();
@@ -48,6 +55,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   function flash(i: number, count: number, seconds: number) {
     light[i] = seconds;
     rings[i] = .44;
+    if (count < 30) tone(NOTES[i], Math.max(.2, seconds), .2);
     if (count) fx.burst(x(i), y(i), colors[i], count, count > 12 ? 260 : 150);
   }
 
@@ -79,6 +87,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     reverse = mode === "reverse" || (mode === "classic" && sequence.length > D.revFrom && sequence.length % 3 === 0);
     if (reverse && !again && mode !== "reverse") fx.banner("REVERSE!", C.warn, "Repeat it backwards");
     index = 0;
+    if (!again) quick = 0;
     wait = reverse ? 1.25 : .52;
     const base = mode === "speed" ? Math.max(.12, .27 - sequence.length * .007) : Math.max(.23, .51 - sequence.length * .014);
     duration = base * D.tempo * (slow ? 1.85 : 1);
@@ -89,6 +98,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     expected = sequence[reverse ? sequence.length - 1 - index : index];
     flash(i, 10, .19);
     if (i !== expected) {
+      tone(110, .4, .2, "sawtooth");
       fx.hitStop(.06);
       fx.shake(8);
       buzz(lives > 1 ? "hit" : "big");
@@ -117,10 +127,12 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         fx.banner("FEVER!", C.gold);
       }
       bonus = 10 * (1 + Math.min(4, Math.floor(streak / 5))) * (reverse ? 2 : 1) * (combo.fever > 0 ? 2 : 1);
+      const swift = quick > 0;
+      if (swift) bonus = Math.round(bonus * 1.5);
       score += bonus;
       setScore(score);
       wait = streak % 5 === 0 || streak % 2 === 0 ? 1.1 : .76;
-      fx.popup(180, 150, "+" + bonus + (streak % 5 === 0 ? "  " + streak + " IN A ROW!" : ""), combo.fever > 0 ? C.gold : C.good, true);
+      fx.popup(180, 150, (swift ? "QUICK! " : "") + "+" + bonus + (streak % 5 === 0 ? "  " + streak + " IN A ROW!" : ""), combo.fever > 0 ? C.gold : C.good, true);
       if (streak % D.rewardEvery === 0) {
         const reward = (streak / D.rewardEvery - 1) % 4;
         stock[reward]++;
@@ -221,6 +233,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         c.fill();
       }
     }
+    if (phase === "repeat" && quick > 0) bar(c, 110, 114, 140, quick / quickTime(), C.gold);
     fx.drawWorld(c);
     c.restore();
 
@@ -272,6 +285,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       light[i] = Math.max(0, light[i] - dt);
       rings[i] -= dt;
     }
+    if (phase === "repeat") quick -= dt;
     if (wait <= 0) {
       if (phase === "lost") {
         cleanup();
@@ -285,6 +299,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
           wait = duration + (mode === "speed" ? .06 : .14);
         } else {
           phase = "repeat";
+          if (!replay) quick = quickTime();
           slow = replay = false;
           index = 0;
         }

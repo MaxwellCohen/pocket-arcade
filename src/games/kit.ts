@@ -4,6 +4,8 @@
  * logical playfield), so pass sizes in those units.
  */
 
+import { play } from "./sound";
+
 export interface Theme {
   /** Game accent, from the registry gradient. */
   a: string;
@@ -11,6 +13,9 @@ export interface Theme {
 }
 
 export const FONT = 'ui-rounded, "SF Pro Rounded", system-ui, -apple-system, sans-serif';
+
+/** Bad news: what is drawn in it also sounds bad (see `cue`). */
+const BAD = "#ff4d6d";
 
 /** Shared palette. Use these instead of ad-hoc colors for UI. */
 export const C = {
@@ -23,7 +28,7 @@ export const C = {
   muted: "#a9adc8",
   dim: "#6b7093",
   good: "#39ff88",
-  bad: "#ff4d6d",
+  bad: BAD,
   warn: "#ffd84d",
   info: "#3defff",
   gold: "#ffc94d",
@@ -755,6 +760,9 @@ export function actionButton(
 
 const MAX_P = 260;
 
+/** The sound of a message: bad news, drawn in C.bad, never sounds like a reward. */
+const cue = (good: "point" | "banner", color: string) => play(color === BAD ? "miss" : good);
+
 /**
  * Shared juice: pooled particles, floating popups, banners, shake, flash,
  * hit-stop and slow-mo. One instance per run.
@@ -894,12 +902,14 @@ export class Fx {
 
   /** Floating "+N" or short word. */
   popup(x: number, y: number, s: string, color: string = C.ink, big = false) {
+    cue("point", color);
     if (this.pops.length > 24) this.pops.shift();
     this.pops.push({ x, y, s, c: color, t: 0, big });
   }
 
   /** Centered punch-in banner ("LEVEL 3", "MAGNET!", "COMBO x4"). */
   banner(s: string, color: string = C.ink, sub?: string) {
+    cue("banner", color);
     this.banners = [{ s, c: color, t: 0, sub }];
   }
 
@@ -923,6 +933,7 @@ export class Fx {
 
   /** The standard "big moment" combo: hit-stop, shake, ring, burst, punch. */
   impact(x: number, y: number, color: string, power = 1) {
+    play("thud");
     this.hitStop(0.04 + 0.03 * power);
     this.shake(4 + 5 * power);
     this.punch(0.02 * power);
@@ -932,6 +943,7 @@ export class Fx {
 
   /** Power-up pickup: flash, banner, ring, burst. */
   pickup(x: number, y: number, name: string, color: string) {
+    play("power");
     this.flash(color);
     this.banner(name.toUpperCase() + "!", color);
     this.ring(x, y, color, 70);

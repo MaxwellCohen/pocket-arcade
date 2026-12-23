@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Fx, backdrop, ball, bar, block, board as boardFrame, coin, fruit, hit, hud, powerRow, reducedMotion, rrect, shade, star, text, tray, well, type ActivePower, type Rect } from "../kit";
+import { C, Fx, backdrop, ball, bar, block, board as boardFrame, coin, font, fruit, hit, hud, powerRow, reducedMotion, rrect, shade, star, text, tray, well, type ActivePower, type Rect } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -7,7 +7,7 @@ export const meta: GameMeta = {
     { id: "timed", name: "Timed", desc: "Beat the clock on every board or the run ends." },
     { id: "zen", name: "Zen", desc: "No timer and no penalties. Just match." },
   ],
-  howTo: ["Tap two cards to find a pair.", "Memorize the board first, then match them all."],
+  howTo: ["Memorize the board, then tap two cards to find a pair.", "Match the wanted picture next for triple points."],
   keys: ["Click a card to flip it", "Arrows/WASD + Space to flip", "1-4 use power-ups"],
 };
 
@@ -137,6 +137,12 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   let level = 0, score = 0, streak = 0, pairs = 0, moves = 0;
   const movesText = () => moves + (moves === 1 ? " move" : " moves");
   let mismatch = false;
+  /** The picture asked for below the board. No longer asked once only two pairs are left. */
+  let wanted = -1;
+  function ask() {
+    const faces = [...new Set(deck.flatMap(c => c.matched ? [] : [c.face]))];
+    wanted = faces.length > 2 ? faces[Math.floor(random() * faces.length)] : -1;
+  }
   let first = -1, second = -1, wait = 0, peek = 0, peekMax = 1, cleared = 0, bonus = 0;
   let time = 0, frame = 0, last = performance.now(), wobble = 0, endT = 0, endMsg = "";
   const x = (i: number) => left + (i % cols + .5) * cell;
@@ -183,6 +189,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     peekMax = peek = Math.max(0.8, 1.35 + .35 * level + cfg.look);
     bonus = zen ? 0 : deck.length * cfg.secPer;
     moves = pairs = streak = cleared = 0;
+    ask();
     fx.banner(`LEVEL ${level}`, theme.a, "Memorize the pairs");
   }
 
@@ -273,7 +280,9 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     }
     pulse = .3;
     buzz(cleared || pairs * 2 === deck.length ? "big" : "tap");
-    const reward = 50 * Math.min(5, streak) * (fever ? 2 : 1);
+    const reward = 50 * Math.min(5, streak) * (fever ? 2 : 1) * (deck[first].face === wanted ? 3 : 1);
+    const found = deck[first].face === wanted;
+    if (found) fx.banner("WANTED PAIR!", C.gold, "Triple points");
     score += reward;
     fx.popup((x(first) + x(second)) / 2, (y(first) + y(second)) / 2, `+${reward}`, fever ? C.pink : C.warn, true);
     if (pairs * 2 === deck.length) {
@@ -291,6 +300,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       fx.ring(x(i), y(i), "#91ffe6", cell * .75);
       fx.burst(x(i), y(i), "#fff49c", cleared ? 48 : 12, cell * 1.6);
     }
+    if (found) ask();
     if (cleared || streak > 1) fx.hitStop(.05);
     first = second = -1;
   }
@@ -380,9 +390,18 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     rects = tray(ctx, w, trayY, theme, powers.map((p, i) => ({
       icon: p.icon, label: p.name, count: p.count, color: p.color, active: active(i), disabled: !p.count && !active(i),
     })));
-    const hint = cleared ? (bonus > 0 ? `Time bonus  +${bonus * 10}` : "Board cleared") : peek > 0 ? "Remember the pairs" :
+    const asking = wanted >= 0 && !cleared && peek <= 0;
+    const hint = asking ? `Wanted: ×3 points${streak ? `  ·  Streak ×${Math.min(5, streak)}` : ""}` : cleared ? (bonus > 0 ? `Time bonus  +${bonus * 10}` : "Board cleared") : peek > 0 ? "Remember the pairs" :
       `${movesText()}   ·   ${streak ? `Streak ×${Math.min(5, streak)}` : "Find a pair"}${fever ? "  ·  FEVER ×2" : ""}`;
-    text(ctx, hint, w / 2, trayY + 50 + 18, 15, fever ? C.pink : streak ? C.good : C.muted, { weight: 700 });
+    if (asking) {
+      font(ctx, 15, 700);
+      ctx.save();
+      ctx.translate(w / 2 - ctx.measureText(hint).width / 2 - 8, trayY + 50 + 17);
+      ctx.scale(.42, .42);
+      picture(ctx, wanted);
+      ctx.restore();
+    }
+    text(ctx, hint, w / 2 + (asking ? 12 : 0), trayY + 50 + 18, 15, fever ? C.pink : streak ? C.good : C.muted, { weight: 700 });
     fx.drawOverlay(ctx, w, h);
   }
 

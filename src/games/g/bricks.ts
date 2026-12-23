@@ -1,4 +1,4 @@
-import { C, Combo, Fx, backdrop, ball, block, bolt, bomb, glow, hud, powerOrb, powerRow, reducedMotion, text } from "../kit";
+import { C, Combo, Fx, backdrop, ball, block, bolt, bomb, coin, glow, hud, powerOrb, powerRow, reducedMotion, star, text } from "../kit";
 import type { ActivePower } from "../kit";
 import type { GameMeta, StartGame } from "../types";
 
@@ -8,7 +8,7 @@ export const meta: GameMeta = {
     { id: "descent", name: "Endless Descent", desc: "New rows keep creeping down. Don't let them reach you." },
     { id: "speed", name: "Speed Run", desc: "Clear 5 walls as fast as you can. Faster means more points." },
   ],
-  howTo: ["Drag to move the paddle and bounce the ball.", "Break every brick. Bombs blast their neighbors.", "Catch falling power-ups, dodge the red ones."],
+  howTo: ["Drag to move the paddle and bounce the ball.", "Break every brick. Bombs blast their neighbors, golden ones spill coins.", "Catch coins and power-ups, dodge the red ones."],
   keys: ["← → move, Space launches", "Move the mouse, click to launch"],
 };
 
@@ -137,7 +137,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const colors = ["#8191b0", "#4eeac6", "#9583ff", "#ff6389"];
 
   const bat = skin === 1 ? "#c3d1e2" : skin === 2 ? "#f5bd3d" : "#45c8ff";
-  const bricks: { x: number; y: number; hp: number; hit: number; bomb: boolean }[] = [];
+  const bricks: { x: number; y: number; hp: number; hit: number; bomb: boolean; gold?: boolean }[] = [];
+  // One treasure is one golden brick's spill; catching all of its coins pays a jackpot.
+  type Treasure = { got: number; lost: number };
+  const coins: { x: number; y: number; vx: number; vy: number; from: Treasure }[] = [];
+  const SPILL = 6;
   const drops: { x: number; y: number; kind: number }[] = [];
   const beams: { x: number; y: number }[] = [];
   type Ball = { x: number; y: number; vx: number; vy: number; held: boolean; trail: number[] };
@@ -161,6 +165,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         bricks.push({ x: 26 + col * 44, y: 70 + row * 25, hp: bomb ? 1 : hp, hit: 0, bomb });
       }
     }
+    const plain = bricks.filter(b => b.hp && !b.bomb);
+    for (let k = 0; k < 2; k++) plain[Math.floor(random() * plain.length)].gold = true;
   }
 
   /** Endless Descent: a fresh random row at height y. */
@@ -169,7 +175,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       if (random() < 0.12) continue;
       const base = 1 + +(random() < 0.3 + level * 0.05) + +(random() < 0.08 * level);
       const bomb = random() < 0.06;
-      bricks.push({ x: 26 + col * 44, y, hp: bomb ? 1 : Math.min(cfg.hpCap, base + cfg.hpAdd), hit: 0, bomb });
+      bricks.push({ x: 26 + col * 44, y, hp: bomb ? 1 : Math.min(cfg.hpCap, base + cfg.hpAdd), hit: 0, bomb, gold: !bomb && random() < 0.05 });
       remaining++;
     }
   }
@@ -245,7 +251,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   function damage(i: number, destroy = false) {
     const brick = bricks[i];
-    const tint = brick.bomb ? "#ffa740" : colors[brick.hp];
+    const tint = brick.bomb ? "#ffa740" : brick.gold ? C.gold : colors[brick.hp];
     brick.hit = 0.13;
     if (!brick.hp) return;
     fx.burst(brick.x, brick.y, tint, brick.hp === 1 ? 15 : 6, 155);
@@ -254,6 +260,14 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     remaining--;
     comboHit(brick.x, brick.y);
     award(brick.x, brick.y, 10 * mult(), tint);
+    if (brick.gold && remaining) {
+      const from = { got: 0, lost: 0 };
+      for (let k = 0; k < SPILL; k++) {
+        coins.push({ x: brick.x, y: brick.y, vx: (k - (SPILL - 1) / 2) * 20 + (random() - 0.5) * 16, vy: -110 - random() * 130, from });
+      }
+      fx.ring(brick.x, brick.y, C.gold, 50);
+      impact(4, C.gold);
+    }
     if (remaining && dropDelay < 11 * cfg.drop && random() < cfg.dropChance) drop(brick.x, brick.y);
     if (brick.bomb) {
       fx.ring(brick.x, brick.y, tint, 76);
@@ -268,7 +282,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   function reset() {
-    drops.length = beams.length = balls.length = 0;
+    drops.length = coins.length = beams.length = balls.length = 0;
     for (const item of powers) item.left = 0;
     cb.reset();
     caught = false;
@@ -295,6 +309,24 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
           beams.splice(i, 1);
           break;
         }
+      }
+    }
+    for (let i = coins.length - 1; i >= 0; i--) {
+      const d = coins[i];
+      d.vy = Math.min(230, d.vy + 260 * dt);
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
+      if (d.x < 9 || d.x > 351) d.vx = d.x < 9 ? Math.abs(d.vx) : -Math.abs(d.vx);
+      if (d.vy > 0 && Math.abs(d.y - 545) < 14 && Math.abs(d.x - paddle) <= width / 2 + 12) {
+        d.from.got++;
+        award(d.x, 520, 10, C.gold);
+        fx.burst(d.x, 538, C.gold, 5, 120);
+      } else if (d.y > 616) d.from.lost++;
+      else continue;
+      coins.splice(i, 1);
+      if (d.from.got === SPILL) {
+        award(paddle, 490, 100, C.gold, "All coins!");
+        impact(6, C.gold);
       }
     }
     for (let i = drops.length - 1; i >= 0; i--) {
@@ -458,13 +490,17 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       c.save();
       c.translate(b.x, b.y);
       c.scale(1 - b.hit * 0.6, 1 + b.hit);
-      block(c, -20, -10, 40, 20, b.bomb ? "#ff9043" : b.hp ? colors[b.hp] : "#5d6a9a", { r: 6, lip: 3.5 });
+      block(c, -20, -10, 40, 20, b.bomb ? "#ff9043" : b.gold ? C.gold : b.hp ? colors[b.hp] : "#5d6a9a", { r: 6, lip: 3.5 });
       if (!b.hp) {
         box(-14, -3, 28, 5, 3, C.night + "99");
         disc(-10, -0.5, 1.6, "#deeaff");
         disc(10, -0.5, 1.6, "#deeaff");
       } else if (b.bomb) {
         bomb(c, 0, 0, 6, time + b.x);
+      } else if (b.gold) {
+        star(c, 0, 0, 6.5);
+        c.fillStyle = Math.sin(time * 6 + b.x) > 0 ? "#fff8dc" : "#8a5a00";
+        c.fill();
       } else if (b.hp > 1) {
         for (let j = 0; j < b.hp; j++) disc((j - (b.hp - 1) / 2) * 7, 1, 2, C.night + "a0");
       }
@@ -474,6 +510,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       }
       c.restore();
     }
+    for (const d of coins) coin(c, d.x, d.y, 8, time + d.vx);
     for (const d of drops) {
       const item = powers[d.kind];
       powerOrb(c, d.x, d.y, 13, item.icon, item.color, time);

@@ -8,7 +8,7 @@ export const meta: GameMeta = {
     { id: "onehit", name: "One Hit", desc: "No shields, one life, double score." },
     { id: "stars", name: "Star Hunt", desc: "Grab as many stars as you can in the time limit." },
   ],
-  howTo: ["Drag to steer your ship.", "Skim close to rocks for bonus points.", "Grab orbs for power-ups."],
+  howTo: ["Drag to steer your ship. Grab orbs for power-ups.", "Skim close to rocks for bonus points.", "Fly through all 4 rings of a course for a jackpot."],
   keys: ["Arrow keys to fly", "Drag mouse to steer"],
 };
 
@@ -176,6 +176,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const rocks: { x: number; y: number; vx: number; vy: number; r: number; angle: number; spin: number; near: boolean; passed: boolean }[] = [];
   const fragments: { x: number; y: number; vx: number; r: number; life: number }[] = [];
   const craters = [[-0.28, -0.26, 0.28], [0.4, 0.22, 0.2], [-0.3, 0.46, 0.13]];
+  // Ring courses: four gates on a winding path. `hits` counts the gates made in this course.
+  const RINGS = 4;
+  const rings: { x: number; y: number; n: number; state: number }[] = [];
+  let nextRings = 7, hits = 0;
   const pickups: { x: number; y: number; kind: number }[] = [];
   const stone = c.createRadialGradient(-0.35, -0.45, 0.05, 0, 0, 1.1);
   stone.addColorStop(0, "#e2dcff");
@@ -268,6 +272,16 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       pickups.push({ x: 25 + random() * 310, y: -15, kind });
       pickup += (hunt ? 0.95 : 2.35) * (special || !hunt ? cfg.pickup : 1);
     }
+    if (!rings.length && (nextRings -= world) <= 0) {
+      let px = 70 + random() * 220;
+      hits = 0;
+      for (let n = 0; n < RINGS; n++) {
+        rings.push({ x: px, y: -30 - n * 105, n, state: 0 });
+        const step = (45 + random() * 45) * (random() < 0.5 ? -1 : 1);
+        px += px + step < 40 || px + step > 320 ? -step : step;
+      }
+      nextRings = 9 + random() * 5;
+    }
     const steps = Math.max(1, Math.ceil(dt * 120));
     for (let step = 0; step < steps; step++) {
       const f = world / steps;
@@ -276,6 +290,24 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       const ease = Math.min(1 - Math.exp(-28 * dt / steps), dt * 1190 / (steps * Math.max(1, Math.hypot(dx, dy))));
       x += dx * ease;
       y += dy * ease;
+      for (let i = rings.length - 1; i >= 0; i--) {
+        const p = rings[i];
+        p.y += f * 148;
+        if (!p.state && p.y >= y) {
+          p.state = Math.abs(p.x - x) < 30 && p.y < y + 60 ? 1 : 2;
+          if (p.state === 1) {
+            hits++;
+            fx.ring(p.x, p.y, C.info, 48);
+            bonus(x, y - 24, 10, hits + "/" + RINGS, C.info);
+            if (hits === RINGS) {
+              award(x, y - 60, 120, C.gold, "PERFECT COURSE!");
+              fx.burst(x, y, C.gold, 34, 230);
+              impact(6, C.gold);
+            }
+          }
+        }
+        if (p.y > 625) rings.splice(i, 1);
+      }
       for (let i = pickups.length - 1; i >= 0; i--) {
         const p = pickups[i];
         p.y += f * 148;
@@ -358,7 +390,22 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     c.restore();
   }
 
+  function gate(p: typeof rings[number]) {
+    c.save();
+    c.globalAlpha = p.state === 2 ? 0.25 : 1;
+    const color = p.state === 1 ? C.gold : hits < p.n && !p.state && rings.some(r => r.state === 2) ? C.muted : C.info;
+    for (const [grow, wide, tint] of [[3, 9, color + "40"], [0, 5, color], [-1, 1.5, "#ffffffb0"]] as const) {
+      c.beginPath();
+      c.ellipse(p.x, p.y, 32 + grow, 13 + grow, 0, 0, Math.PI * 2);
+      c.lineWidth = wide;
+      c.strokeStyle = tint;
+      c.stroke();
+    }
+    c.restore();
+  }
+
   function draw() {
+    for (const p of rings) gate(p);
     for (const f of fragments) asteroid(f.x, f.y, f.r * f.life * 2, f.vx * f.life * 0.1);
     for (const a of rocks) asteroid(a.x, a.y, a.r, a.angle);
     for (const p of pickups) {

@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Combo, Fx, backdrop, block, board as boardFrame, hit, hud, panel, powerRow, text, tray, well, type Rect } from "../kit";
+import { C, Combo, Fx, backdrop, block, board as boardFrame, hit, hud, panel, powerRow, star, text, tray, well, type Rect } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -7,7 +7,7 @@ export const meta: GameMeta = {
     { id: "timed", name: "Timed", desc: "Beat each board before the clock runs out." },
     { id: "big", name: "Big", desc: "Every board is a bigger 6x6 grid." },
   ],
-  howTo: ["Tap a bulb to flip it and its neighbors.", "Turn every light off in as few taps as you can.", "Single, Sweep, Hint and Undo help in a pinch."],
+  howTo: ["Tap a bulb to flip it and its neighbors.", "Turn every light off in as few taps as you can.", "Switch the star bulb off with your last tap for +150."],
   keys: ["Arrows move, Space flips", "Click a bulb to flip it"],
 };
 
@@ -65,6 +65,8 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
 
   const finalLevel = 10;
   let n = 5, size = 64, par = 0, cursor = -1, hint = -1;
+  /** The star bulb. It starts lit, so an odd number of the solution's taps reach it and one can go last. */
+  let special = -1;
   let ripple = 0, origin = 0, column = false, repair = false;
   const previous = new Int32Array(6);
   const arcs = new Uint8Array(36);
@@ -121,7 +123,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   const cx = (i: number) => 20 + (i % n + .5) * size;
   const cy = (i: number) => boardY + (Math.floor(i / n) + .5) * size;
 
-  function celebrate(rating: number) {
+  function celebrate(rating: number, finale: boolean) {
     stars = rating;
     buzz(rating === 3 ? "big" : "hit");
     totalStars += stars;
@@ -133,13 +135,17 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       }
     } else combo.reset();
     const streak = Math.min(3, combo.count);
-    const bonus = stars * 100 * Math.max(1, streak) * (combo.fever > 0 ? 2 : 1);
+    const bonus = stars * 100 * Math.max(1, streak) * (combo.fever > 0 ? 2 : 1) + (finale ? 150 : 0);
     setScore(score += bonus);
     won = 1.65;
     fx.impact(180, mid, accent, 1.2);
     fx.flash(accent);
     fx.burst(75, mid, accent, 30);
     fx.burst(285, mid, C.gold, 30);
+    if (finale) {
+      fx.popup(Math.max(130, Math.min(230, cx(special))), cy(special) - 24, "STAR FINISH! +150", C.pink, true);
+      fx.burst(cx(special), cy(special), C.pink, 34, 260);
+    }
     fx.popup(180, mid - 54, "+" + bonus, C.gold, true);
   }
 
@@ -299,6 +305,8 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       for (let j = 0; j < Math.min(goal, n); j++) toggle(rows, 0, 1 << j);
       par = solve().length;
     }
+    const lit = flips.reduce<number[]>((all, _, i) => i < n * n && rows[Math.floor(i / n)] >> (i % n) & 1 ? [...all, i] : all, []);
+    special = lit.length ? lit[Math.floor(rand() * lit.length)] : -1;
   }
 
   function draw(dt: number) {
@@ -320,6 +328,11 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       } else {
         dot(0, -1, 10, "#1d2250");
         dot(0, -1, 5, "#4d56a0");
+      }
+      if (i === special) {
+        star(ctx, 0, 0, 17 + Math.sin(time * 4) * 1.5);
+        ctx.fillStyle = lit ? "#e0245e" : C.gold;
+        ctx.fill();
       }
       if (armed >= 0) {
         dot(-19, -19, 4, hues[armed]);
@@ -369,7 +382,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     drawTray(armed === 0 ? "Tap one bulb to switch it" : armed === 1 ?
       (column ? "Tap a column · Sweep again to cancel" : "Tap a row · Sweep again for columns") :
       repair ? (hint < 0 ? "Tap Hint for a free corrective switch" : "Tap the outlined bulb for a free single switch") :
-      hint >= 0 ? "Tap the outlined bulb" : "Turn off every light");
+      hint >= 0 ? "Tap the outlined bulb" : "All lights off · Star bulb last for +150");
   }
 
   function tool(i: number) {
@@ -434,7 +447,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     }
     fx.burst(cx(i), cy(i), C.gold, 9);
     buzz("tap");
-    if (!rows.some(Boolean)) celebrate(moves <= par + D.star3 ? 3 : moves <= par + D.star2 ? 2 : 1);
+    if (!rows.some(Boolean)) celebrate(moves <= par + D.star3 ? 3 : moves <= par + D.star2 ? 2 : 1, special >= 0 && !!arcs[special]);
   }
 
   function tap(e: PointerEvent) {

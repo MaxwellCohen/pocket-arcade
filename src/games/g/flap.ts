@@ -7,7 +7,7 @@ export const meta: GameMeta = {
     { id: "storm", name: "Storm", desc: "Gates sway and gusts shove you up or down." },
     { id: "coins", name: "Coin Hunt", desc: "Only coins score. Grab as many as you can before time runs out." },
   ],
-  howTo: ["Tap or press Space to flap.", "Weave through the gates and grab power-ups."],
+  howTo: ["Tap or press Space to flap.", "Weave through the gates and grab power-ups.", "Skim the edge of a gate for a close call bonus."],
   keys: ["Space, ↑ or click to flap"],
 };
 
@@ -66,7 +66,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   let timeLeft: number = cfg.time;
   let gustPhase = 0, gustT = 4, gustDir = 1;
   const storm = mode === "storm", coins = mode === "coins";
-  type Gate = { x: number; base: number; center: number; gap: number; swing: number; phase: number; off: number; passed: boolean; taken: boolean; power: number; broken: boolean; phased: boolean; coinY: number; pull: number };
+  type Gate = { x: number; base: number; center: number; gap: number; swing: number; phase: number; off: number; passed: boolean; taken: boolean; power: number; broken: boolean; phased: boolean; coinY: number; pull: number; room: number };
   const gates: Gate[] = [];
   const pillar = ctx.createLinearGradient(0, 0, width, 0);
   pillar.addColorStop(0, C.panelHi);
@@ -86,7 +86,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       swing: storm ? 22 + random() * 18 : level >= 2 && random() < 0.45 ? 25 : 0,
       phase: storm ? random() * 6.28 : 0,
       off: coins && !special ? (random() - 0.5) * gap * 0.5 : 0,
-      passed: false, taken: false, power: special ? power : -1, broken: false, phased: false, coinY: base, pull: 0,
+      passed: false, taken: false, power: special ? power : -1, broken: false, phased: false, coinY: base, pull: 0, room: 99,
     });
   }
 
@@ -166,6 +166,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
         } else hit = true;
       }
       if (hit) break;
+      if (!dx && !active[3]) gate.room = Math.min(gate.room, dy - radius);
       if (!gate.taken) {
         const distanceX = gate.x + width / 2 - birdX;
         const cy = gate.center + gate.off;
@@ -187,6 +188,14 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
         if (active[3] && --active[3] === 0) velocity = -95;
         if (!gate.taken && gate.power < 0) streak = 0;
         if (!coins) scoreUp(1, "#ffffff");
+        if (gate.room < 13 && !gate.broken && !gate.phased) {
+          // A close call pays points, or time where only coins score.
+          fx.hitStop(0.04);
+          fx.ring(birdX, y, C.gold, 60);
+          if (coins) timeLeft += 1;
+          else setScore((score += active[5] ? 4 : 2));
+          fx.popup(birdX + 60, y - 44, `CLOSE CALL! +${coins ? "1s" : active[5] ? 4 : 2}`, C.gold, true);
+        }
         if (++passed % 5 === 0) {
           level++;
           fx.banner(`LEVEL ${level}`, C.ink);

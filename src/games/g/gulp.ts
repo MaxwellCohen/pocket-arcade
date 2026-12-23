@@ -8,7 +8,7 @@ export const meta: GameMeta = {
     { id: "hunted", name: "Hunted", desc: "Bigger hunters, about twice your mass, stalk you from the start." },
     { id: "timed", name: "Timed", desc: "Biggest mass in 3 minutes. Getting eaten costs half your mass." },
   ],
-  howTo: ["Drag, tilt your phone or use arrow keys to move. Eat smaller, flee bigger.", "Double-tap, Space or the button to dash."],
+  howTo: ["Drag, tilt your phone or use arrow keys to move. Eat smaller, flee bigger.", "Double-tap, Space or the button to dash.", "Hunt the crowned blob, gold on the map, for a feast."],
   keys: ["Arrow keys to move", "Space/double-click to dash"],
 };
 
@@ -104,6 +104,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   const clone = { ...mid };
   let immune = 0, nextBonus = cfg.bonus[0] * 0.55, bonusIndex = Math.floor(random(0, kinds.length));
   let danger = false;
+  // One smaller blob wears the crown; it sees the player coming from further away.
+  let royal: Orb | undefined, nextRoyal = 6;
   let dash = 0, cooldown = 0, aimX = 1, aimY = 0;
   const recharge = cfg.recharge;
   fx.banner("READY", C.ink);
@@ -294,7 +296,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     for (const other of blobs) {
       if (other === b) continue;
       const sep = Math.sqrt(dist2(b, other)) - b.r - other.r;
-      if (bigger(other, b) && sep < 135 && sep < threat) {
+      if (bigger(other, b) && sep < (b === royal && other === me ? 230 : 135) && sep < threat) {
         danger = other;
         threat = sep;
       } else if (bigger(b, other)) {
@@ -363,7 +365,16 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
       }
       return;
     }
-    const amount = Math.ceil(food.mass * (eater === me ? 0.7 : 0.38));
+    let amount = Math.ceil(food.mass * (eater === me ? 0.7 : 0.38));
+    if (food === royal) {
+      royal = undefined;
+      nextRoyal = 9;
+      if (eater === me) {
+        amount += 15 + Math.ceil(me.mass * 0.15);
+        fx.banner("ROYAL FEAST!", C.gold);
+        fx.burst(food.x, food.y, C.gold, 34, 260);
+      }
+    }
     spray(food, food.color, 16);
     if (eater === me) {
       wave(food, food.color, food.r, true);
@@ -474,6 +485,20 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
           if (small === a) break;
         }
       }
+    }
+    if (royal && !bigger(me, royal)) {
+      royal = undefined;
+      nextRoyal = 4;
+    }
+    if (!royal && (nextRoyal -= dt) <= 0) {
+      let best = Infinity;
+      for (const b of blobs) {
+        // Near, but not already in the player's mouth.
+        const d = Math.sqrt(dist2(b, me)) - me.r;
+        if (b !== me && bigger(me, b) && d > 160 && d - b.mass * 4 < best) { best = d - b.mass * 4; royal = b; }
+      }
+      nextRoyal = 3;
+      if (royal) wave(royal, C.gold, royal.r + 70);
     }
     if (time >= nextWave) {
       nextWave = time + 1;
@@ -641,6 +666,29 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     }
     c.restore();
   }
+  function crown(b: Orb) {
+    const s = Math.max(9, b.r * 0.55);
+    c.save();
+    c.translate(b.x, b.y - b.r * (1 + b.pulse * 0.09) - s * 0.1 + Math.sin(time * 5) * 1.5);
+    halo(0, -s * 0.3, s * 2.4, "#ffd84d66");
+    c.beginPath();
+    c.moveTo(-s, 0);
+    c.lineTo(-s * 1.1, -s * 0.95);
+    c.lineTo(-s * 0.5, -s * 0.45);
+    c.lineTo(0, -s * 1.2);
+    c.lineTo(s * 0.5, -s * 0.45);
+    c.lineTo(s * 1.1, -s * 0.95);
+    c.lineTo(s, 0);
+    c.closePath();
+    c.fillStyle = C.gold;
+    c.fill();
+    c.lineWidth = s * 0.12;
+    c.lineJoin = "round";
+    c.strokeStyle = "#8a5a00";
+    c.stroke();
+    disc(0, -s * 0.3, s * 0.17, "#ff4d6d");
+    c.restore();
+  }
   function aura() {
     c.save();
     c.globalCompositeOperation = "lighter";
@@ -699,6 +747,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
       for (const b of blobs) {
         if (b === me || !visible(b, b.r * 2)) continue;
         body(b, b.x, b.y, b.r * (1 + b.pulse * 0.09));
+        if (b === royal) crown(b);
         if (b.r * zoom >= 15) text(c, b.name, b.x, b.y, clamp(b.r * 0.47, 10 / zoom, 22), "#10102e");
       }
       if (!death || ended) {
@@ -755,6 +804,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     for (const b of blobs) {
       if (b !== me) disc(mx + b.x * ratio, my + b.y * ratio, 1.5, bigger(b, me) ? red : bigger(me, b) ? green : violet);
     }
+    if (royal) disc(mx + royal.x * ratio, my + royal.y * ratio, 3 + Math.sin(time * 6) * 0.7, C.gold);
     disc(mx + me.x * ratio, my + me.y * ratio, 4, skin === 1 ? "#d7e6f6" : skin === 2 ? "#ffd56a" : cyan);
     disc(mx + me.x * ratio, my + me.y * ratio, 2.2, "#fff");
     c.globalAlpha = 1;

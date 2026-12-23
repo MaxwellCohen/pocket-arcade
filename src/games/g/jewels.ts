@@ -8,7 +8,7 @@ export const meta: GameMeta = {
     { id: "moves", name: "Moves", desc: "A fixed number of moves, no timer. Make each one count." },
     { id: "zen", name: "Zen", desc: "No timer, endless play. Auto-shuffles; tap Done when you like." },
   ],
-  howTo: ["Swap neighbors to match 3 or more.", "Tap a power gem twice to fire it.", "Swap two power gems to combine them."],
+  howTo: ["Swap neighbors to match 3 or more.", "Collect the ordered gems to win a power gem.", "Tap a power gem twice to fire it, or swap two to combine them."],
   keys: ["Arrows + Space to pick/swap", "H hammer, Enter fires gem", "Click or drag to swap"],
 };
 
@@ -181,6 +181,9 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let timeLeft = cfg.time;
   let elapsed = 0;
   let matched = 0;
+  // The running order: clear `left` gems of one color for points and a free power gem.
+  let orders = 0, gifts = 0;
+  const order = { color: 0, left: 12 };
   let cascade = 0;
   let hammers = 0;
   let armed = false;
@@ -293,6 +296,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     } while (!hint);
   }
   deal();
+  order.color = pick(ncol());
 
   function shuffle() {
     for (let attempt = 0; attempt < 80; attempt++) {
@@ -577,7 +581,19 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       announce("Rainbow Cascade", "#ffa5ea", focus);
     }
     const feverOn = fever.fever > 0;
-    const points = hit.size * 10 * combo * (feverOn ? 2 : 1) * mult;
+    let prize = 0;
+    for (const i of hit) if (board[i].color === order.color) order.left--;
+    if (order.left <= 0) {
+      prize = 200 + 100 * Math.min(8, orders++);
+      gifts++;
+      if (timed) timeLeft += 3;
+      if (mode === "moves") movesLeft++;
+      fx.banner("ORDER FILLED!", gemColors[order.color], "+" + prize + (timed ? " · +3s" : mode === "moves" ? " · +1 move" : ""));
+      fx.burst(x(focus), y(focus), gemColors[order.color], 28, 260);
+      order.color = (order.color + 1 + pick(ncol() - 1)) % ncol();
+      order.left = 12 + 2 * Math.min(6, orders);
+    }
+    const points = hit.size * 10 * combo * (feverOn ? 2 : 1) * mult + prize;
     const earnedHammers = Math.floor((score + points) / cfg.hammer) - Math.floor(score / cfg.hammer);
     if (earnedHammers) {
       hammers += earnedHammers;
@@ -795,6 +811,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       }
     }
     phase = "idle";
+    for (; gifts; gifts--) {
+      const plain = board.flatMap((gem, i) => gem.power ? [] : [i]);
+      if (!plain.length) continue;
+      const i = plain[pick(plain.length)], power = (["row", "column", "bomb", "lightning"] as const)[pick(4)];
+      board[i].power = power;
+      announce(names[power], tints[power], i);
+    }
     if (!tipUntil && board.some(gem => gem.power)) tipUntil = clock + 5000;
     if (!tipped) {
       const pair = specialPair();
@@ -1034,8 +1057,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       const sel = board[selected]?.power;
       const tip = notice && clock < noticeUntil ? notice :
         sel ? "Tap again to fire!" : selected >= 0 ? "Tap a neighbor" :
-        tipUntil && clock < tipUntil ? "Double-tap a power gem to fire it" : armed ? "Tap a gem to smash it" : "Match 3 or more";
-      note(tip, noteX, noteY, noteW, notice && clock < noticeUntil || sel ? C.gold : C.muted);
+        tipUntil && clock < tipUntil ? "Double-tap a power gem to fire it" : armed ? "Tap a gem to smash it" : "";
+      if (!tip) {
+        c.drawImage(images[order.color], noteX - 50, noteY - 14, 28, 28);
+        text(c, "Collect " + order.left, noteX + 18, noteY, 14, C.ink, { weight: 700 });
+      } else note(tip, noteX, noteY, noteW, notice && clock < noticeUntil || sel ? C.gold : C.muted);
     }
   }
 

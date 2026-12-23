@@ -7,7 +7,7 @@ export const meta: GameMeta = {
     { id: "bossrush", name: "Boss Rush", desc: "Straight to the bosses. Each one hits harder than the last." },
     { id: "survival", name: "Survival", desc: "Endless waves, one life. Last as long as you can." },
   ],
-  howTo: ["Drag to fly, your ship fires automatically.", "Double-tap, press B or tap the button to bomb."],
+  howTo: ["Drag to fly, your ship fires automatically.", "Double-tap, press B or tap the button to bomb.", "Skim past enemy shots: 12 near misses earn a bomb."],
   keys: ["Arrows fly, B bombs", "Drag mouse, double-click bombs"],
 };
 
@@ -26,7 +26,7 @@ type Enemy = Point & {
   kind: Kind; origin: number; side: number; age: number; hp: number; max: number;
   radius: number; fire: number; volley: number; angle: number; flash: number; weak: number;
 };
-type Shot = Point & { vx: number; vy: number; kind: "bolt" | "laser" | "missile" | "orb"; radius: number };
+type Shot = Point & { vx: number; vy: number; kind: "bolt" | "laser" | "missile" | "orb"; radius: number; near: boolean };
 
 const tau = Math.PI * 2;
 const { sin, cos, hypot } = Math;
@@ -91,7 +91,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   const enemies: Enemy[] = [];
   const drops: (Point & { kind: Drop })[] = [];
   const shots: Shot[] = [];
-  const ammo = Array.from({ length: 480 }, (): Shot => ({ x: 0, y: 0, vx: 0, vy: 0, kind: "bolt", radius: 0 }));
+  const ammo = Array.from({ length: 480 }, (): Shot => ({ x: 0, y: 0, vx: 0, vy: 0, kind: "bolt", radius: 0, near: false }));
+  /** Near misses toward the next bomb. */
+  let grazes = 0;
+  const GRAZES = 12;
 
   function recycle<T>(active: T[], pool: T[], i: number) {
     pool.push(active[i]);
@@ -110,6 +113,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     s.kind = kind; s.x = x; s.y = y;
     s.vx = cos(angle) * v; s.vy = sin(angle) * v;
     s.radius = kind === "orb" ? 4 : 3;
+    s.near = false;
     shots.push(s);
   }
 
@@ -332,7 +336,20 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
           return true;
         }
       }
-      if (hypot(s.x - px, s.y - py) >= s.radius + 3) return false;
+      const gap = hypot(s.x - px, s.y - py);
+      if (gap >= s.radius + 3) {
+        if (gap < 21 && !s.near && invincible <= 0) {
+          s.near = true;
+          award(px, py, 30, true);
+          fx.burst((s.x + px) / 2, (s.y + py) / 2, "#ffffff", 4, 130);
+          if (++grazes === GRAZES) {
+            grazes = 0; bombs++;
+            fx.pickup(px, py, "NERVES! +1 BOMB", gold);
+            buzz("hit");
+          }
+        }
+        return false;
+      }
       hit(s.x, s.y);
       return true;
     }
@@ -711,6 +728,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     c.globalAlpha = bombs ? 1 : .45;
     actionButton(c, bombX, bombY, bombR, "✹", C.gold, bombs);
     c.globalAlpha = 1;
+    if (grazes) ring(bombX, bombY, bombR + 4, mint, 3, -Math.PI / 2, -Math.PI / 2 + tau * grazes / GRAZES);
   }
 
   function draw() {

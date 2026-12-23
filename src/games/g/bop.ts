@@ -7,7 +7,7 @@ export const meta: GameMeta = {
     { id: "endless", name: "Endless", desc: "No clock. Moles get faster until you run out of hearts." },
     { id: "frenzy", name: "Frenzy", desc: "30 seconds at double speed. Hold on tight." },
   ],
-  howTo: ["Tap the moles. Gold is worth 5.", "Red bombs cost a heart. Tap glowing power gifts."],
+  howTo: ["Tap the moles. Gold is worth 5.", "Red bombs cost a heart. Tap glowing power gifts.", "The Mole King opens every wave: hit him 4 times."],
   keys: ["Click a mole, or press 1-9", "Arrows/WASD + Space to whack"],
 };
 
@@ -49,7 +49,11 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     mole: skin(look === 1 ? "#e8f4ff" : look === 2 ? "#ffe7a4" : "#f4ac72", look === 1 ? "#5e7f9c" : look === 2 ? "#b56a10" : "#9a4b41"),
     gold: skin("#fff998", "#ff9c18"),
     bomb: skin("#ff7382", "#bd1448"),
+    king: skin("#d9b0ff", "#6a35c4"),
   };
+  /** The Mole King visits at the start of each wave and never costs a heart. */
+  const KING_HITS = 4;
+  let kingDue = false, kingHits = 0;
   let glitter = 0;
   type Kind = keyof typeof coats;
   let kind: Kind = "mole";
@@ -82,6 +86,12 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     fx.debris(x(hole), y(hole) + 15, "#bf8768", 5);
     const base = kind === "bomb" ? .76 : Math.max(.42, 1.22 - .125 * (wave - 1)) + random() * .13;
     duration = Math.max(.34, base * cfg.speed * (rush ? .7 : 1));
+    if (kingDue) {
+      kingDue = false;
+      kind = "king";
+      kingHits = KING_HITS;
+      duration = 2.4 * cfg.speed * (rush ? .8 : 1);
+    }
     age = retreat = 0;
     hit = false;
   }
@@ -93,7 +103,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       robot = 0;
       strikes = 5;
     }
-    if (id === 4 && !retreat) kind = "gold";
+    if (id === 4 && !retreat && kind !== "king") kind = "gold";
     buzz("tap");
     fx.pickup(x(gift), y(gift), p.name, p.color);
     gift = -1;
@@ -144,6 +154,17 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   }
 
   function bonk() {
+    if (kind === "king" && kingHits > 1) {
+      kingHits--;
+      dizzy = hole;
+      impact = .3;
+      buzz("tap");
+      fx.hitStop(.03);
+      fx.shake(3);
+      fx.burst(x(hole), y(hole), C.violet, 10, 170);
+      fx.popup(x(hole), y(hole) - 26, `${kingHits} to go!`, "#e6ccff");
+      return;
+    }
     hit = true;
     retreat = frenzy ? .12 : .19;
     fx.ring(x(hole), y(hole), "#ffdda1", 53);
@@ -159,18 +180,22 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     impact = .41;
     pulse = .3;
     streak++;
-    const reward = (kind === "gold" ? 5 : 1) * (frenzy ? 2 : 1);
+    const reward = (kind === "king" ? 15 : kind === "gold" ? 5 : 1) * (frenzy ? 2 : 1);
     setScore(score += reward);
     if (streak % 10 === 0) {
       frenzy = 4;
       fx.banner("FRENZY!", C.pink);
       fx.slowMo(.19);
     }
+    if (kind === "king") {
+      fx.impact(x(hole), y(hole), C.gold, 1);
+      fx.banner("KING BONKED!", C.gold);
+    }
     if (kind === "gold" || streak % 10 === 0) fx.hitStop(.05);
     if (kind === "gold" || frenzy) fx.shake(4);
     const color = kind === "gold" ? "#ffde51" : frenzy ? "#ff99ee" : "#83ffda";
     fx.burst(x(hole), y(hole), color, kind === "gold" ? 17 : 9, 160);
-    fx.popup(x(hole), y(hole) - 20, `+${reward}`, color, kind === "gold");
+    fx.popup(x(hole), y(hole) - 20, `+${reward}`, color, kind !== "mole");
   }
 
   function key(e: KeyboardEvent) {
@@ -226,6 +251,15 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       }
       oval(0, 8, 8, 5, "#4b2233");
       oval(-2, 6, 2, 1, "#fff1dc");
+      if (type === "king") {
+        ctx.fillStyle = C.gold;
+        ctx.beginPath();
+        ctx.moveTo(-20, -24);
+        for (const [px, py] of [[-24, -48], [-10, -36], [0, -52], [10, -36], [24, -48], [20, -24]]) ctx.lineTo(px, py);
+        ctx.closePath();
+        ctx.fill();
+        text(ctx, String(kingHits), 0, 30, 18, "#ffffff", { weight: 900 });
+      }
       if (gold) text(ctx, "★", 0, -22, 17, "#bf6400", { weight: 900 });
     }
     ctx.restore();
@@ -375,6 +409,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       else {
         if (elapsed >= wave * waveLen) {
           wave++;
+          kingDue = true;
           fx.banner(`WAVE ${wave}`, theme.a);
         }
         if (retreat) {
@@ -385,7 +420,8 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
           bonk();
         } else if (age >= duration) {
           retreat = .2;
-          if (kind !== "bomb") loseLife();
+          if (kind === "king") fx.popup(x(hole), y(hole) - 20, "The king got away", C.muted);
+          else if (kind !== "bomb") loseLife();
         }
       }
     }

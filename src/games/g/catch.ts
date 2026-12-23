@@ -7,7 +7,7 @@ export const meta: GameMeta = {
     { id: "zen", name: "Zen", desc: "No bombs, no lives. Relax for two minutes." },
     { id: "rush", name: "60s Rush", desc: "Race the clock. Bombs cost you 5 seconds." },
   ],
-  howTo: ["Drag left and right to move the basket.", "Catch fruit, skip the bombs.", "Grab glowing power-ups for a boost."],
+  howTo: ["Drag left and right to move the basket.", "Catch fruit, skip the bombs.", "Follow a fruit train and catch every piece for a bonus."],
   keys: ["← → to move the basket", "Or just move the mouse"],
 };
 
@@ -102,7 +102,10 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   }
 
   type Kind = "fruit" | "gold" | "bomb" | Boost;
-  type Drop = { kind: Kind; x: number; y: number; index: number; bonus?: boolean };
+  type Drop = { kind: Kind; x: number; y: number; index: number; bonus?: boolean; train?: boolean };
+  /** A train is a winding line of free fruit: catch all of it for a bonus. */
+  const TRAIN = 7;
+  let trainWave = 0, trainCaught = 0;
   const drops: Drop[] = [];
   const width = () => (active.wide ? 62 : 42) * D.basket;
   const offset = () => active.double ? width() + 3 : 0;
@@ -192,6 +195,16 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   let elapsed = 0, next = 0, combo = 0, multiplier = 1;
   function advance(dt: number) {
     elapsed += dt;
+    if (elapsed >= 7 && trainWave < wave) {
+      trainWave = wave;
+      trainCaught = 0;
+      const from = rand() * tau, turn = rand() < .5 ? -.55 : .55, index = Math.floor(rand() * juice.length);
+      for (let i = 0; i < TRAIN; i++) {
+        drops.push({ kind: "fruit", bonus: true, train: true, x: 180 + 118 * Math.sin(from + i * turn), y: -20 - i * 40, index });
+      }
+      next += 1.2;
+      fx.banner("FRUIT TRAIN!", C.pink, "Catch every piece");
+    }
     if (elapsed >= 16) {
       wave++;
       elapsed -= 16;
@@ -248,6 +261,12 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     if (combo % 10 === 0) power("fever", d.x, rim);
     const points = (golden ? 5 : 1) * multiplier * (fever ? 2 : 1);
     setScore(score += points);
+    if (d.train && ++trainCaught === TRAIN) {
+      const bonus = 10 * multiplier;
+      setScore(score += bonus);
+      fx.impact(d.x, rim, C.pink, .8);
+      fx.banner("FULL TRAIN! +" + bonus, C.gold);
+    }
     if (golden || combo % 5 === 0) {
       if (combo % 10) {
         fx.impact(d.x, rim, accent, .4);
@@ -356,7 +375,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       ctx.globalAlpha = 1;
     }
     for (const d of drops) {
-      if (d.bonus) dot(d.x, d.y, 19, "#ff96bc44");
+      if (d.bonus) dot(d.x, d.y, d.train ? 23 : 19, "#ff96bc44");
       if (active.freeze) text(ctx, "❄", d.x + 13, d.y - 15, 14, "#b2f4ff");
       if (active.magnet && d.kind !== "bomb" && d.y > rim - 185) dot(d.x, d.y - 9, 15, "#ff8c7644");
       item(d.kind, d.x, d.y, d.index);

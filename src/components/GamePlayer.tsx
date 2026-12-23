@@ -1,9 +1,11 @@
 import { looks, progress, recordRun, trophies } from "./trophies";
 import { dailyBest, dailyRandom, localDate, streak } from "./daily";
 import { mountBoard } from "./board";
+import { chase, cheer, runGoals, type Goal } from "./goals";
 import { openRecord, readBest, type Settings } from "./record";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { getGame, loadGame, thumbUrl } from "../games/registry";
+import { isMuted, play as sound, setMuted, unlockSound } from "../games/sound";
 import type { Difficulty, GameMeta, StartGame } from "../games/types";
 
 const DIFFICULTIES: { id: Difficulty; name: string }[] = [
@@ -15,6 +17,7 @@ const DIFFICULTIES: { id: Difficulty; name: string }[] = [
 const FINE = "(hover: hover) and (pointer: fine)";
 
 function haptic(kind: "tap" | "hit" | "big") {
+  sound(kind === "tap" ? "tap" : "thud");
   try {
     navigator.vibrate?.(kind === "tap" ? 8 : kind === "hit" ? 20 : [30, 40, 60]);
   } catch {}
@@ -55,6 +58,7 @@ export function GamePlayer({
   const scoreRef = useRef(0);
   const [best, setBest] = useState(0);
   const [newBest, setNewBest] = useState(false);
+  const [goals, setGoals] = useState<Goal[]>([]);
   const [over, setOver] = useState<string | null>(null);
   const [run, setRun] = useState(0);
   const info = getGame(slug)!;
@@ -62,6 +66,13 @@ export function GamePlayer({
   const [level, setLevel] = useState(0);
   const [toast, setToast] = useState("");
   const [fine, setFine] = useState(false);
+  const [quiet, setQuiet] = useState(false);
+  useEffect(() => setQuiet(isMuted()), []);
+  const toggleSound = () => {
+    setMuted(!isMuted());
+    setQuiet(isMuted());
+    unlockSound();
+  };
   const [side, setSide] = useState(false);
   useEffect(() => setFine(matchMedia(FINE).matches), []);
   const skinKey = `arcade:skin:${slug}`;
@@ -141,7 +152,9 @@ export function GamePlayer({
     const record = openRecord(slug, settings);
     recordRun(slug, settings.mode, game.meta.modes.map(m => m.id), progress().days);
     setBest(record.before);
-    let ended = false;
+    const aims = runGoals(info.unlock, progress().best[slug] ?? 0, record.before);
+    setGoals(aims);
+    let ended = false, reached = 0;
     const { ctx, canvas, w, h, remove } = mountBoard(wrap.current!, name, info.aspect, (roomBeside, moved) => {
       setSide(roomBeside);
       if (moved && !ended && !pausedRef.current) setPause("paused");
@@ -170,6 +183,13 @@ export function GamePlayer({
         if (ended) return;
         scoreRef.current = s;
         setScore(s);
+        // Games may jump past several goals at once: cheer for the last one.
+        const cheered = reached;
+        while (reached < aims.length && s >= aims[reached].at) reached++;
+        if (reached > cheered) {
+          setToast(cheer(aims[reached - 1]));
+          sound("best");
+        }
       },
       gameOver: (msg) => {
         if (ended) return;
@@ -180,7 +200,8 @@ export function GamePlayer({
           setBest(scoreRef.current);
           setNewBest(true);
           haptic("big");
-        }
+          sound("best");
+        } else sound("over");
         const current = awards(progress());
         const earned = current.filter((t, i) => t.earned && !previous.current[i]);
         previous.current = current.map(t => t.earned);
@@ -198,6 +219,7 @@ export function GamePlayer({
   }, [playing, run, game]);
 
   const play = () => {
+    unlockSound();
     try {
       if (settings && !settings.date) localStorage.setItem(`arcade:${slug}`, JSON.stringify(settings));
       const recent: string[] = JSON.parse(localStorage.getItem("arcade:recent") ?? "[]");
@@ -249,16 +271,21 @@ export function GamePlayer({
     </ul>
   ) : null;
   const date = settings?.date;
+  const goal = playing ? chase(goals, score) : null;
   const mode = game?.meta.modes.find((m) => m.id === settings?.mode);
   const modeLabel = settings && game && game.meta.modes.length > 1 ? `${mode?.name} · ` : "";
   const diffLabel = DIFFICULTIES.find((d) => d.id === settings?.difficulty)?.name ?? "";
 
   return (
-    <div class="player" style={{ "--a": colors[0], "--b": colors[1] }}>
+    <div class="player" style={{ "--a": colors[0], "--b": colors[1], "--goal": goal?.done ?? 1 }}>
       <div class="bar">
         <a href="/" class="btn" aria-label="Back to all games">←</a>
-        <h1 class="title">{name}</h1>
+        <div class="title">
+          <h1>{name}</h1>
+          {goal?.label && <p class="goal">{goal.label}</p>}
+        </div>
         <span class="score" key={score}>{score}</span>
+        {!playing && <button class="btn" onClick={toggleSound} aria-label="Sound" aria-pressed={!quiet}>{quiet ? "🔇" : "🔊"}</button>}
         {playing && !over && (
           <>
             <button class="btn" aria-label="How to play" onClick={() => setPause("help")}>?</button>
@@ -362,6 +389,7 @@ export function GamePlayer({
               <button class="play-again" onClick={() => setPause(false)}>Resume</button>
               <div class="panel-links">
                 <button class="link-btn" onClick={() => setRun((r) => r + 1)}>Restart</button>
+                <button class="link-btn" onClick={toggleSound}>Sound {quiet ? "off" : "on"}</button>
                 <button class="link-btn" onClick={toMenu}>{date ? "Challenge info" : "Change mode"}</button>
               </div>
               <a class="home-link" href="/">All games</a>

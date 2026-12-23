@@ -8,7 +8,7 @@ export const meta: GameMeta = {
   ],
   howTo: [
     "Drag to steer your army through the better gate.",
-    "Blue gates help, red gates hurt. Dodge red squads or crush them.",
+    "Blue gates help, red gates hurt, gold ? gates triple or halve you.",
     "Reach the giant with enough soldiers to topple it.",
   ],
   keys: ["← → or A D steer"],
@@ -29,7 +29,7 @@ const SHOW = 140;
 const COLS = 16;
 const GOLDEN = 2.39996;
 
-type Op = { k: "+" | "-" | "x" | "/" | "p"; v: number };
+type Op = { k: "+" | "-" | "x" | "/" | "p"; v: number; hide?: boolean };
 type Ev =
   | { t: "gate"; z: number; ops: [Op, Op]; used: boolean }
   | { t: "foe"; z: number; x: number; n: number; wide: boolean }
@@ -47,7 +47,7 @@ for (let i = 0; i < SHOW; i++) {
 const ORDER = [...OZ.keys()].sort((a, b) => OZ[b] - OZ[a]);
 const radius = (n: number) => U * (1.15 * Math.sqrt(Math.min(Math.max(n, 1), SHOW)) + 1);
 const good = (o: Op) => o.k === "+" || o.k === "x" || o.k === "p";
-const label = (o: Op) => o.k === "p" ? "⚔+" + o.v : (o.k === "x" ? "×" : o.k === "/" ? "÷" : o.k === "-" ? "−" : "+") + o.v;
+const label = (o: Op) => o.hide ? "?" : o.k === "p" ? "⚔+" + o.v : (o.k === "x" ? "×" : o.k === "/" ? "÷" : o.k === "-" ? "−" : "+") + o.v;
 function applyOp(a: number, p: number, o: Op): [number, number] {
   if (o.k === "+") return [a + o.v, p];
   if (o.k === "-") return [Math.max(0, a - o.v), p];
@@ -114,11 +114,14 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     if (gateTurn) {
       const pair = genZ > 30 && random() < (endless ? Math.min(0.85, 0.5 + l * 0.04) : 0.55);
       const first = rollOp(true, l, a);
-      const second = rollOp(!pair, l, a);
+      // A sure gain on one side, a gamble on the other.
+      const mystery = pair && random() < 0.45;
+      const second: Op = mystery ? { ...(random() < 0.6 ? { k: "x", v: 3 } : { k: "/", v: 2 }), hide: true } : rollOp(!pair, l, a);
       const ops: [Op, Op] = random() < 0.5 ? [first, second] : [second, first];
       evs.push({ t: "gate", z, ops, used: false });
-      const [a0, p0] = applyOp(estA, estP, ops[0]);
-      const [a1, p1] = applyOp(estA, estP, ops[1]);
+      // The giant is sized for the sure gate, so a lucky gamble is a head start.
+      const [a0, p0] = applyOp(estA, estP, mystery ? first : ops[0]);
+      const [a1, p1] = applyOp(estA, estP, mystery ? first : ops[1]);
       [estA, estP] = a0 * p0 >= a1 * p1 ? [a0, p0] : [a1, p1];
     } else {
       const r = random();
@@ -198,6 +201,12 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     const o = g.ops[px < 0 ? 0 : 1];
     const before = army;
     [army, power] = applyOp(army, power, o);
+    if (o.hide) {
+      o.hide = false;
+      army = Math.max(1, army);
+      fx.banner(good(o) ? "JACKPOT! ×3" : "UNLUCKY! ÷2", good(o) ? C.gold : C.bad);
+      if (good(o)) fx.burst(X(px, 0), Y(0) - 30, C.gold, 34, 260);
+    }
     const sx = X(px, 0), sy = Y(0) - 50;
     fx.popup(sx, sy, label(o), good(o) ? C.info : C.bad, true);
     fx.burst(sx, Y(0) - 20, good(o) ? C.info : C.bad, 18);
@@ -430,7 +439,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     const k = K(rel), y = Y(rel), hgt = 0.46 * k;
     e.ops.forEach((o, i) => {
       const x0 = X(i ? 0.03 : -0.98, rel), x1 = X(i ? 0.98 : -0.03, rel);
-      const col = good(o) ? "#3d8bff" : C.bad;
+      const col = o.hide ? "#e09a12" : good(o) ? "#3d8bff" : C.bad;
       c.globalAlpha = e.used ? 0.25 : 0.55;
       rrect(c, x0, y - hgt, x1 - x0, hgt, 0.05 * k);
       c.fillStyle = col;
@@ -441,7 +450,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
       rrect(c, x0, y - hgt, x1 - x0, hgt, 0.05 * k);
       c.globalAlpha = e.used ? 0.35 : 1;
       c.lineWidth = Math.max(1, 0.025 * k);
-      c.strokeStyle = good(o) ? "#9cd0ff" : "#ff9db0";
+      c.strokeStyle = o.hide ? "#fff1b8" : good(o) ? "#9cd0ff" : "#ff9db0";
       c.stroke();
       text(c, label(o), (x0 + x1) / 2, y - hgt / 2, Math.max(8, 0.2 * k), "#fff", { alpha: e.used ? 0.35 : 1 });
     });

@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Fx, TAU, ball, block, hud, powerOrb, rrect, text } from "../kit";
+import { C, Fx, TAU, ball, block, glow, hud, powerOrb, rrect, text } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -10,7 +10,7 @@ export const meta: GameMeta = {
   howTo: [
     "Tap to hop forward. Swipe to hop left, right or back.",
     "Dodge traffic and trains. Ride logs and lily pads over water.",
-    "Keep moving! The hawk grabs chickens that fall behind.",
+    "Keep moving! 6 quick hops give hot feet: double points per row. Stragglers feed the hawk.",
   ],
   keys: ["Arrows or WASD hop", "Space hops forward"],
 };
@@ -22,6 +22,8 @@ const DIFF = {
 };
 const LEVELS = 10, COLS = 9, HOP = 0.12;
 /** Lanes wrap over the field plus this many hidden columns on each side. */
+/** Rows gained in a row, each within PACE seconds, before the feet catch fire. */
+const HOT = 6, PACE = 0.95;
 const MARGIN = 3, SPAN = COLS + MARGIN * 2;
 const TRAIN_SPEED = 28, TRAIN_LEN = 20, TRAIN_WARN = 1.3;
 
@@ -57,6 +59,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
 
   let rows: Row[] = [], path = 4, goal = Infinity;
   let level = 1, lives = D.lives, score = 0, banked = 0, far = 0, corn = 0;
+  let feet = 0, pace = 0, extra = 0;
   let row = 0, x = 4, hop: { x0: number; r0: number; x1: number; r1: number; t: number } | null = null;
   let face = 0, queued = -1, cam = 0, moved = false, safe = 0, shield = false;
   let dead: { how: "hit" | "swim" | "hawk"; t: number } | null = null, clear = 0, ready = 0.7;
@@ -130,7 +133,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
       for (const r of rows.slice(goal)) r.pick = null;
     }
     while (rows.length < goal && rows.length < 40) more();
-    row = far = cam = 0;
+    row = far = cam = feet = 0;
     x = 4;
     hop = null;
     queued = -1;
@@ -184,6 +187,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
       return haptic("hit");
     }
     dead = { how, t: 0 };
+    feet = 0;
     lives--;
     fx.shake(10);
     if (how === "swim") {
@@ -217,6 +221,14 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     const r = rows[row];
     if (row > far) {
       far = row;
+      feet = pace > 0 ? feet + 1 : 1;
+      pace = PACE;
+      if (feet >= HOT) {
+        extra += 10;
+        fx.burst(X(x), Y(row) + S * 0.2, C.warn, 9, 130);
+        if (feet === HOT) fx.banner("HOT FEET!", C.warn, "Double points while you keep hopping");
+        else fx.popup(X(x), Y(row) - S * 0.7, "+20", C.warn);
+      }
       if (!home && far % 50 === 0) fx.banner(far + " ROWS!", C.gold);
     }
     if (r.kind === "pads" && !r.mask[x]) return die("swim");
@@ -247,6 +259,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
   function update(dt: number) {
     clock += dt;
     safe = Math.max(0, safe - dt);
+    if ((pace -= dt) <= 0) feet = 0;
     if (dead) {
       if ((dead.t += dt) < 1) return;
       if (lives > 0) return revive();
@@ -294,7 +307,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     }
     fx.danger = clamp((cam - at) / behind * 2 - 1, 0, 1);
     while (!home && rows.length < row + 30) more();
-    const total = banked + far * 10 + corn * 25;
+    const total = banked + far * 10 + corn * 25 + extra;
     if (total !== score) setScore(score = total);
   }
 
@@ -457,6 +470,10 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     if (safe > 0 && Math.floor(time * 14) % 2) return;
     c.save();
     c.translate(px, py);
+    if (feet >= HOT) {
+      glow(c, 0, S * 0.1, S * 0.75, C.warn, 0.8);
+      for (let k = -1; k <= 1; k++) dot(k * S * 0.17, S * (0.3 + 0.05 * Math.sin(time * 22 + k * 2)), S * 0.1, k ? C.warn : C.gold);
+    }
     c.globalAlpha = 0.25;
     c.beginPath();
     c.ellipse(0, S * 0.26, S * 0.28 * (1 - p.up * 0.6), S * 0.1, 0, 0, TAU);

@@ -7,7 +7,7 @@ export const meta: GameMeta = {
     { id: "survival", name: "Survival", desc: "One goal against ends the run. Score = rallies." },
     { id: "chaos", name: "Chaos", desc: "Always multi-ball. Defend two or three at once." },
   ],
-  howTo: ["Drag left and right to move your paddle.", "Hit the ball past the CPU paddle at the top.", "Grab glowing orbs for power-ups."],
+  howTo: ["Drag left and right to move your paddle.", "Hit the ball past the CPU paddle at the top.", "Swing fast as you hit it to smash."],
   keys: ["← → to move", "Or just move the mouse"],
 };
 
@@ -38,7 +38,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const clamp = (v: number, r: number) => Math.max(r, Math.min(360 - r, v));
   type Ball = ReturnType<typeof ball>;
   function ball(x: number, y: number, vx: number, vy: number) {
-    return { x, y, vx, vy, trail: new Float32Array(28), length: 0, hold: 0, origin: 0, bend: 1 };
+    return { x, y, vx, vy, trail: new Float32Array(28), length: 0, hold: 0, origin: 0, bend: 1, smash: false };
   }
   const balls: Ball[] = [ball(180, 300, 0, 0)];
   const powers = ["Wide paddle", "Overdrive", "Twin ball", "Curve shot", "Ghost ball", "Wall", "Magnet paddle", "Fireball"];
@@ -52,6 +52,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const ghost = () => timers[4] > 0 && Math.sin(time * 6) < .25;
   let player = 180, target = 180, cpu = 180, points = 0, opponent = 0, score = 0, hits = 0, lives = D.lives;
   let level = 1, radius = baseR, pickup = -1, power = 0, px = 0;
+  /** Sideways speed of the player's paddle; a fast swing smashes the ball. */
+  let swing = 0;
   let bottomHit = 0, topHit = 0;
   let time = 0, last = performance.now(), frame = 0, delay = 0, pointer = -1, pulse = 0, spark = -1;
   let intro = true, finished = false, result = "";
@@ -138,6 +140,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       b.vy = -Math.sqrt(speed * speed - b.vx * b.vx);
     }
     if (timers[1] && b.vy < 0) dt *= 1.35;
+    if (b.smash) dt *= 1.45;
     b.x += b.vx * dt;
     b.y += b.vy * dt;
     if (b.x < 8 || b.x > 352) {
@@ -155,9 +158,15 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       const angle = offset / reach * 1.08;
       b.vx = speed * Math.sin(angle);
       b.vy = (down ? -1 : 1) * speed * Math.cos(angle);
+      b.smash = down && !timers[6] && Math.abs(swing) > 430;
+      if (b.smash) {
+        fx.impact(b.x, wall, gold, .8);
+        fx.popup(clamp(b.x, 50), wall - 34, "SMASH!" + (survival ? "" : " +20"), gold, true);
+        addScore(20);
+      }
       if (down) {
         bottomHit = .18;
-        buzz("tap");
+        buzz(b.smash ? "hit" : "tap");
         b.bend = offset < 0 ? 1 : -1;
         hits++;
         if (survival) {
@@ -271,7 +280,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         for (let n = 1; n < 9; n++) disc(player + n * 11 * Math.sin(angle), 532 - n * 11 * Math.cos(angle), 2.5, colors[6]);
       }
       c.globalCompositeOperation = "lighter";
-      const color = timers[7] ? colors[7] : timers[3] ? colors[3] : timers[1] ? colors[1] : b.vy < 0 ? aqua : coral;
+      const color = b.smash ? gold : timers[7] ? colors[7] : timers[3] ? colors[3] : timers[1] ? colors[1] : b.vy < 0 ? aqua : coral;
       const fade = ghost() && b.vy < 0 ? .4 : 1;
       for (let i = b.length - 1; i >= 0; i--) {
         c.globalAlpha = (.55 - i * .04) * fade;
@@ -339,7 +348,9 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       radius += ((timers[0] ? 68 * D.pad : baseR) - radius) * (1 - Math.exp(-dt * 16));
       const steer = Number(keys.has("ArrowRight")) - Number(keys.has("ArrowLeft"));
       target = clamp(target + steer * 510 * dt, radius);
+      const from = player;
       player = clamp(player + (target - player) * (1 - Math.exp(-dt * 35)), radius);
+      if (dt > 0) swing = (player - from) / dt;
       let aim = 180, closest = 601;
       for (const b of balls) {
         if (b.vy < 0 && b.y < closest && !b.hold && !ghost()) {

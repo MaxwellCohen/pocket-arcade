@@ -9,8 +9,8 @@ export const meta: GameMeta = {
   ],
   howTo: [
     "Plant one flower in every row, column and colored plot.",
-    "Flowers need space: no two may touch, even diagonally.",
-    "Tap once to mark X, twice to plant. Drag to paint X's. Long-press plants directly.",
+    "No two may touch, even diagonally. Tap to mark X, again to plant, drag to paint X's.",
+    "No hints and no clashes make a perfect garden. Perfects in a row pay more.",
   ],
   keys: ["Click: X, again: flower", "Right-click plants directly", "Arrows/WASD move, Space acts", "X mark, F plant, H hint, Z undo"],
 };
@@ -383,6 +383,8 @@ const start: StartGame = (api) => {
   let level = 1, score = 0, hintsLeft = hintsMax, hintsUsed = 0, elapsed = 0;
   let phase: "gen" | "play" | "won" = "gen";
   let winT = 0, ended = false;
+  /** Clashing flowers planted in this garden, and perfect gardens in a row. */
+  let slips = 0, perfects = 0;
   let waveQ: { t: number; i: number }[] = [];
   let tool: "mark" | "plant" = "mark";
   let status = "", statusT = 0, hintCell = -1, hintT = 0;
@@ -543,7 +545,7 @@ const start: StartGame = (api) => {
     cur = null;
     waveQ = [];
     hintsLeft = hintsMax;
-    hintsUsed = 0;
+    hintsUsed = slips = 0;
     elapsed = 0;
     winT = 0;
     hintCell = -1;
@@ -578,9 +580,10 @@ const start: StartGame = (api) => {
           }
       if (bad) {
         conf[i] = 1;
-        if (!prev[i]) { wig[i] = 0.7; buzz("hit"); }
+        if (!prev[i]) { wig[i] = 0.7; buzz("hit"); slips++; }
       }
     }
+    const had = regOk.slice();
     rowOk.fill(0);
     colOk.fill(0);
     regOk.fill(0);
@@ -589,6 +592,11 @@ const start: StartGame = (api) => {
       rowOk[(i / n) | 0] = 1;
       colOk[i % n] = 1;
       regOk[reg[i]] = 1;
+      if (!had[reg[i]] && phase === "play") {
+        const x = bx + ((i % n) + 0.5) * cs, y = by + (((i / n) | 0) + 0.5) * cs;
+        fx.ring(x, y, petals[(i * 5 + level) % PETALS.length].o, cs * 0.8);
+        fx.burst(x, y, petals[(i * 5 + level) % PETALS.length].i, 8, 110);
+      }
     }
     ax.fill(0);
     if (autoOn) {
@@ -701,9 +709,12 @@ const start: StartGame = (api) => {
     if (challenge) gain = Math.max(100, Math.round(3000 - elapsed * 8 - hintsUsed * 150));
     else if (zen) gain = 10 * n;
     else gain = Math.max(10, 100 * n + Math.max(0, Math.round(n * 30 - elapsed)) - hintsUsed * 40);
+    const perfect = !hintsUsed && !slips;
+    perfects = perfect ? perfects + 1 : 0;
+    if (perfect) gain = Math.round(gain * (1 + 0.2 * Math.min(5, perfects)));
     score = challenge ? gain : score + gain;
     api.setScore(score);
-    fx.banner("FULL BLOOM!", "#ff9ad0", zen ? undefined : `+${gain}`);
+    fx.banner(perfect ? "PERFECT GARDEN!" : "FULL BLOOM!", "#ff9ad0", `+${gain}${perfects > 1 ? ` · ${perfects} in a row` : ""}`);
     const fl: number[] = [];
     for (let i = 0; i < n * n; i++) if (st[i] === 2) fl.push(i);
     fl.sort((a, b) => (a % n) - (b % n));
@@ -924,6 +935,35 @@ const start: StartGame = (api) => {
 
   let time = 0;
 
+  /** One butterfly joins the garden for every plot that has its flower. */
+  function butterfly(k: number) {
+    const a = time * 0.45 + k * 2.4, pal = petals[k % petals.length];
+    const x = bx + bw * (0.5 + 0.46 * Math.sin(a) * Math.cos(a * 0.37 + k)), y = by + bw * (0.5 + 0.46 * Math.cos(a * 0.81 + k * 1.3));
+    const flap = 0.35 + 0.65 * Math.abs(Math.sin(time * 11 + k)), s = Math.max(5, cs * 0.15);
+    ctx.save();
+    ctx.translate(x, y + Math.sin(time * 5 + k) * 3);
+    ctx.rotate(Math.sin(a * 1.7) * 0.6);
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = pal.o;
+      ctx.strokeStyle = "rgba(26,30,54,0.6)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(side * s * 0.75 * flap, -s * 0.35, s * 0.75 * flap, s * 0.8, side * 0.5, 0, TAU);
+      ctx.ellipse(side * s * 0.6 * flap, s * 0.5, s * 0.55 * flap, s * 0.55, side * -0.4, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = pal.i;
+      ctx.beginPath();
+      ctx.arc(side * s * 0.8 * flap, -s * 0.4, s * 0.28, 0, TAU);
+      ctx.fill();
+    }
+    ctx.fillStyle = C.night;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, s * 0.16, s * 0.8, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function draw() {
     backdrop(ctx, w, h, time, theme, { level });
     const centerTxt = phase === "gen" ? "" : challenge ? fmtTime(elapsed) : `${n}×${n}`;
@@ -1049,6 +1089,7 @@ const start: StartGame = (api) => {
         }
       }
     }
+    for (let g = 0; g < n; g++) if (regOk[g]) butterfly(g);
     if (hintCell >= 0) {
       const r = cs * (0.5 + 0.12 * Math.sin(time * 7));
       ctx.strokeStyle = C.gold;

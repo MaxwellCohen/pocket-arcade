@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Fx, backdrop, bar, block, board as boardFrame, hit, hsl, hud, panel, powerRow, text, tray, well, type Rect } from "../kit";
+import { C, Fx, backdrop, bar, block, board as boardFrame, hit, hsl, hud, panel, powerRow, star, text, tray, well, type Rect } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -7,7 +7,7 @@ export const meta: GameMeta = {
     { id: "timed", name: "Timed", desc: "Solve 4x4 boards against a shared clock. Each solve adds time." },
     { id: "expert", name: "Expert", desc: "Three 5x5 boards. No easy warm-up." },
   ],
-  howTo: ["Tap a tile in the gap's row or column to slide it.", "Put the numbers in order, 1 first.", "Swap, Auto, Freeze and Ghost are one-shot helpers."],
+  howTo: ["Tap a tile in the gap's row or column to slide it.", "Put the numbers in order, 1 first.", "Bring the star tile home before its moves run out for a bonus."],
   keys: ["Arrows slide tiles to the gap", "Click a tile in the gap's line"],
 };
 
@@ -73,6 +73,17 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   let tiles: number[] = [];
   let freeze = 0, ghost = 0, first = -1, odd = false;
   const marked = new Set<number>();
+  // The star tile is the lowest one not home yet; `rush` is its moves left.
+  let bounty = 0, rush = 0;
+  const asked = new Set<number>();
+  function nextBounty() {
+    bounty = 0;
+    for (let v = 1; v < n * n && !bounty; v++) if (!marked.has(v) && !asked.has(v)) bounty = v;
+    if (!bounty) return;
+    asked.add(bounty);
+    const at = tiles.indexOf(bounty), home = bounty - 1;
+    rush = 8 + 5 * (Math.abs(at % n - home % n) + Math.abs(Math.floor(at / n) - Math.floor(home / n)));
+  }
   const positions = Array.from({ length: 25 }, () => ({ x: 0, y: 0, glow: 0 }));
   const colors: string[] = [];
 
@@ -241,6 +252,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     odd = false;
     entrance = 1;
     marked.clear();
+    asked.clear();
     let previous = -1;
     do {
       for (let i = 0; i < Math.round([0, 12, 28, 36][shape()] * D.scramble); i++) {
@@ -258,6 +270,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       const hue = 173 + ((v - 1) % n + 2 * Math.floor((v - 1) / n)) * 48 / (n - 1);
       colors[v] = skin === 1 ? hsl(200 + (v * 17) % 36, 38, 76) : skin === 2 ? hsl(38 + (v * 11) % 18, 88, 62) : hsl(hue + 9, 88, 68);
     });
+    nextBounty();
   }
 
   function draw(dt: number) {
@@ -318,6 +331,20 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
         if (correct) text(ctx, "✦", r - 14, -r + 16, 14 + 16 * Math.max(wave, p.glow), "#fff");
       }
       text(ctx, String(v), 0, -2, Math.round(size * .39), C.night);
+      if (v === bounty && !won) {
+        ctx.beginPath();
+        ctx.roundRect(-r + 2, -r + 2, r * 2 - 4, r * 2 - 10, 11);
+        ctx.lineWidth = 4 + Math.sin(time * 6);
+        ctx.strokeStyle = "#fff";
+        ctx.stroke();
+        star(ctx, -r + 15, -r + 15, 14);
+        ctx.fillStyle = "#fff";
+        ctx.fill();
+        star(ctx, -r + 15, -r + 15, 11);
+        ctx.fillStyle = "#f0a01c";
+        ctx.fill();
+        text(ctx, String(rush), r - 14, r - 17, 13, rush < 6 ? "#a3123a" : C.night);
+      }
       if (first === i) text(ctx, "⇄", 0, r - 9, 15, "#69194b");
       ctx.restore();
     }
@@ -396,6 +423,14 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       fx.burst(cx(j), cy(j), accent, 12);
       fx.popup(cx(j), cy(j), "+" + points, accent);
     });
+    if (bounty && tiles[bounty - 1] === bounty) {
+      const prize = 20 + 2 * rush, j = bounty - 1;
+      gained += prize;
+      fx.popup(Math.max(85, Math.min(275, cx(j))), cy(j) - size * .4, "STAR! +" + prize, C.gold, true);
+      fx.ring(cx(j), cy(j), C.gold, size);
+      fx.burst(cx(j), cy(j), C.gold, 24, 220);
+      nextBounty();
+    } else if (bounty && --rush <= 0) nextBounty();
     if (gained) { setScore(score += gained); buzz("tap"); }
     else combo = 0;
     if (solved) celebrate(1 + Number(moves <= goalMoves()) + Number(elapsed <= goalTime()));

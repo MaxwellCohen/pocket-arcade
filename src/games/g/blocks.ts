@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Fx, backdrop, bar, block as candy, board as boardFrame, hit, hud, panel, rrect, text, tray, well, type Rect } from "../kit";
+import { C, Fx, backdrop, bar, block as candy, bomb as fuse, board as boardFrame, hit, hud, panel, rrect, text, tray, well, type Rect } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -9,7 +9,7 @@ export const meta: GameMeta = {
   ],
   howTo: [
     "Drag a shape onto the board. Fill a row or column to clear it.",
-    "Clear several lines at once, or keep a streak going, for big points.",
+    "Clear several lines at once for big points. Every 5th streak earns a bomb.",
     "Turn rotates your shapes. Swap deals new ones.",
   ],
   keys: ["1 2 3 pick, arrows move, Space drops", "R turn, S swap", "Drag shapes with the mouse"],
@@ -26,13 +26,15 @@ const N = 8, CELL = 40, BX = 20;
 const FULL = (1 << N) - 1;
 
 /** m[y] holds row y as bits, bit x for column x. */
-type Piece = { m: number[]; w: number; h: number; n: number; c: number };
+type Piece = { m: number[]; w: number; h: number; n: number; c: number; boom?: true };
 
 const SHAPES = ["1", "11", "111", "1111", "11111", "11/11", "111/111", "111/111/111", "10/11", "100/100/111", "110/011", "010/111", "100/111"]
   .map((s, c): Piece => {
     const m = s.split("/").map((row) => [...row].reduce((bits, on, x) => bits | (Number(on) << x), 0));
     return { m, w: s.split("/")[0].length, h: m.length, n: s.replace(/[^1]/g, "").length, c };
   });
+/** Earned with streaks. Goes on any cell, filled or not, and blasts the 3×3 around it. */
+const BOMB: Piece = { m: [1], w: 1, h: 1, n: 1, c: 0, boom: true };
 const WEIGHTS = [0.4, 0.9, 1.1, 1, 0.6, 1.2, 0.7, 0.5, 1.2, 0.7, 1, 1, 1.2];
 const COLORS = ["#ffd84d", "#ff9a3c", "#3defff", "#39c5ff", "#5a8dff", "#ffc23d", "#39e58c", "#ff4d6d", "#ff7ac8", "#8f7bff", "#ff5f4d", "#c471f5", "#4de0c0"];
 
@@ -43,7 +45,7 @@ function turned(p: Piece): Piece {
 }
 
 const fits = (b: number[], p: Piece, x: number, y: number) =>
-  x >= 0 && y >= 0 && x + p.w <= N && y + p.h <= N && p.m.every((row, i) => !(b[y + i] & row << x));
+  x >= 0 && y >= 0 && x + p.w <= N && y + p.h <= N && (p.boom || p.m.every((row, i) => !(b[y + i] & row << x)));
 
 const fitsAnywhere = (b: number[], p: Piece) => {
   for (let i = 0; i < N * N; i++) if (fits(b, p, i % N, i / N | 0)) return true;
@@ -102,6 +104,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   const color = new Int8Array(N * N);
   let hand: (Piece | null)[] = [null, null, null];
   let vanish: { i: number; c: number; t: number }[] = [];
+  let bombs = 0;
   let score = 0, shown = 0, streak = 0, dry = 0, level = 1, linesTotal = 0;
   let turns = D.tools, swaps = D.tools, timeLeft = D.time;
   let ending = 0, message = "", pause = 0, over = false;
@@ -127,6 +130,12 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   function deal() {
     let next = [roll(), roll(), roll()];
     for (let i = 0; i < D.fair && !placeable(board, next); i++) next = [roll(), roll(), roll()];
+    // A bomb still in hand survives the new deal.
+    const kept = hand.some((p) => p?.boom);
+    if (kept || bombs > 0) {
+      if (!kept) bombs--;
+      next[1] = BOMB;
+    }
     hand = next;
     pop = 1;
   }
@@ -182,8 +191,29 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     fx.banner("SWEEP!", C.warn, "−10 seconds");
   }
 
+  function blast(k: number, x: number, y: number) {
+    hand[k] = null;
+    const cx = BX + (x + 0.5) * CELL, cy = BY + (y + 0.5) * CELL, before = gems();
+    let n = 0;
+    for (let j = Math.max(0, y - 1); j <= Math.min(N - 1, y + 1); j++) for (let i = Math.max(0, x - 1); i <= Math.min(N - 1, x + 1); i++) {
+      if (!(board[j] >> i & 1)) continue;
+      n++;
+      vanish.push({ i: j * N + i, c: color[j * N + i], t: 0 });
+      fx.burst(BX + (i + 0.5) * CELL, BY + (j + 0.5) * CELL, tint(color[j * N + i]), 4, 190);
+    }
+    for (let j = Math.max(0, y - 1); j <= Math.min(N - 1, y + 1); j++) board[j] &= ~(7 << x >> 1);
+    const points = n * 10 + (before - gems()) * 25;
+    score += points;
+    fx.impact(cx, cy, C.warn, 1.1);
+    fx.ring(cx, cy, C.gold, CELL * 2);
+    fx.popup(cx, cy - 20, "BOOM! +" + points, C.gold, true);
+    haptic("big");
+    settle();
+  }
+
   function place(k: number, x: number, y: number) {
     const p = hand[k]!;
+    if (p.boom) return blast(k, x, y);
     const result = drop(board, p, x, y);
     for (let i = 0; i < p.h; i++) for (let j = 0; j < p.w; j++) if (p.m[i] >> j & 1) color[(y + i) * N + x + j] = p.c;
     hand[k] = null;
@@ -213,6 +243,10 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
         fx.flash(theme.a);
         fx.banner(lines + " LINES!", C.gold, "+1 Swap");
       } else if (streak >= 2) fx.banner("STREAK ×" + Math.min(8, streak), theme.a);
+      if (streak % 5 === 0) {
+        bombs++;
+        fx.banner("BOMB EARNED!", C.warn, "It comes with your next shapes");
+      }
       if (board.every((row) => !row)) {
         score += 300;
         fx.banner("ALL CLEAR!", C.good, "+300");
@@ -223,6 +257,11 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       if (++dry >= 3) streak = 0;
       haptic("tap");
     }
+    settle();
+  }
+
+  /** After any move: finish the level, or deal again and check that a move is left. */
+  function settle() {
     if (mode === "gems" && !gems()) {
       const bonus = 100 * level;
       score += bonus;
@@ -280,6 +319,12 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   }
 
   function shape(p: Piece, x: number, y: number, s: number, alpha = 1) {
+    if (p.boom) {
+      ctx.globalAlpha = alpha;
+      fuse(ctx, x + s / 2, y + s / 2, s * 0.42, time);
+      ctx.globalAlpha = 1;
+      return;
+    }
     for (let i = 0; i < p.h; i++) for (let j = 0; j < p.w; j++) if (p.m[i] >> j & 1) block(x + j * s, y + i * s, s, p.c, alpha);
   }
 
@@ -302,12 +347,12 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     fx.camera(ctx, 180, height / 2);
     boardFrame(ctx, BX - 7, BY - 7, N * CELL + 14, N * CELL + 14, theme);
     const target = ending || pause ? null : aim();
-    const preview = target?.ok ? drop(board, target.p, target.x, target.y) : null;
+    const preview = target?.ok && !target.p.boom ? drop(board, target.p, target.x, target.y) : null;
     for (let i = 0; i < N * N; i++) {
       const cx = i % N, cy = i / N | 0, x = BX + cx * CELL, y = BY + cy * CELL;
       if (board[cy] >> cx & 1) block(x, y, CELL, ending && mode !== "rush" ? 4 : color[i], ending ? 0.45 : 1);
       else well(ctx, x + 2, y + 2, CELL - 4, CELL - 4);
-      if (preview && (preview.rows >> cy & 1 || preview.cols >> cx & 1)) {
+      if (preview ? preview.rows >> cy & 1 || preview.cols >> cx & 1 : target?.ok && Math.abs(cx - target.x) < 2 && Math.abs(cy - target.y) < 2) {
         rrect(ctx, x + 2, y + 2, CELL - 4, CELL - 4, 7);
         ctx.fillStyle = "#ffffff" + (Math.sin(time * 9) > 0 ? "55" : "3c");
         ctx.fill();
@@ -323,7 +368,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       const x = 20 + k * 109;
       panel(ctx, x, TY, 102, 102, { r: 16, border: k === slot && pointer < 0 ? theme.a : C.line, alpha: 0.8 });
       if (!p || (k === slot && pointer >= 0)) return;
-      const s = Math.min(22, 88 / Math.max(p.w, p.h)) * (1 - pop * 0.4);
+      const s = (p.boom ? 50 : Math.min(22, 88 / Math.max(p.w, p.h))) * (1 - pop * 0.4);
       shape(p, x + 51 - p.w * s / 2, TY + 51 - p.h * s / 2, s, fitsAnywhere(board, p) ? 1 : 0.35);
     });
     toolRects = tray(ctx, 360, TOOLS_Y, theme, [

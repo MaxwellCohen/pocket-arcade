@@ -250,10 +250,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       left: "Level " + wave(),
       center: String(count),
       right: combo.fever > 0 ? "FEVER x2" : mult > 1 ? "SCORE x" + mult : combo.count > 1 ? "PERFECT x" + combo.count : "",
-    });
+    }, 8 - (h / scale - height) / 2);
     if (pr.length) powerRow(c, 180, below + 12, pr);
     if (!count && !lost && ready <= 0) text(c, "TAP TO DROP", 180, height * .43, 22, theme.a, { glow: theme.a, alpha: .6 + Math.sin(time * 5) * .3 });
-    fx.drawOverlay(c, 360, height);
+    c.restore();
+    c.save();
+    c.scale(scale, scale);
+    fx.drawOverlay(c, w / scale, h / scale);
     c.restore();
   }
 

@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Fx, backdrop, bar, hit, hud, panel, rrect, text, tray, type Rect } from "../kit";
+import { C, Fx, backdrop, bar, block as candy, board as boardFrame, hit, hud, panel, rrect, text, tray, well, type Rect } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -87,17 +87,14 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   const scale = Math.min(w / 360, h / 560);
   const height = Math.min(760, h / scale);
   const left = (w - 360 * scale) / 2, top = (h - height * scale) / 2;
+  // the whole canvas in game units: the sky fills it, past the 360-wide stage
+  const sx = -left / scale, sy = -top / scale, sw = w / scale, sh = h / scale;
   const BY = 64 + Math.max(0, (height - 560) * 0.3);
   const TY = BY + N * CELL + 12, TOOLS_Y = Math.min(height - 58, TY + 112 + (height - 560) * 0.25);
   canvas.style.touchAction = "none";
-  ctx.fillStyle = C.bg;
-  ctx.fillRect(0, 0, w, h);
   ctx.save();
   ctx.translate(left, top);
   ctx.scale(scale, scale);
-  ctx.beginPath();
-  ctx.rect(0, 0, 360, height);
-  ctx.clip();
 
   const fx = new Fx();
   let board = new Array<number>(N).fill(0);
@@ -258,20 +255,9 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   const tint = (c: number) => c < 0 ? "#7ef6ff" : skin === 1 ? "#c5d7ea" : skin === 2 ? "#ffcf4a" : COLORS[c];
 
   function block(x: number, y: number, s: number, c: number, alpha = 1) {
-    const g = s * 0.05, r = s * 0.2;
+    const g = s * 0.04;
     ctx.globalAlpha = alpha;
-    rrect(ctx, x + g, y + g, s - g * 2, s - g * 2, r);
-    ctx.fillStyle = c < 0 ? "#27406b" : tint(c);
-    ctx.fill();
-    ctx.globalAlpha = alpha * 0.28;
-    rrect(ctx, x + g, y + s * 0.62, s - g * 2, s * 0.38 - g, r);
-    ctx.fillStyle = "#000";
-    ctx.fill();
-    ctx.globalAlpha = alpha * 0.45;
-    rrect(ctx, x + s * 0.16, y + s * 0.13, s * 0.68, s * 0.16, s * 0.08);
-    ctx.fillStyle = "#fff";
-    ctx.fill();
-    ctx.globalAlpha = alpha;
+    candy(ctx, x + g, y + g, s - g * 2, s - g * 2, c < 0 ? "#3a5590" : tint(c), { r: s * 0.2 });
     if (c < 0) {
       const q = s * (0.27 + Math.sin(time * 4 + x * 0.05 + y * 0.03) * 0.02), mx = x + s / 2, my = y + s / 2;
       ctx.beginPath();
@@ -306,20 +292,21 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   }
 
   function draw() {
-    backdrop(ctx, 360, height, time, theme, { level: mode === "gems" ? level : linesTotal / 10 | 0 });
+    ctx.translate(sx, sy);
+    backdrop(ctx, sw, sh, time, theme, { level: mode === "gems" ? level : linesTotal / 10 | 0 });
+    ctx.translate(-sx, -sy);
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, sy, 360, sh);
+    ctx.clip();
     fx.camera(ctx, 180, height / 2);
-    panel(ctx, BX - 7, BY - 7, N * CELL + 14, N * CELL + 14, { r: 16, fill: "#0a0f22", alpha: 0.9 });
+    boardFrame(ctx, BX - 7, BY - 7, N * CELL + 14, N * CELL + 14, theme);
     const target = ending || pause ? null : aim();
     const preview = target?.ok ? drop(board, target.p, target.x, target.y) : null;
     for (let i = 0; i < N * N; i++) {
       const cx = i % N, cy = i / N | 0, x = BX + cx * CELL, y = BY + cy * CELL;
       if (board[cy] >> cx & 1) block(x, y, CELL, ending && mode !== "rush" ? 4 : color[i], ending ? 0.45 : 1);
-      else {
-        rrect(ctx, x + 2, y + 2, CELL - 4, CELL - 4, 7);
-        ctx.fillStyle = (cx + cy) % 2 ? "#1a2140" : "#161c37";
-        ctx.fill();
-      }
+      else well(ctx, x + 2, y + 2, CELL - 4, CELL - 4);
       if (preview && (preview.rows >> cy & 1 || preview.cols >> cx & 1)) {
         rrect(ctx, x + 2, y + 2, CELL - 4, CELL - 4, 7);
         ctx.fillStyle = "#ffffff" + (Math.sin(time * 9) > 0 ? "55" : "3c");
@@ -351,11 +338,13 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     const secs = Math.ceil(timeLeft);
     hud(ctx, 360, theme, {
       left: mode === "gems" ? "Level " + level + "/" + LEVELS : linesTotal + (linesTotal === 1 ? " line" : " lines"),
-      center: mode === "gems" ? "💎 " + gems() : mode === "rush" ? Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0") : Math.round(shown).toLocaleString("en-US"),
+      center: mode === "gems" ? "◆ " + gems() : mode === "rush" ? Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0") : Math.round(shown).toLocaleString("en-US"),
       right: streak > 1 ? "Streak ×" + Math.min(8, streak) : "",
-    });
-    if (mode === "rush") bar(ctx, 28, 51, 304, timeLeft / D.time, timeLeft < 10 ? C.bad : theme.a, 4);
-    fx.drawOverlay(ctx, 360, height);
+    }, 8 + sy);
+    if (mode === "rush") bar(ctx, 28, 51 + sy, 304, timeLeft / D.time, timeLeft < 10 ? C.bad : theme.a, 4);
+    ctx.translate(sx, sy);
+    fx.drawOverlay(ctx, sw, sh);
+    ctx.translate(-sx, -sy);
   }
 
   // ---------- Loop & input ----------

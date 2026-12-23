@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Combo, Fx, backdrop, bar, hit, hud, rrect, text, tray, type Rect } from "../kit";
+import { C, Combo, Fx, backdrop, bar, block, board as boardFrame, hit, hud, rrect, text, tray, well, type Rect } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -267,6 +267,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (blitz && phase === "player") {
       bar(c, 60, 94, 240, moveT / D.blitz, moveT < 1 ? C.bad : aqua);
     }
+    const edge = N * S / 2 + 6;
+    boardFrame(c, 180 - edge, TOP + N * S / 2 - edge, edge * 2, edge * 2, theme, { r: 24 });
     for (let i = 0; i < N * N; i++) {
       const p = Math.min(1, (time - placed[i]) / .2);
       const r = R + Math.sin(p * Math.PI) * 2;
@@ -274,16 +276,16 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       const ink = board[i] === 1 ? aqua : pink;
       c.save();
       c.translate(x(i), y(i));
-      rrect(c, -r, -r, 2 * r, 2 * r, 17 * F);
-      c.fillStyle = hitCell ? ink + "42" : C.panel;
-      c.globalAlpha = hitCell ? 1 : .92;
-      c.fill();
-      c.globalAlpha = 1;
-      c.lineWidth = 2;
-      c.strokeStyle = i === cursor && phase === "player" ? "#fff" : hitCell ? ink :
-        i === locked && !board[i] ? hues[2] :
-        selected >= 0 && board[i] === (selected === 1 ? -1 : 0) ? hues[selected] + "96" : C.line;
-      c.stroke();
+      if (hitCell) block(c, -r, -r, 2 * r, 2 * r, ink, { r: 17 * F });
+      else well(c, -r, -r, 2 * r, 2 * r, 17 * F);
+      const ring = i === cursor && phase === "player" ? "#ffffff" : i === locked && !board[i] ? hues[2] :
+        selected >= 0 && board[i] === (selected === 1 ? -1 : 0) ? hues[selected] + "96" : "";
+      if (ring) {
+        rrect(c, -r, -r, 2 * r, 2 * r, 17 * F);
+        c.lineWidth = 2.5;
+        c.strokeStyle = ring;
+        c.stroke();
+      }
       if (i === locked && !board[i]) text(c, "▣", 0, 0, 30 * F, hues[2]);
       if (i === shattered && shatterAge < .42) {
         c.save();
@@ -295,7 +297,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         }
         c.restore();
       }
-      if (board[i]) drawMark(i, p, hitCell, board[i] === 1 && mark ? mark : ink);
+      if (board[i]) drawMark(i, p, hitCell, hitCell ? C.night : board[i] === 1 && mark ? mark : ink);
       c.restore();
     }
     if (line && done) {
@@ -328,7 +330,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       left: "Round " + round,
       center: "Wins " + wins + " / " + WINS,
       lives: { n: D.losses - losses, max: D.losses },
-    });
+    }, 8 - top / scale);
     trayRects = tray(c, 360, TRAY_Y, theme, cards.map((name, j) => ({
       icon: icons[j],
       label: name,
@@ -336,7 +338,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       active: selected === j,
       disabled: !cardOk(j) && selected !== j,
     })));
-    fx.drawOverlay(c, 360, 540);
+    c.restore();
+    c.save();
+    c.scale(scale, scale);
+    fx.drawOverlay(c, w / scale, h / scale);
     c.restore();
   }
 

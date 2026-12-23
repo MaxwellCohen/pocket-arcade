@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Fx, backdrop, hud, powerRow, text } from "../kit";
+import { C, Fx, backdrop, ball, hud, powerRow, text } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -24,16 +24,13 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   const scale = Math.min(w / 360, h / 480);
   const height = Math.min(780, h / scale);
   const left = (w - 360 * scale) / 2, top = (h - height * scale) / 2;
+  // the whole canvas in game units: the sky fills it, past the 360-wide stage
+  const sx = -left / scale, sy = -top / scale, sw = w / scale, sh = h / scale;
   const mid = height / 2;
   canvas.style.touchAction = "none";
-  ctx.fillStyle = C.bg;
-  ctx.fillRect(0, 0, w, h);
   ctx.save();
   ctx.translate(left, top);
   ctx.scale(scale, scale);
-  ctx.beginPath();
-  ctx.rect(0, 0, 360, height);
-  ctx.clip();
 
   const fx = new Fx();
   let frame = 0, last = performance.now(), time = 0, spark = -1;
@@ -108,14 +105,6 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   const colors = ["#ff568e", "#5ed5ff", "#a78cff", "#44ebbc", "#ff935e",
     "#ffcb35", "#48caff", "#ff625e", "#ff619f", ...types.slice(0, 4).map(k => boosts[k][2])];
   const symbols = ["★", "❄", "✹", "♥", ...types.slice(0, 4).map(k => boosts[k][1])];
-  const paints = colors.map(color => {
-    const g = ctx.createRadialGradient(-11, -14, 0, 0, 0, 34);
-    g.addColorStop(0, "#ffffff");
-    g.addColorStop(.35, color);
-    g.addColorStop(.8, color);
-    g.addColorStop(1, color + "86");
-    return g;
-  });
   const balloons: Balloon[] = [];
   let lives = classic ? D.lives : 0, chain = 0, previous = -1, keyboard = false, lane = 2;
   let nextPower = 2 * D.power / 15, powerIndex = Math.floor(rand() * 4), pointer = -1, lastX = 0, lastY = 0;
@@ -196,12 +185,21 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
         }
       } else if (classic) fx.danger = lives === 1 ? 1 : 0;
     }
-    backdrop(ctx, 360, height, time, theme, { level: wave, pulse });
+    ctx.translate(sx, sy);
+    backdrop(ctx, sw, sh, time, theme, { level: wave, pulse });
+    ctx.translate(-sx, -sy);
     if (fever > 0) {
       ctx.fillStyle = "#ff568e24";
-      ctx.fillRect(0, 0, 360, height);
+      ctx.fillRect(sx, sy, sw, sh);
+    }
+    if (active.ice || active.wind) {
+      ctx.fillStyle = active.ice ? "#4cbcff38" : "#8fffd218";
+      ctx.fillRect(sx, sy, sw, sh);
     }
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, sy, 360, sh);
+    ctx.clip();
     fx.camera(ctx, 180, mid);
     arcs(dt);
     draw();
@@ -215,7 +213,9 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       lives: classic ? { n: lives, max: D.lives } : undefined,
     });
     meters();
-    fx.drawOverlay(ctx, 360, height);
+    ctx.translate(sx, sy);
+    fx.drawOverlay(ctx, sw, sh);
+    ctx.translate(-sx, -sy);
     if (ending && (delay -= real) <= 0) {
       gameOver(ending);
       return;
@@ -351,13 +351,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     ctx.scale(1, 1.18);
     if (color >= 5) aura(0, 0, colors[color], 30);
     if (active.chain || active.multi) aura(0, 0, active.chain ? boosts.chain[2] : boosts.multi[2], 32);
-    dot(0, 0, 30, paints[color]);
-    ctx.strokeStyle = "#ffffff70";
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(-14, -14, 3, 8, .7, 0, tau);
-    ctx.fillStyle = "#ffffffbd";
-    ctx.fill();
+    ball(ctx, 0, 0, 30, colors[color]);
     if (color >= 5) {
       dot(1, 3, 15, "#22164799");
       text(ctx, symbols[color - 5], 1, 4, 21);
@@ -371,10 +365,8 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       ctx.fillRect(lane * 72, 0, 72, height);
     }
     for (const b of balloons) balloon(b.x, b.y, b.r, b.color, b.phase);
-    if (active.ice || active.wind) {
-      ctx.fillStyle = active.ice ? "#4cbcff38" : "#8fffd218";
-      ctx.fillRect(0, 0, 360, height);
-      if (active.wind) for (let i = 0; i < 12; i++) {
+    if (active.wind) {
+      for (let i = 0; i < 12; i++) {
         text(ctx, "≈", (i * 101 + time * 30) % 360, i * height / 12, 23, "#91fff698");
       }
     }

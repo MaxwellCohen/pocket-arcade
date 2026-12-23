@@ -28,6 +28,10 @@ export const C = {
   info: "#3defff",
   gold: "#ffc94d",
   violet: "#8f7bff",
+  /** Text and symbols on bright surfaces. */
+  night: "#120d2e",
+  /** Neutral block: an idle key, an unlit lamp. */
+  slate: "#2f3672",
   pink: "#ff5fd2",
 } as const;
 
@@ -46,6 +50,8 @@ export interface TextOpts {
   weight?: number;
   /** Soft glow in this color (uses shadowBlur once; fine for a few labels). */
   glow?: string;
+  /** Dark outline, so text stays readable over busy art. */
+  outline?: boolean;
   alpha?: number;
 }
 
@@ -67,6 +73,13 @@ export function text(
     ctx.shadowColor = o.glow;
     ctx.shadowBlur = size * 0.6;
   }
+  if (o.outline) {
+    ctx.lineJoin = "round";
+    ctx.lineWidth = size * 0.24;
+    ctx.strokeStyle = "#0a0b20d9";
+    ctx.strokeText(str, x, y);
+    ctx.shadowBlur = 0;
+  }
   ctx.fillText(str, x, y);
   ctx.shadowBlur = 0;
   ctx.globalAlpha = 1;
@@ -80,6 +93,72 @@ export function accent(ctx: CanvasRenderingContext2D, theme: Theme, x0: number, 
   return g;
 }
 
+// ---------- Color ----------
+
+const shades = new Map<string, string>();
+
+const channels = (hex: string) => {
+  const full = hex.length < 6 ? [...hex.slice(1)].map((c) => c + c).join("") : hex.slice(1);
+  return [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16));
+};
+
+/** Mix a hex color toward white (k > 0) or toward night indigo (k < 0). Drops any alpha. */
+export function shade(hex: string, k: number) {
+  const key = hex + k;
+  let out = shades.get(key);
+  if (!out) {
+    const end = k > 0 ? [255, 255, 255] : [16, 10, 48];
+    out = "#" + channels(hex).map((v, i) => Math.round(v + (end[i] - v) * Math.abs(k)).toString(16).padStart(2, "0")).join("");
+    if (shades.size > 600) shades.clear();
+    shades.set(key, out);
+  }
+  return out;
+}
+
+/** Hex color from hue (degrees), saturation and lightness (0..100), for shade() and the materials. */
+export function hsl(h: number, s: number, l: number) {
+  const a = (s / 100) * Math.min(l, 100 - l) / 100;
+  return "#" + [0, 8, 4].map((n) => {
+    const k = (((n + h / 30) % 12) + 12) % 12;
+    return Math.round(255 * (l / 100 - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, "0");
+  }).join("");
+}
+
+const hues = new Map<string, number>();
+
+function hue(hex: string) {
+  let out = hues.get(hex);
+  if (out === undefined) {
+    const [r, g, b] = channels(hex);
+    const top = Math.max(r, g, b), d = top - Math.min(r, g, b) || 1;
+    out = 60 * (top === r ? (g - b) / d : top === g ? 2 + (b - r) / d : 4 + (r - g) / d);
+    hues.set(hex, out);
+  }
+  return out;
+}
+
+/** Rotate hue `from` a fraction k of the short way round toward `to`. */
+const toward = (from: number, to: number, k: number) => from + ((((to - from) % 360) + 540) % 360 - 180) * k;
+
+const paints = new WeakMap<CanvasRenderingContext2D, Map<string, CanvasGradient>>();
+
+/** Gradients are built once per context and key; draw them at a translated origin. */
+function paint(ctx: CanvasRenderingContext2D, key: string, make: () => CanvasGradient) {
+  let known = paints.get(ctx);
+  if (!known) paints.set(ctx, known = new Map());
+  let g = known.get(key);
+  if (!g) {
+    if (known.size > 500) known.clear();
+    known.set(key, g = make());
+  }
+  return g;
+}
+
+function stops(g: CanvasGradient, ...list: [number, string][]) {
+  for (const [at, color] of list) g.addColorStop(at, color);
+  return g;
+}
+
 // ---------- Surfaces ----------
 
 export function rrect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
@@ -87,7 +166,7 @@ export function rrect(ctx: CanvasRenderingContext2D, x: number, y: number, w: nu
   ctx.roundRect(x, y, w, h, Math.min(r, w / 2, h / 2));
 }
 
-/** Standard card/panel: dark surface, hairline border. */
+/** Standard card/panel: glassy night surface, light top edge, hairline border. */
 export function panel(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -96,14 +175,289 @@ export function panel(
   h: number,
   o: { r?: number; fill?: string | CanvasGradient; border?: string; alpha?: number } = {},
 ) {
-  rrect(ctx, x, y, w, h, o.r ?? 14);
-  ctx.globalAlpha = o.alpha ?? 0.92;
-  ctx.fillStyle = o.fill ?? C.panel;
+  const tall = Math.round(h);
+  ctx.save();
+  ctx.translate(x, y);
+  rrect(ctx, 0, 0, w, h, o.r ?? 14);
+  ctx.globalAlpha *= o.alpha ?? 0.92;
+  ctx.fillStyle = o.fill ?? paint(ctx, "panel" + tall, () =>
+    stops(ctx.createLinearGradient(0, 0, 0, tall), [0, "#2b3160"], [1, "#171a3a"]));
   ctx.fill();
-  ctx.globalAlpha = 1;
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = o.border ?? C.line;
+  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = o.border ?? paint(ctx, "edge" + tall, () =>
+    stops(ctx.createLinearGradient(0, 0, 0, tall), [0, "#ffffff40"], [0.6, "#ffffff14"]));
   ctx.stroke();
+  ctx.restore();
+}
+
+/** The tray a grid sits in: dark, inset, ringed in the game's colors. */
+export function board(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  theme: Theme,
+  o: { r?: number; border?: string } = {},
+) {
+  const r = o.r ?? 18;
+  rrect(ctx, x - 1, y + 5, w + 2, h, r);
+  ctx.fillStyle = "#05061866";
+  ctx.fill();
+  rrect(ctx, x, y, w, h, r);
+  ctx.fillStyle = "#0c0f29";
+  ctx.fill();
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = o.border ?? accent(ctx, theme, x, x + w);
+  ctx.stroke();
+}
+
+/** An empty slot in a board: sunk in, with light catching the bottom edge. */
+export function well(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r = 8) {
+  rrect(ctx, x, y + 1.5, w, h, r);
+  ctx.fillStyle = "#ffffff12";
+  ctx.fill();
+  rrect(ctx, x, y, w, h, r);
+  ctx.fillStyle = "#1a1f45";
+  ctx.fill();
+  rrect(ctx, x, y + 2, w, h - 2, r);
+  ctx.fillStyle = "#202654";
+  ctx.fill();
+}
+
+/**
+ * The candy block every tile, brick, paddle, platform and key is made of: a lit
+ * face on a darker lip, with a gloss line. Fills exactly x, y, w, h.
+ */
+export function block(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  color: string,
+  o: { r?: number; lip?: number; gloss?: number } = {},
+) {
+  const r = Math.min(o.r ?? 8, w / 2, h / 2);
+  const lip = o.lip ?? Math.min(5, h * 0.12);
+  const face = Math.max(1, Math.round(h - lip));
+  rrect(ctx, x, y, w, h, r);
+  ctx.fillStyle = shade(color, -0.5);
+  ctx.fill();
+  ctx.translate(x, y);
+  rrect(ctx, 0, 0, w, h - lip, r);
+  ctx.fillStyle = paint(ctx, `block${color}${face}`, () =>
+    stops(ctx.createLinearGradient(0, 0, 0, face), [0, shade(color, 0.34)], [0.45, color], [1, shade(color, -0.16)]));
+  ctx.fill();
+  const edge = Math.max(1.5, Math.min(w, h) * 0.07);
+  // A shrinking block gets narrower than its own highlight's margins.
+  rrect(ctx, r * 0.55 + 1, edge, Math.max(0, w - r * 1.1 - 2), Math.max(1.5, h * 0.13), h);
+  ctx.fillStyle = `rgb(255 255 255 / ${o.gloss ?? 0.42})`;
+  ctx.fill();
+  ctx.translate(-x, -y);
+}
+
+// ---------- Round things ----------
+
+/** Soft light around something; `color` is a 6-digit hex. */
+export function glow(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, alpha = 0.55) {
+  const g = paint(ctx, "glow" + color, () =>
+    stops(ctx.createRadialGradient(0, 0, 0, 0, 0, 1), [0, shade(color, 0)], [0.35, shade(color, 0) + "80"], [1, shade(color, 0) + "00"]));
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(r, r);
+  ctx.globalAlpha *= alpha;
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, 1, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Contact shadow on the ground. */
+export function shadow(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry = rx * 0.3) {
+  ctx.fillStyle = "#05061855";
+  ctx.beginPath();
+  ctx.ellipse(x, y, rx, ry, 0, 0, TAU);
+  ctx.fill();
+}
+
+/** Glossy sphere (ellipse with ry): balls, bubbles, bodies, bombs. */
+export function ball(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, ry = r) {
+  if (r <= 0 || ry <= 0) return;
+  const g = paint(ctx, "ball" + color, () =>
+    stops(ctx.createRadialGradient(-0.32, -0.42, 0.05, 0, 0, 1.05), [0, shade(color, 0.5)], [0.45, color], [1, shade(color, -0.42)]));
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(r, ry);
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, 1, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = "#ffffff8c";
+  ctx.beginPath();
+  ctx.ellipse(-0.34, -0.5, 0.3, 0.17, -0.5, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Star path, ready to fill or stroke. */
+export function star(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, turn = 0) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = turn - Math.PI / 2 + i * TAU / 10, d = i % 2 ? r * 0.48 : r;
+    ctx.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d);
+  }
+  ctx.closePath();
+}
+
+/** The one coin. Spins with t; `color` defaults to gold. */
+export function coin(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, t: number, color: string = C.gold) {
+  glow(ctx, x, y, r * 1.9, color, 0.4);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(0.5 + 0.5 * Math.abs(Math.cos(t * 2.4)), 1);
+  ctx.beginPath();
+  ctx.arc(0, r * 0.12, r, 0, TAU);
+  ctx.fillStyle = shade(color, -0.5);
+  ctx.fill();
+  ball(ctx, 0, 0, r, color);
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 0.72, 0, TAU);
+  ctx.lineWidth = r * 0.13;
+  ctx.strokeStyle = shade(color, -0.28);
+  ctx.stroke();
+  star(ctx, 0, 0, r * 0.52);
+  ctx.fillStyle = shade(color, 0.75);
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Laser bolt centered on x, y, along `angle` (default straight up). */
+export function bolt(ctx: CanvasRenderingContext2D, x: number, y: number, len: number, color: string, angle = 0, wide = 4) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  ctx.globalAlpha *= 0.35;
+  rrect(ctx, -wide, -len / 2 - wide / 2, wide * 2, len + wide, wide);
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.globalAlpha /= 0.35;
+  rrect(ctx, -wide / 2, -len / 2, wide, len, wide / 2);
+  ctx.fill();
+  rrect(ctx, -wide / 4, -len / 2 + 1, wide / 2, len * 0.7, wide / 4);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  ctx.restore();
+}
+
+/** The one bomb: dark ball in a red rim, fuse spitting sparks. */
+export function bomb(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, t: number) {
+  const spark = 0.5 + 0.5 * Math.sin(t * 15);
+  glow(ctx, x, y, r * (1.6 + spark * 0.2), C.bad, 0.6);
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(r, r);
+  ctx.lineCap = "round";
+  ctx.lineWidth = 0.17;
+  ctx.strokeStyle = "#d9b48c";
+  ctx.beginPath();
+  ctx.moveTo(0.35, -0.85);
+  ctx.quadraticCurveTo(0.5, -1.25, 0.85, -1.2);
+  ctx.stroke();
+  ball(ctx, 0, 0, 1, "#373a68");
+  ctx.lineWidth = 0.12;
+  ctx.strokeStyle = C.bad;
+  ctx.beginPath();
+  ctx.arc(0, 0, 0.96, 0, TAU);
+  ctx.stroke();
+  star(ctx, 0.88, -1.2, 0.26 + spark * 0.16, t * 5);
+  ctx.fillStyle = "#ffd98a";
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * The player's ship, nose up, centered on 0, 0 (32 wide, 33 tall plus flame).
+ * `skin` picks the hull; `canopy` recolours the cockpit while a power is on.
+ */
+export function ship(ctx: CanvasRenderingContext2D, skin: number, flame: number, canopy?: string) {
+  const [hull, fin, jet, glass] = skin === 1
+    ? ["#c3d1e2", "#8ea4be", "#cfe4ff", "#3e5674"]
+    : skin === 2 ? ["#f5bd3d", "#a86e14", "#ffd98a", "#7a4f10"] : ["#4fd4ff", "#ff688d", "#ffb95b", "#24408f"];
+  glow(ctx, 0, 13 + flame * 0.4, 9 + flame * 0.35, jet, 0.6);
+  rrect(ctx, -4, 7, 8, flame, 4);
+  ctx.fillStyle = jet;
+  ctx.fill();
+  rrect(ctx, -2, 7, 4, flame * 0.65, 2);
+  ctx.fillStyle = "#ffffff";
+  ctx.fill();
+  block(ctx, -14, 2, 5, 13, fin, { r: 2.5 });
+  block(ctx, 9, 2, 5, 13, fin, { r: 2.5 });
+  const half = (side: number) => {
+    ctx.beginPath();
+    ctx.moveTo(0, -20);
+    ctx.quadraticCurveTo(side * 5, -6, side * 16, 13);
+    ctx.lineTo(0, 8);
+  };
+  half(-1);
+  ctx.fillStyle = shade(hull, 0.45);
+  ctx.fill();
+  half(1);
+  ctx.fillStyle = shade(hull, -0.12);
+  ctx.fill();
+  ball(ctx, 0, -2, 3.6, canopy ?? glass, 7);
+}
+
+/** Fruit, in catch order: apple, orange, pear, strawberry, grapes. */
+export function fruit(ctx: CanvasRenderingContext2D, kind: number, x: number, y: number, r: number) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(r, r);
+  if (kind === 0) {
+    ball(ctx, -0.3, 0.1, 0.68, "#ff3f63", 0.84);
+    ball(ctx, 0.3, 0.1, 0.68, "#ff3f63", 0.84);
+    ball(ctx, 0, 0.14, 0.74, "#ff3f63", 0.8);
+  } else if (kind === 1) {
+    ball(ctx, 0, 0.08, 0.9, "#ff9a2e");
+  } else if (kind === 2) {
+    ball(ctx, 0, -0.22, 0.52, "#a5e34d", 0.64);
+    ball(ctx, 0, 0.32, 0.78, "#a5e34d", 0.66);
+  } else if (kind === 3) {
+    ctx.beginPath();
+    ctx.moveTo(0, 1);
+    ctx.bezierCurveTo(-0.6, 0.75, -1.15, -0.1, -0.75, -0.5);
+    ctx.quadraticCurveTo(0, -0.85, 0.75, -0.5);
+    ctx.bezierCurveTo(1.15, -0.1, 0.6, 0.75, 0, 1);
+    ctx.fillStyle = paint(ctx, "berry", () =>
+      stops(ctx.createRadialGradient(-0.3, -0.35, 0.05, 0, 0, 1.1), [0, "#ff9db0"], [0.4, "#ff4767"], [1, "#a01d4d"]));
+    ctx.fill();
+    ctx.fillStyle = "#ffe9a0";
+    for (const [sx, sy] of [[-0.45, -0.15], [0, -0.25], [0.45, -0.15], [-0.25, 0.2], [0.25, 0.2], [0, 0.55]]) {
+      ctx.beginPath();
+      ctx.ellipse(sx, sy, 0.055, 0.095, 0, 0, TAU);
+      ctx.fill();
+    }
+  } else {
+    for (const [sx, sy] of [[-0.55, -0.3], [0.55, -0.3], [0, -0.35], [-0.3, 0.15], [0.3, 0.15], [0, 0.62]]) ball(ctx, sx, sy, 0.37, "#a06bff");
+  }
+  ctx.lineCap = "round";
+  ctx.lineWidth = 0.13;
+  ctx.strokeStyle = "#7a4a35";
+  ctx.beginPath();
+  ctx.moveTo(0, -0.58);
+  ctx.quadraticCurveTo(0.02, -0.85, 0.14, -0.98);
+  ctx.stroke();
+  ctx.fillStyle = "#4fe07c";
+  ctx.beginPath();
+  ctx.ellipse(0.4, -0.78, 0.32, 0.15, -0.35, 0, TAU);
+  ctx.fill();
+  if (kind === 3) {
+    ctx.beginPath();
+    ctx.ellipse(-0.35, -0.62, 0.32, 0.14, 0.4, 0, TAU);
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 /** Filled accent pill (the "primary" look: Tap to start, active states). */
@@ -118,13 +472,17 @@ export function pill(
   rrect(ctx, x, y, w, h, h / 2);
   ctx.fillStyle = fill;
   ctx.fill();
+  rrect(ctx, x + h * 0.35, y + h * 0.1, w - h * 0.7, h * 0.2, h);
+  ctx.fillStyle = "#ffffff4d";
+  ctx.fill();
 }
 
 // ---------- Background ----------
 
 /**
- * Shared backdrop: deep vertical gradient, accent haze, slow drifting stars.
- * `level` shifts the haze hue a little so progress reads.
+ * Shared backdrop: one night sky for the whole arcade. Each game tints it with
+ * its own hue, pulled toward indigo so warm themes stay clean instead of brown.
+ * Twinkling stars drift down; `level` nudges them so progress reads.
  */
 export function backdrop(
   ctx: CanvasRenderingContext2D,
@@ -134,31 +492,49 @@ export function backdrop(
   theme: Theme,
   o: { level?: number; pulse?: number; stars?: boolean } = {},
 ) {
-  const g = ctx.createLinearGradient(0, 0, 0, h);
-  g.addColorStop(0, "#141833");
-  g.addColorStop(1, C.bgDeep);
-  ctx.fillStyle = g;
+  const key = `${theme.a}${theme.b}${w}x${h}`;
+  const reach = Math.max(w, h);
+  ctx.fillStyle = paint(ctx, "sky" + key, () => {
+    const base = toward(hue(theme.a), 252, 0.74);
+    return stops(ctx.createLinearGradient(0, 0, 0, h),
+      [0, `hsl(${base} 58% 23%)`], [0.55, `hsl(${base - 6} 60% 14%)`], [1, `hsl(${base - 10} 62% 8%)`]);
+  });
   ctx.fillRect(0, 0, w, h);
-  const hz = ctx.createRadialGradient(w * 0.5, h * 0.12, 0, w * 0.5, h * 0.12, Math.max(w, h) * 0.8);
-  hz.addColorStop(0, theme.a + "33");
-  hz.addColorStop(1, theme.a + "00");
-  ctx.globalAlpha = 0.7 + (o.pulse ?? 0) * 0.3;
-  ctx.fillStyle = hz;
+  ctx.globalAlpha = 0.75 + (o.pulse ?? 0) * 0.25;
+  ctx.fillStyle = paint(ctx, "halo" + key, () => {
+    const tint = toward(hue(theme.a), 252, 0.45);
+    return stops(ctx.createRadialGradient(w / 2, h * 0.08, 0, w / 2, h * 0.08, reach * 0.62),
+      [0, `hsl(${tint} 85% 62% / .38)`], [1, `hsl(${tint} 85% 62% / 0)`]);
+  });
   ctx.fillRect(0, 0, w, h);
-  const hz2 = ctx.createRadialGradient(w, h, 0, w, h, Math.max(w, h) * 0.7);
-  hz2.addColorStop(0, theme.b + "26");
-  hz2.addColorStop(1, theme.b + "00");
-  ctx.fillStyle = hz2;
+  ctx.fillStyle = paint(ctx, "floor" + key, () => {
+    const tint = toward(hue(theme.b), 256, 0.66);
+    return stops(ctx.createRadialGradient(w / 2, h * 1.12, 0, w / 2, h * 1.12, reach * 0.55),
+      [0, `hsl(${tint} 85% 58% / .4)`], [1, `hsl(${tint} 85% 58% / 0)`]);
+  });
   ctx.fillRect(0, 0, w, h);
   ctx.globalAlpha = 1;
   if (o.stars === false) return;
   const lvl = o.level ?? 0;
   for (let i = 1; i <= 40; i++) {
-    const sx = (i * 97.3 + lvl * 13) % w;
-    const sy = (i * 151.7 + t * (4 + (i % 5) * 2)) % h;
-    ctx.globalAlpha = 0.25 + (i % 4) * 0.12;
-    ctx.fillStyle = i % 7 ? "#ffffff" : theme.a;
-    ctx.fillRect(sx, sy, i % 3 ? 1.2 : 2, i % 3 ? 1.2 : 2);
+    const x = (i * 97.3 + lvl * 13) % w;
+    const y = (i * 151.7 + t * (4 + (i % 5) * 2)) % h;
+    const lit = 0.3 + (i % 4) * 0.12 + 0.16 * Math.sin(t * 1.6 + i * 2.4);
+    ctx.globalAlpha = lit;
+    ctx.fillStyle = i % 5 ? "#ffffff" : theme.a;
+    if (i % 8 === 0) {
+      const s = 3 + lit * 3;
+      ctx.beginPath();
+      ctx.moveTo(x, y - s);
+      ctx.quadraticCurveTo(x, y, x + s, y);
+      ctx.quadraticCurveTo(x, y, x, y + s);
+      ctx.quadraticCurveTo(x, y, x - s, y);
+      ctx.quadraticCurveTo(x, y, x, y - s);
+      ctx.fill();
+    } else {
+      const s = i % 3 ? 1.3 : 2;
+      ctx.fillRect(x, y, s, s);
+    }
   }
   ctx.globalAlpha = 1;
 }
@@ -182,12 +558,31 @@ export function hud(
 ) {
   const x = 8;
   const w = width - 16;
-  panel(ctx, x, y, w, HUD_H, { r: HUD_H / 2, alpha: 0.85 });
+  panel(ctx, x, y, w, HUD_H, { r: HUD_H / 2, alpha: 0.95 });
   const cy = y + HUD_H / 2 + 1;
-  if (slots.left) text(ctx, slots.left, x + 16, cy, 14, theme.a, { align: "left" });
-  if (slots.center) text(ctx, slots.center, width / 2, cy, 17, C.ink);
-  if (slots.lives) hearts(ctx, x + w - 14, cy, slots.lives.n, slots.lives.max, "right");
-  else if (slots.right) text(ctx, slots.right, x + w - 16, cy, 14, C.ink, { align: "right" });
+  let from = x + 14, to = x + w - 14;
+  if (slots.left) {
+    font(ctx, 13);
+    const chip = ctx.measureText(slots.left).width + 24;
+    pill(ctx, x + 6, y + 6, chip, HUD_H - 12, accent(ctx, theme, x + 6, x + 6 + chip));
+    text(ctx, slots.left, x + 18, cy, 13, C.night, { align: "left" });
+    from = x + 6 + chip;
+  }
+  if (slots.lives) {
+    hearts(ctx, x + w - 14, cy, slots.lives.n, slots.lives.max, "right");
+    to -= slots.lives.max * 17;
+  } else if (slots.right) {
+    text(ctx, slots.right, x + w - 16, cy, 14, C.ink, { align: "right" });
+    to -= ctx.measureText(slots.right).width;
+  }
+  if (slots.center) {
+    font(ctx, 17);
+    const need = ctx.measureText(slots.center).width;
+    const centered = Math.min(width / 2 - from, to - width / 2) * 2 - 12;
+    // Stay centered while it fits; otherwise use the middle of the free space.
+    const mid = need <= centered ? width / 2 : (from + to) / 2;
+    text(ctx, slots.center, mid, cy, Math.min(17, 17 * (to - from - 12) / need), C.ink);
+  }
   return y + HUD_H + 8;
 }
 
@@ -212,6 +607,11 @@ export function hearts(
     ctx.bezierCurveTo(cx + s * 0.7, y - s * 1.1, cx + s * 1.4, y - s * 0.1, cx, y + s * 0.9);
     ctx.fillStyle = i < n ? C.bad : "#ffffff22";
     ctx.fill();
+    if (i >= n) continue;
+    ctx.beginPath();
+    ctx.ellipse(cx - s * 0.42, y - s * 0.42, s * 0.24, s * 0.15, -0.6, 0, TAU);
+    ctx.fillStyle = "#ffffffb0";
+    ctx.fill();
   }
 }
 
@@ -233,6 +633,11 @@ export function bar(
     rrect(ctx, x, y, Math.max(h, w * f), h, h / 2);
     ctx.fillStyle = fill;
     ctx.fill();
+    if (h >= 6 && w * f > h) {
+      rrect(ctx, x + h * 0.4, y + h * 0.18, w * f - h * 0.8, h * 0.24, h);
+      ctx.fillStyle = "#ffffff66";
+      ctx.fill();
+    }
   }
 }
 
@@ -271,24 +676,14 @@ export function powerRow(ctx: CanvasRenderingContext2D, cx: number, y: number, i
 
 /** Glowing collectible power-up orb in the world. */
 export function powerOrb(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, icon: string, color: string, t: number) {
-  const pulse = 1 + Math.sin(t * 6) * 0.08;
-  ctx.globalCompositeOperation = "lighter";
-  const g = ctx.createRadialGradient(x, y, 0, x, y, r * 2 * pulse);
-  g.addColorStop(0, color + "88");
-  g.addColorStop(1, color + "00");
-  ctx.fillStyle = g;
+  const pulse = r * (1 + Math.sin(t * 6) * 0.06);
+  glow(ctx, x, y, pulse * 2, color, 0.6);
+  ball(ctx, x, y, pulse, color);
   ctx.beginPath();
-  ctx.arc(x, y, r * 2 * pulse, 0, TAU);
+  ctx.arc(x, y, pulse * 0.76, 0, TAU);
+  ctx.fillStyle = "#14163a";
   ctx.fill();
-  ctx.globalCompositeOperation = "source-over";
-  ctx.beginPath();
-  ctx.arc(x, y, r * pulse, 0, TAU);
-  ctx.fillStyle = C.panel;
-  ctx.fill();
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = color;
-  ctx.stroke();
-  text(ctx, icon, x, y + 1, r * 1.05, color);
+  if (icon) text(ctx, icon, x, y + r * 0.05, r * 0.95, shade(color, 0.25));
 }
 
 // ---------- Buttons & trays ----------
@@ -323,11 +718,13 @@ export function tray(ctx: CanvasRenderingContext2D, width: number, y: number, th
   return buttons.map((b, i) => {
     const r = { x: pad + i * (bw + gap), y, w: bw, h: bh };
     const col = b.color ?? theme.a;
-    ctx.globalAlpha = b.disabled ? 0.4 : 1;
-    panel(ctx, r.x, r.y, r.w, r.h, { r: 12, fill: b.active ? C.panelHi : C.panel, border: b.active ? col : C.line });
-    text(ctx, b.icon, r.x + r.w / 2 - (b.count !== undefined ? 9 : 0), r.y + 18, 15, col);
-    if (b.count !== undefined) text(ctx, String(b.count), r.x + r.w / 2 + 10, r.y + 18, 13, C.ink);
-    text(ctx, b.label, r.x + r.w / 2, r.y + 37, 11, C.muted, { weight: 700 });
+    const alpha = b.disabled ? 0.42 : 1;
+    const ink = b.active ? C.night : col;
+    ctx.globalAlpha = alpha;
+    block(ctx, r.x, r.y, r.w, r.h, b.active ? col : C.slate, { r: 14, lip: 4, gloss: b.active ? 0.42 : 0.16 });
+    text(ctx, b.icon, r.x + r.w / 2 - (b.count !== undefined ? 9 : 0), r.y + 18, 16, ink, { alpha });
+    if (b.count !== undefined) text(ctx, String(b.count), r.x + r.w / 2 + 11, r.y + 18, 13, b.active ? ink : C.ink, { alpha });
+    text(ctx, b.label, r.x + r.w / 2, r.y + 35, 11, b.active ? ink : "#c9cdec", { weight: 700, alpha });
     ctx.globalAlpha = 1;
     return r;
   });
@@ -343,12 +740,9 @@ export function actionButton(
   color: string,
   count?: number,
 ): Rect {
+  block(ctx, cx - r, cy - r, r * 2, r * 2, C.slate, { r, lip: 4, gloss: 0 });
   ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, TAU);
-  ctx.fillStyle = C.panel;
-  ctx.globalAlpha = 0.9;
-  ctx.fill();
-  ctx.globalAlpha = 1;
+  ctx.arc(cx, cy - 2, r - 3, 0, TAU);
   ctx.lineWidth = 2.5;
   ctx.strokeStyle = color;
   ctx.stroke();
@@ -576,9 +970,10 @@ export class Fx {
         ctx.strokeStyle = c;
         ctx.stroke();
       } else {
-        const s = this.size[i] * (k === 3 ? 1 : a + 0.3);
         ctx.fillStyle = c;
-        ctx.fillRect(this.px[i] - s / 2, this.py[i] - s / 2, s, s);
+        ctx.beginPath();
+        ctx.arc(this.px[i], this.py[i], this.size[i] * (k === 3 ? 0.65 : (a + 0.3) * 0.6), 0, TAU);
+        ctx.fill();
       }
     }
     ctx.globalAlpha = 1;
@@ -586,7 +981,7 @@ export class Fx {
     for (const p of this.pops) {
       const a = 1 - p.t / 0.9;
       const sc = p.t < 0.12 ? 0.6 + (p.t / 0.12) * 0.6 : 1.2 - Math.min(0.2, (p.t - 0.12) * 0.5);
-      text(ctx, p.s, p.x, p.y, (p.big ? 24 : 17) * sc, p.c, { alpha: a, weight: 900 });
+      text(ctx, p.s, p.x, p.y, (p.big ? 24 : 17) * sc, p.c, { alpha: a, weight: 900, outline: true });
     }
   }
 
@@ -608,8 +1003,8 @@ export class Fx {
       ctx.rotate((1 - Math.min(1, t / 0.3)) * -0.06);
       ctx.scale(s, s);
       const size = Math.min(34, (width * 0.85) / Math.max(5, b.s.length * 0.62));
-      text(ctx, b.s, 0, 0, size, b.c, { weight: 900, glow: b.c, alpha: Math.max(0, a) });
-      if (b.sub) text(ctx, b.sub, 0, size * 0.85, 14, C.muted, { alpha: Math.max(0, a) });
+      text(ctx, b.s, 0, 0, size, b.c, { weight: 900, glow: b.c, outline: true, alpha: Math.max(0, a) });
+      if (b.sub) text(ctx, b.sub, 0, size * 0.85, 14, C.ink, { alpha: Math.max(0, a), outline: true });
       ctx.restore();
     }
     if (this.flashT > 0) {

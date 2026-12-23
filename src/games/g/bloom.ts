@@ -1,5 +1,5 @@
 import type { Difficulty, GameMeta, StartGame } from "../types";
-import { C, Fx, TAU, backdrop, font, hit, hud, rrect, text, tray, type Rect } from "../kit";
+import { C, Fx, TAU, backdrop, board as boardFrame, font, hit, hud, rrect, text, tray, type Rect } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -947,9 +947,7 @@ const start: StartGame = (api) => {
     }
 
     // board frame
-    rrect(ctx, bx - 5, by - 5, bw + 10, bw + 10, 15);
-    ctx.fillStyle = C.panel;
-    ctx.fill();
+    boardFrame(ctx, bx - 6, by - 6, bw + 12, bw + 12, theme, { r: 16 });
     if (bg) ctx.drawImage(bg, bx, by, bw, bw);
 
     const cx = (i: number) => bx + ((i % n) + 0.5) * cs;
@@ -1061,7 +1059,7 @@ const start: StartGame = (api) => {
     }
     // frame
     rrect(ctx, bx - 1.5, by - 1.5, bw + 3, bw + 3, 13);
-    ctx.strokeStyle = C.panel;
+    ctx.strokeStyle = "#0c0f29";
     ctx.lineWidth = 3;
     ctx.stroke();
 

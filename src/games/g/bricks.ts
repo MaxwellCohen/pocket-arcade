@@ -1,4 +1,4 @@
-import { C, Combo, Fx, backdrop, hud, powerOrb, powerRow, reducedMotion, text } from "../kit";
+import { C, Combo, Fx, backdrop, ball, block, bolt, bomb, glow, hud, powerOrb, powerRow, reducedMotion, text } from "../kit";
 import type { ActivePower } from "../kit";
 import type { GameMeta, StartGame } from "../types";
 
@@ -55,21 +55,14 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let score = 0;
   let elapsed = 0;
 
-  function gradient(y: number, height: number, a: string, b: string) {
-    const fill = c.createLinearGradient(0, y, 0, y + height);
-    fill.addColorStop(0, a);
-    fill.addColorStop(1, b);
-    return fill;
-  }
-
-  function disc(x: number, y: number, r: number, color: string | CanvasGradient) {
+  function disc(x: number, y: number, r: number, color: string) {
     c.fillStyle = color;
     c.beginPath();
     c.arc(x, y, r, 0, Math.PI * 2);
     c.fill();
   }
 
-  function box(x: number, y: number, width: number, height: number, r: number, fill: string | CanvasGradient) {
+  function box(x: number, y: number, width: number, height: number, r: number, fill: string) {
     c.fillStyle = fill;
     c.beginPath();
     c.roundRect(x, y, width, height, r);
@@ -142,8 +135,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let clear = 0;
   let lastX = 180;
   const colors = ["#8191b0", "#4eeac6", "#9583ff", "#ff6389"];
-  const fills = colors.map(color => gradient(-10, 22, color, color + "94"));
-  const bat = skin === 1 ? gradient(540, 14, "#f7fbff", "#8ea6c0") : skin === 2 ? gradient(540, 14, "#fff4c4", "#e09a1e") : gradient(540, 14, "#c4fbff", "#29b2f5");
+
+  const bat = skin === 1 ? "#c3d1e2" : skin === 2 ? "#f5bd3d" : "#45c8ff";
   const bricks: { x: number; y: number; hp: number; hit: number; bomb: boolean }[] = [];
   const drops: { x: number; y: number; kind: number }[] = [];
   const beams: { x: number; y: number }[] = [];
@@ -461,24 +454,19 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   function draw() {
-    c.fillStyle = "#ffffff22";
-    c.fillRect(0, 39, 360, 2);
     for (const b of bricks) {
       c.save();
       c.translate(b.x, b.y);
       c.scale(1 - b.hit * 0.6, 1 + b.hit);
-      box(-20, -10, 40, 20, 5, b.bomb ? "#ff9043" : fills[b.hp]);
-      box(-17, -9, 34, 3, 2, "#ffffff55");
+      block(c, -20, -10, 40, 20, b.bomb ? "#ff9043" : b.hp ? colors[b.hp] : "#5d6a9a", { r: 6, lip: 3.5 });
       if (!b.hp) {
-        box(-14, -3, 28, 6, 3, "#29344b");
-        disc(-10, 0, 2, "#deeaff");
-        disc(10, 0, 2, "#deeaff");
+        box(-14, -3, 28, 5, 3, C.night + "99");
+        disc(-10, -0.5, 1.6, "#deeaff");
+        disc(10, -0.5, 1.6, "#deeaff");
       } else if (b.bomb) {
-        disc(0, 1, 7, "#541932");
-        text(c, "✹", 0, 1, 13, "#fff1a0");
-        disc(6, -6, 2, "#fff");
+        bomb(c, 0, 0, 6, time + b.x);
       } else if (b.hp > 1) {
-        for (let j = 0; j < b.hp; j++) disc((j - (b.hp - 1) / 2) * 7, 1, 2, "#28173896");
+        for (let j = 0; j < b.hp; j++) disc((j - (b.hp - 1) / 2) * 7, 1, 2, C.night + "a0");
       }
       if (b.hit > 0) {
         c.globalAlpha = b.hit * 6;
@@ -495,28 +483,24 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       box(0, 560, 360, 10, 4, "#50e6ff45");
       box(0, 564, 360, 2, 1, net.color);
     }
-    for (const beam of beams) box(beam.x - 2, beam.y, 4, 16, 2, "#ff7597");
+    for (const beam of beams) bolt(c, beam.x, beam.y + 8, 16, laser.color);
     if (!end) {
       const half = width / 2 + kick * 4;
-      box(paddle - half, 540 + kick * 3, half * 2, 14 - kick * 3, 7, bat);
-      box(paddle - 17, 544 + kick * 3, 34, 4, 2, skin === 2 ? "#fff1b8" : "#ffffffa8");
+      block(c, paddle - half, 540 + kick * 3, half * 2, 14 - kick * 3, shrink.left ? shrink.color : sticky.left ? sticky.color : wide.left ? wide.color : bat, { r: 7 });
       if (skin === 2) {
         const mark = time * 8 | 0;
         if (mark !== spark) { spark = mark; fx.burst(paddle, 546, "#fff6c8", 3, 40); }
-      }
-      if (shrink.left || sticky.left || wide.left) {
-        box(paddle - half, 540, half * 2, 5, 3, shrink.left ? shrink.color : sticky.left ? sticky.color : wide.color);
       }
       if (caught) {
         for (let i = 1; i < 9; i++) disc(paddle + Math.sin(aimAngle()) * i * 11, 533 - Math.cos(aimAngle()) * i * 11, 2, sticky.color);
         text(c, "Drag to aim · Tap to fire", 180, 470, 14, sticky.color);
       }
       if (laser.left) {
-        box(paddle - half + 3, 535, 6, 15, 3, laser.color);
-        box(paddle + half - 9, 535, 6, 15, 3, laser.color);
+        block(c, paddle - half + 3, 533, 7, 15, laser.color, { r: 3 });
+        block(c, paddle + half - 10, 533, 7, 15, laser.color, { r: 3 });
       }
       if (!launched && clear <= 0) {
-        disc(paddle, 533, 7, "white");
+        ball(c, paddle, 533, 7, "#dcebff");
         if (ready <= 0) text(c, "Tap to launch", 180, 480, 18, C.ink);
       }
     }
@@ -527,13 +511,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         disc(b.trail[i], b.trail[i + 1], 2 + i * 0.3, tint);
       }
       c.globalAlpha = 1;
-      disc(b.x, b.y, 10, tint + "80");
-      if (fireball.left) disc(b.x, b.y, 8, "#ffe36b");
+      glow(c, b.x, b.y, 17, tint, 0.8);
+
       if (split.left) {
         disc(b.x - 10, b.y, 3, split.color);
         disc(b.x + 10, b.y, 3, split.color);
       }
-      disc(b.x, b.y, 7, "#ffffff");
+      ball(c, b.x, b.y, 7, fireball.left ? fireball.color : "#dcebff");
     }
   }
 

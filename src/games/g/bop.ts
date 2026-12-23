@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Fx, backdrop, bar, hud, powerOrb, powerRow, reducedMotion, text, type ActivePower } from "../kit";
+import { C, Fx, backdrop, bar, bomb, hud, powerOrb, powerRow, reducedMotion, shade, text, type ActivePower } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -206,15 +206,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     ctx.translate(0, 70 - 74 * rise);
     ctx.scale(1.18 - rise * .18, .68 + .32 * rise);
     if (type === "bomb") {
-      ctx.strokeStyle = "#ffcd66";
-      ctx.lineWidth = 4;
-      ctx.beginPath();
-      ctx.moveTo(0, -26);
-      ctx.quadraticCurveTo(-4, -43, 16, -39);
-      ctx.stroke();
-      text(ctx, "✦", 18, -39, 19 + Math.sin(time * 19) * 3, "#fff88d", { weight: 900 });
-      oval(0, 0, 33, 33, "#ff92a4");
-      oval(0, 0, 30, 30, coats.bomb);
+      bomb(ctx, 0, 0, 31, time);
       text(ctx, "×", 0, -1, 47, "#ffffff", { weight: 900 });
     } else {
       const gold = type === "gold";
@@ -247,17 +239,17 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       ctx.fillRect(0, 0, w, h);
       ctx.globalAlpha = 1;
     }
-    ctx.save();
-    ctx.translate(ox, oy);
-    ctx.scale(scale, scale);
-    const below = hud(ctx, DW, theme, {
+    const below = hud(ctx, w, theme, {
       left: `Wave ${wave}`,
       center: endless ? String(score) : `${Math.max(0, Math.ceil(limit - elapsed))}s`,
       lives: { n: lives, max: cfg.lives },
     });
     const items: ActivePower[] = [];
     for (let i = 0; i < powers.length; i++) if (active[i]) items.push({ icon: powers[i].icon, color: powers[i].color, frac: active[i] / (powers[i].duration * cfg.dur) });
-    if (items.length) powerRow(ctx, DW / 2, below + 15, items);
+    if (items.length) powerRow(ctx, w / 2, below + 15, items);
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.scale(scale, scale);
     bar(ctx, BX, BY - 8, 300, frenzy ? frenzy / 4 : endless ? (elapsed % waveLen) / waveLen : 1 - elapsed / limit, frenzy ? C.pink : theme.a, 4);
     ctx.save();
     ctx.translate(BX, BY);
@@ -270,9 +262,12 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
         ctx.fill();
       }
       if (active[4] || active[1]) oval(x(i), y(i) + 15, 49, 25, active[4] ? "#ffe86c88" : "#bf9aff88");
-      oval(x(i), y(i) + 19, 46, 21, C.bgDeep);
-      oval(x(i), y(i) + 15, 46, 21, i === hole ? frenzy ? C.pink : theme.a : C.panelHi);
-      oval(x(i), y(i) + 14, 43, 18, "#070b1c");
+      const rim = i !== hole ? "#4a55a6" : frenzy ? C.pink : theme.a;
+      oval(x(i), y(i) + 21, 48, 22, "#05061866");
+      oval(x(i), y(i) + 19, 46, 21, shade(rim, -.5));
+      oval(x(i), y(i) + 15, 46, 21, rim);
+      oval(x(i), y(i) + 14, 44, 19, shade(rim, .3));
+      oval(x(i), y(i) + 15, 42, 18, "#080a20");
       if (i === cursor) {
         ctx.strokeStyle = C.ink;
         ctx.lineWidth = 3;
@@ -318,7 +313,6 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     }
     fx.drawWorld(ctx);
     ctx.restore();
-    ctx.restore();
     if (playing) {
       const color = frenzy ? C.pink : streak >= 6 ? C.warn : C.ink;
       ctx.save();
@@ -328,7 +322,10 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       ctx.restore();
       text(ctx, gift >= 0 ? "Tap the glowing power!" : frenzy ? "Double points!" : "10 in a row for frenzy", DW / 2, BY + 346, 14, C.muted, { weight: 700 });
     }
-    fx.drawOverlay(ctx, DW, DH);
+    ctx.restore();
+    ctx.save();
+    ctx.scale(scale, scale);
+    fx.drawOverlay(ctx, w / scale, h / scale);
     ctx.restore();
   }
   function tick(now: number) {

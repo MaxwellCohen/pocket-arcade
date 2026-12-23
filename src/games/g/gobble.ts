@@ -1,4 +1,4 @@
-import { C, Combo, Fx, backdrop, hud, powerOrb, powerRow, reducedMotion, text } from "../kit";
+import { C, Combo, Fx, accent, backdrop, ball, block, fruit, glow, hsl, hud, powerOrb, powerRow, reducedMotion, text } from "../kit";
 import type { ActivePower } from "../kit";
 import type { GameMeta, StartGame } from "../types";
 
@@ -54,21 +54,14 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let outro = 0;
   let score = 0;
 
-  function gradient(y: number, height: number, a: string, b: string) {
-    const fill = c.createLinearGradient(0, y, 0, y + height);
-    fill.addColorStop(0, a);
-    fill.addColorStop(1, b);
-    return fill;
-  }
-
-  function disc(x: number, y: number, r: number, color: string | CanvasGradient) {
+  function disc(x: number, y: number, r: number, color: string) {
     c.fillStyle = color;
     c.beginPath();
     c.arc(x, y, r, 0, Math.PI * 2);
     c.fill();
   }
 
-  function box(x: number, y: number, width: number, height: number, r: number, fill: string | CanvasGradient) {
+  function box(x: number, y: number, width: number, height: number, r: number, fill: string) {
     c.fillStyle = fill;
     c.beginPath();
     c.roundRect(x, y, width, height, r);
@@ -117,7 +110,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const obstacles = new Set<number>();
   let food = 103;
   let bonus = -1;
-  const ghost = power("Ghost", "◌", "#cab2ff", 5);
+  const ghost = power("Ghost", "◎", "#cab2ff", 5);
   const magnet = power("Magnet", "∩", "#ff89ba", 8);
   const double = power("Double", "×2", "#acff64", 8);
   const shrink = power("Shrink", "−", "#ffa777");
@@ -125,7 +118,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const slow = power("Slow", "Ⅱ", "#8afaff", 6);
   const gold = power("Gold", "★", "#ffca49");
   const powers = [ghost, magnet, double, shrink, frenzy, slow, gold];
-  const rainbow = Array.from({ length: 36 }, (_, i) => "hsl(" + i * 10 + " 90% 69%)");
+  const rainbow = Array.from({ length: 36 }, (_, i) => hsl(i * 10, 90, 66));
   const rain = new Set<number>();
   let reward = powers[Math.floor(random() * 5)];
   let nextBonus = 6 * cfg.bonus;
@@ -141,13 +134,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let direction = 1;
   let progress = 0;
   let anchor: { x: number; y: number } | undefined;
-  const tiles = gradient(40, 520, "#152d3c", "#151731");
+  const edge = accent(c, theme, 0, 360);
   const scales = skin === 1
-    ? Array.from({ length: 24 }, (_, i) => "hsl(" + (206 + i * 2) + " 16% " + (58 + (i % 5)) + "%)")
+    ? Array.from({ length: 24 }, (_, i) => hsl(206 + i * 2, 16, 66 + (i % 5)))
     : skin === 2
-      ? Array.from({ length: 24 }, (_, i) => "hsl(" + (36 + i) + " 82% " + (48 + (i % 4) * 2) + "%)")
-      : Array.from({ length: 24 }, (_, i) => "hsl(" + (82 + 5 * i) + " 85% 62%)");
-  const berry = gradient(-9, 18, "#ffb5ac", "#fb3268");
+      ? Array.from({ length: 24 }, (_, i) => hsl(36 + i, 82, 52 + (i % 4) * 2))
+      : Array.from({ length: 24 }, (_, i) => hsl(110 + 4 * i, 80, 60));
+
 
   function turn(next: number) {
     if (ready > 0) {
@@ -329,7 +322,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     }
   }
 
-  function fruit(cell: number, special: boolean) {
+  function morsel(cell: number, special: boolean) {
     c.save();
     const drift = cell === food ? 1 - progress : 0;
     c.translate(cx(cell) + driftX * drift, cy(cell) + driftY * drift);
@@ -344,11 +337,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     } else {
       const pulse = 1 + Math.sin(time * 6) * 0.09;
       c.scale(pulse, pulse);
-      disc(0, 0, 11, "#ff55772e");
-      disc(0, 0, 8, berry);
-      disc(-3, -2, 2, "#fff");
-      c.rotate(-0.55);
-      box(1, -10, 8, 4, 2, "#93ff9e");
+      glow(c, 0, 0, 18, "#ff5577", 0.5);
+      fruit(c, 0, 0, 0, 10);
     }
     c.restore();
   }
@@ -356,11 +346,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   function segment(i: number, x: number, y: number) {
     const radius = i === 0 ? 11 + Math.max(0, chew) * 15 : Math.min(10, 6.5 + (body.length - i) * 0.95);
     const tint = powered ? rainbow[(i * 2 + Math.floor(time * 14)) % rainbow.length] : scales[Math.round(i / (body.length - 1) * (scales.length - 1))];
-    c.globalAlpha = 0.15;
-    disc(x, y, radius + 3, tint);
     c.globalAlpha = ghost.left ? (i ? 0.38 : 0.68) : 1;
-    disc(x, y, radius, tint);
-    if (!i && skin) disc(x - 3, y - 4, 3.2, "#ffffff73");
+    ball(c, x, y, radius, tint);
     c.globalAlpha = 1;
     if (!i && skin === 2) {
       const mark = time * 8 | 0;
@@ -374,10 +361,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       c.stroke();
     }
     if (!i && double.left) disc(x, y - 9, 3, double.color);
-    if (i) {
-      disc(x - 2, y - 3, 2.6, "#ffffff5e");
-      return;
-    }
+    if (i) return;
     const look = Math.atan2(cy(food) - y, cx(food) - x);
     const horizontal = Math.abs(direction) === 1;
     for (let side = -1; side <= 1; side += 2) {
@@ -393,21 +377,18 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     c.beginPath();
     c.rect(0, 40, 360, 520);
     c.clip();
-    c.fillStyle = tiles;
+    c.fillStyle = "#0c0f29e6";
     c.fillRect(0, 40, 360, 520);
     powered = powers.some(item => item.left > 0);
     if (slow.left) box(0, 40, 360, 520, 0, "#69e7ff19");
-    c.fillStyle = "#a0d9f22b";
-    for (let i = 0; i < cols * rows; i++) c.fillRect(cx(i) - 1, cy(i) - 1, 2, 2);
-    c.fillStyle = "#57fbee0b";
-    c.fillRect(0, (time * 38) % 620 - 50, 360, 42);
+    c.fillStyle = "#1a1f4599";
+    for (let i = 0; i < cols * rows; i++) if ((i + Math.floor(i / cols)) % 2) c.fillRect(cx(i) - 10, cy(i) - 10, 20, 20);
     for (const cell of obstacles) {
-      box(cx(cell) - 9, cy(cell) - 9, 18, 18, 4, "#9477d9");
-      box(cx(cell) - 7, cy(cell) - 6, 14, 13, 3, "#473371");
+      block(c, cx(cell) - 9.5, cy(cell) - 9.5, 19, 19, C.violet, { r: 5 });
     }
-    for (const cell of rain) fruit(cell, false);
-    if (food >= 0) fruit(food, false);
-    if (bonus >= 0) fruit(bonus, true);
+    for (const cell of rain) morsel(cell, false);
+    if (food >= 0) morsel(food, false);
+    if (bonus >= 0) morsel(bonus, true);
     for (let i = body.length - 1; i >= 0; i--) {
       if (end && i < outro * 32) continue;
       const cell = body[i];
@@ -425,8 +406,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       }
     }
     c.restore();
-    c.fillStyle = mode === "walls" ? C.bad : "#55d9ad66";
-    c.globalAlpha = mode === "walls" ? 0.8 : 1;
+    c.fillStyle = mode === "walls" ? C.bad : edge;
+    c.globalAlpha = mode === "walls" ? 0.9 : 1;
     c.fillRect(0, 38, 360, 2);
     c.fillRect(0, 560, 360, 2);
     if (mode === "walls") {

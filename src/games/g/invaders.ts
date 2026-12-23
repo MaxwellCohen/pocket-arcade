@@ -1,4 +1,4 @@
-import { C, Combo, Fx, backdrop, bar, hud, powerOrb, powerRow, reducedMotion } from "../kit";
+import { C, Combo, Fx, backdrop, ball, bar, block, bolt, glow, hud, powerOrb, powerRow, reducedMotion, ship } from "../kit";
 import type { ActivePower } from "../kit";
 import type { GameMeta, StartGame } from "../types";
 
@@ -54,25 +54,18 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let outro = 0;
   let score = 0;
 
-  function disc(x: number, y: number, r: number, color: string | CanvasGradient) {
+  function disc(x: number, y: number, r: number, color: string) {
     c.fillStyle = color;
     c.beginPath();
     c.arc(x, y, r, 0, Math.PI * 2);
     c.fill();
   }
 
-  function box(x: number, y: number, width: number, height: number, r: number, fill: string | CanvasGradient) {
+  function box(x: number, y: number, width: number, height: number, r: number, fill: string) {
     c.fillStyle = fill;
     c.beginPath();
     c.roundRect(x, y, width, height, r);
     c.fill();
-  }
-
-  function gradient(y: number, height: number, a: string, b: string) {
-    const fill = c.createLinearGradient(0, y, 0, y + height);
-    fill.addColorStop(0, a);
-    fill.addColorStop(1, b);
-    return fill;
   }
 
   function award(x: number, y: number, points: number, color: string, tag = "") {
@@ -170,8 +163,6 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const drops: { x: number; y: number; kind: number }[] = [];
   const aliens: { x: number; y: number; row: number; hp: number; max: number; hit: number }[] = [];
   const blocks: { x: number; y: number; hp: number }[] = [];
-  const shipFill = skin === 1 ? gradient(-18, 32, "#f7fbff", "#8ea4be") : skin === 2 ? gradient(-18, 32, "#fff4c4", "#e0971c") : gradient(-18, 32, "#fff", "#00bae9");
-  const hull = gradient(-10, 22, "#ffffff88", "#00003840");
 
   const isBoss = () => mode === "boss" || wave % 5 === 0;
 
@@ -416,39 +407,34 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         bar(c, -40, -34, 80, a.hp / a.max, colors[4], 5);
         c.scale(2.8, 2);
       }
-      const tint = a.hit > 0 ? "#fff" : freeze.left ? "#aeebff" : colors[a.row];
+      const tint = a.hit > 0 ? "#ffffff" : freeze.left ? "#aeebff" : colors[a.row];
       const step = Math.sin(alienTime * 9 + a.row) * 2;
       for (let side = -1; side <= 1; side += 2) {
         box(side * 9 - 2, 5 + side * step, 5, 8, 2, tint);
         box(side * 10 - 1, -12, 2, 8, 1, tint);
         disc(side * 10, -12, 2, tint);
       }
-      box(-14, -9, 28, 19, 8, tint);
-      box(-14, -9, 28, 19, 8, hull);
-      box(-10, -4, 20, 10, 5, "#181936");
+      block(c, -14, -9, 28, 19, tint, { r: 8 });
+      box(-10, -4, 20, 10, 5, C.night);
       disc(-5, 1, 2.4, tint);
       disc(5, 1, 2.4, tint);
       c.restore();
     }
     if (visit <= 0) {
-      disc(saucer, 48, 10, "#7afcff");
-      box(saucer - 20, 49, 40, 8, 4, "#ffcb44");
+      glow(c, saucer, 50, 34, C.gold, 0.4);
+      ball(c, saucer, 47, 11, "#6fe6ff");
+      block(c, saucer - 20, 48, 40, 10, C.gold, { r: 5 });
       for (let i = -1; i <= 1; i++) disc(saucer + i * 11, 53, 2, "#fff");
     }
     for (const b of blocks) {
       if (!b.hp) continue;
       c.globalAlpha = b.hp / 3;
-      box(b.x - 5, b.y - 6, 10, 13, 3, "#51d5be");
-      box(b.x - 4, b.y - 6, 8, 3, 1, "#b5ffde");
+      block(c, b.x - 5, b.y - 6, 10, 13, C.good, { r: 3 });
     }
     c.globalAlpha = 1;
     for (const s of shots) {
       const tint = s.enemy ? freeze.left ? "#84bcff" : "#ff486e" : s.guided ? missiles.color : s.drone ? wingmen.color : rapid.left ? rapid.color : s.vx ? spread.color : "#43dfff";
-      c.globalAlpha = 0.24;
-      box(s.x - 2, s.y + (s.enemy ? -18 : 4), 4, 15, 2, tint);
-      c.globalAlpha = 1;
-      box(s.x - 3, s.y - 8, 6, 16, 3, tint);
-      box(s.x - 1, s.y - 5, 2, 10, 1, "white");
+      bolt(c, s.x, s.y, 17, tint);
     }
     for (const d of drops) {
       const item = powers[d.kind];
@@ -457,14 +443,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (wingmen.left && !end) {
       for (let side = -1; side <= 1; side += 2) {
         const px = wingX(side);
-        c.fillStyle = wingmen.color;
-        c.beginPath();
-        c.moveTo(px, 518);
-        c.lineTo(px + 9, 536);
-        c.lineTo(px - 9, 536);
-        c.fill();
-        disc(px, 530, 3, "#185176");
-        disc(px, 539, 2, "#ffcf60");
+        c.save();
+        c.translate(px, 528);
+        c.scale(0.55, 0.55);
+        ship(c, skin, 14, wingmen.color);
+        c.restore();
       }
     }
     if (!end) {
@@ -477,22 +460,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         c.stroke();
       }
       c.rotate(Math.max(-0.28, Math.min(0.28, (targetX - x) / 140)));
-      const flame = skin === 1 ? "#d4e8ff" : skin === 2 ? "#ffd98a" : "#ffb95b";
-      const canopy = missiles.left ? missiles.color : skin === 1 ? "#3e5674" : skin === 2 ? "#7a4f10" : "#244a9b";
-      box(-4, 4, 8, 15 + Math.sin(time * 34) * 4, 4, flame);
-      c.fillStyle = shipFill;
-      c.beginPath();
-      c.moveTo(0, -19);
-      c.lineTo(17, 12);
-      c.lineTo(0, 7);
-      c.lineTo(-17, 12);
-      c.fill();
-      if (skin) {
-        c.globalAlpha = 0.55;
-        box(-7, -14, 4, 16, 2, "#fff");
-        c.globalAlpha = 1;
-      }
-      box(-3, -8, 6, 13, 3, canopy);
+      ship(c, skin, 14 + Math.sin(time * 34) * 4, missiles.left ? missiles.color : undefined);
       if (spread.left) for (let side = -1; side <= 1; side += 2) disc(side * 11, 5, 3, spread.color);
       if (skin === 2) {
         const mark = time * 8 | 0;

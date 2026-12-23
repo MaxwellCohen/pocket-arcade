@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Fx, TAU, bar, hud, panel, rrect, text } from "../kit";
+import { C, Fx, TAU, backdrop, bar, hud, panel, rrect, text } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -345,13 +345,12 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
   }
 
   function draw() {
-    c.fillStyle = "#2a1c1f";
-    c.fillRect(0, 0, W, H);
+    backdrop(c, W, H, age, theme);
     c.save();
     fx.camera(c, W / 2, H / 2);
     const plank = H / 7;
     for (let i = 0; i < 7; i++) {
-      c.fillStyle = i % 2 ? "#3a272a" : "#35242a";
+      c.fillStyle = i % 2 ? "#0c0f2999" : "#1a1f4599";
       c.fillRect(-20, i * plank, W + 40, plank - 2);
       c.fillStyle = "#ffffff08";
       c.fillRect(W * ((i * 0.37) % 0.6), (i + 0.35) * plank, W * 0.45, 2);
@@ -393,7 +392,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     c.restore();
 
     const y = hud(c, W, theme, {
-      left: orders ? "Order " + Math.min(order, ORDERS) + "/" + ORDERS : frenzy ? sliced + " sliced" : undefined,
+      left: orders ? "Order " + Math.min(order, ORDERS) + "/" + ORDERS : sliced + " sliced",
       center: score.toLocaleString("en-US"),
       ...(frenzy ? { right: Math.ceil(timeLeft) + " s" } : { lives: { n: Math.max(0, lives), max: D.lives } }),
     });

@@ -1,4 +1,4 @@
-import { C, Combo, Fx, TAU, backdrop, bar, font, hit as inRect, hud, powerRow, rrect, text, tray } from "../kit";
+import { C, Combo, Fx, TAU, backdrop, bar, board as boardFrame, font, hit as inRect, hud, powerRow, rrect, text, tray, well } from "../kit";
 import type { Rect, TrayButton } from "../kit";
 import type { GameMeta, StartGame } from "../types";
 
@@ -808,11 +808,6 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     idleSince = last;
   }
 
-  const frameFill = c.createLinearGradient(0, 0, size, size);
-  frameFill.addColorStop(0, theme.a);
-  frameFill.addColorStop(0.5, C.violet);
-  frameFill.addColorStop(1, theme.b);
-
   function box(px: number, py: number, width: number, height: number, r: number, fill: string | CanvasGradient) {
     rrect(c, px, py, width, height, r);
     c.fillStyle = fill;
@@ -841,6 +836,22 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       }
       c.fillStyle = "#7b43ee";
       c.fill();
+    } else if (power === "lightning") {
+      for (const [px, py] of [[3, -13], [-8, 2], [-1, 2], [-3, 13], [8, -3], [1, -3]]) c.lineTo(px, py);
+      c.closePath();
+      c.lineJoin = "round";
+      c.fillStyle = "#ffe14d";
+      c.stroke();
+      c.fill();
+    } else if (power === "time") {
+      c.arc(0, 0, 9, 0, TAU);
+      c.fill();
+      c.stroke();
+      c.beginPath();
+      c.moveTo(0, -5);
+      c.lineTo(0, 0);
+      c.lineTo(4, 2);
+      c.stroke();
     } else {
       if (power === "column") c.rotate(Math.PI / 2);
       c.moveTo(-5, -2);
@@ -945,17 +956,17 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   function drawBoard(pulse: number) {
     c.save();
-    box(-6, -6, size + 12, size + 12, 16, frameFill);
-    box(-4, -4, size + 8, size + 8, 14, C.bgDeep);
+    boardFrame(c, -6, -6, size + 12, size + 12, theme, { r: 16 });
     const showHint = phase === "idle" && last - idleSince >= cfg.hint;
     for (let i = 0; i < 64; i++) {
       const glow = showHint && hint?.includes(i);
       const active = i === selected || (anchor && i === origin);
       const px = x(i) - 20;
       const py = y(i) - 20;
-      box(px, py, 40, 40, 8, ((i >> 3) + i) % 2 ? C.panelHi : C.panel);
+      well(c, px, py, 40, 40, 9);
       if (active || glow || i === cursor) {
         c.save();
+        rrect(c, px, py, 40, 40, 9);
         c.strokeStyle = active ? "#fff" : i === cursor ? C.gold : C.info;
         c.lineWidth = 2;
         if (glow && !active) {
@@ -1004,16 +1015,16 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   function drawUi() {
     const feverOn = fever.fever > 0;
-    const center = timed ? Math.ceil(timeLeft) + "s" : mode === "moves" ? movesLeft + " moves" : "Zen";
+    const center = timed ? Math.ceil(timeLeft) + "s" : mode === "moves" ? movesLeft + (movesLeft === 1 ? " move" : " moves") : "Zen";
     hud(c, w, theme, {
       left: "Level " + level,
       center,
-      right: combo > 1 ? "Combo ×" + combo : mode === "zen" ? moves + " moves" : "",
+      right: combo > 1 ? "Combo ×" + combo : mode === "zen" ? moves + (moves === 1 ? " move" : " moves") : "",
     });
     if (timed) bar(c, 20, 51, w - 40, timeLeft / cfg.time, timeLeft <= 10 ? C.bad : theme.a, 4);
     else if (mode === "moves") bar(c, 20, 51, w - 40, movesLeft / cfg.moves, movesLeft <= 3 ? C.bad : theme.a, 4);
     if (feverOn) powerRow(c, prX, prY, [{ icon: "×2", color: "#ff965e", frac: fever.fever / 5 }]);
-    const buttons: TrayButton[] = [{ icon: "🔨", label: "Hammer", count: hammers, color: C.gold, active: armed, disabled: !hammers && !armed }];
+    const buttons: TrayButton[] = [{ icon: "⚒", label: "Hammer", count: hammers, color: C.gold, active: armed, disabled: !hammers && !armed }];
     if (mode === "zen") buttons.push({ icon: "✓", label: "Done", color: C.good });
     c.save();
     c.translate(trX, 0);

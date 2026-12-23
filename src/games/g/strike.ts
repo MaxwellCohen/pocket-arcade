@@ -67,6 +67,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   const maxLives = style === "survival" ? 1 : cfg.lives;
   const scale = Math.min(w / 360, h / 540);
   const W = 360, H = h / scale, left = (w - W * scale) / 2;
+  // the canvas is wider than the flying area on short screens; space fills all of it
+  const sx = -left / scale, sw = w / scale;
   const bombR = clamp(26 / scale, 30, 45), bombX = W - bombR - 12, bombY = H - bombR - 12;
   const input = new AbortController();
   const keys = new Set<string>();
@@ -481,7 +483,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   const planet = document.createElement("canvas");
   planet.width = planet.height = 320;
   const stars = Array.from({ length: 155 }, (_, i) => ({
-    x: Math.random() * W, y: Math.random() * H, layer: i % 3, phase: Math.random() * tau,
+    x: sx + Math.random() * sw, y: Math.random() * H, layer: i % 3, phase: Math.random() * tau,
   }));
   function makeSky() {
     const g = sky.getContext("2d")!;
@@ -546,11 +548,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   function space() {
     const palette = palettes[(stage - 1) % palettes.length];
     for (let y = time * 14 % sky.height - sky.height; y < H; y += sky.height) {
-      c.drawImage(sky, 0, Math.floor(y));
+      c.globalAlpha = 0.6;
+      c.drawImage(sky, sx, Math.floor(y), sw, sky.height);
+      c.globalAlpha = 1;
     }
     if (combo.fever > 0 || active["Time Warp"] || (combo.timer > 1.56 && !reducedMotion())) {
       c.fillStyle = combo.fever > 0 ? "#ff563625" : active["Time Warp"] ? "#744cff25" : palette[2] + "12";
-      c.fillRect(0, 0, W, H);
+      c.fillRect(sx, 0, sw, H);
     }
     for (const s of stars) {
       const y = (s.y + time * (22 + s.layer * s.layer * 31)) % H;
@@ -713,10 +717,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     c.save();
     backdrop(c, w, h, time, theme, { level: stage, stars: false });
     c.translate(left, 0); c.scale(scale, scale);
-    c.beginPath(); c.rect(0, 0, W, H); c.clip();
     c.textAlign = "center"; c.textBaseline = "middle"; c.lineJoin = "round";
     space();
     c.save();
+    c.beginPath(); c.rect(0, 0, W, H); c.clip();
     fx.camera(c, W / 2, H / 2);
     if (lives) formationEffects();
     for (const e of enemies) enemy(e);
@@ -734,7 +738,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     c.globalAlpha = 1;
     fx.danger = lives === 1 && maxLives > 1 && !reducedMotion() ? 1 : 0;
     drawHud();
-    fx.drawOverlay(c, W, H);
+    c.translate(sx, 0);
+    fx.drawOverlay(c, sw, H);
     c.restore();
   }
 

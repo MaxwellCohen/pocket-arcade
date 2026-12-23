@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Combo, Fx, TAU, backdrop, hud, powerOrb, powerRow, rrect, text } from "../kit";
+import { C, Combo, Fx, TAU, backdrop, block, coin, hud, powerOrb, powerRow, rrect, text } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -24,12 +24,14 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const scale = Math.min(w / 390, h / 315);
   const width = Math.min(820, w / scale), height = Math.min(700, h / scale);
   const ground = height - Math.min(125, height * .21);
+  // Screen left above and below the stage; the sky and road run on through it.
+  const spare = (h / scale - height) / 2, floor = height + spare;
   const fx = new Fx();
   const nightShade = document.createElement("canvas");
   if (night) {
-    const pad = Math.ceil(D.lamp);
-    nightShade.width = Math.ceil(width + pad * 2);
-    nightShade.height = Math.ceil(height + pad * 2);
+    // Twice the stage, so the dark reaches every edge from wherever the lamp is.
+    nightShade.width = Math.ceil(width * 2);
+    nightShade.height = Math.ceil(floor * 2);
     const g = nightShade.getContext("2d")!;
     const cx = nightShade.width / 2, cy = nightShade.height / 2;
     const rg = g.createRadialGradient(cx, cy, D.lamp * .15, cx, cy, D.lamp);
@@ -44,7 +46,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const sun = c.createLinearGradient(0, ground - 216, 0, ground - 70);
   sun.addColorStop(0, theme.a);
   sun.addColorStop(1, theme.b);
-  const road = c.createLinearGradient(0, ground, 0, height);
+  const road = c.createLinearGradient(0, ground, 0, floor);
   road.addColorStop(0, C.panel);
   road.addColorStop(1, C.bgDeep);
   const obstacles: { x: number; width: number; height: number; kind: "gap" | "gate" | "drone" }[] = [];
@@ -261,7 +263,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   function scenery(offset: number) {
     if (wave > 1 || combo.fever > 0) {
       c.fillStyle = combo.fever > 0 ? "#ffc94d22" : colors[wave % 5] + "16";
-      c.fillRect(-10, -10, width + 20, height + 20);
+      c.fillRect(-10, -spare - 10, width + 20, height + spare * 2 + 20);
     }
     c.fillStyle = sun;
     c.globalAlpha = .85;
@@ -295,7 +297,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       c.fillRect(width - (offset * (1.3 + i * .03) + i * 173) % width, ground - 34 - i * 43 % 175, 32, 1.5);
     }
     c.fillStyle = road;
-    c.fillRect(-10, ground, width + 20, height - ground + 10);
+    c.fillRect(-10, ground, width + 20, floor - ground + 10);
     c.fillStyle = theme.a;
     c.fillRect(-10, ground, width + 20, 3);
     c.fillStyle = "#5962a8";
@@ -354,8 +356,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     }
     c.translate(0, altitude ? 0 : -Math.abs(stride) * 2);
     rect(-27, -22 + stride * 2, 23, 5, 2, scarf);
-    rect(-13, -35, 28, 27, 8, torso);
-    if (skin && !timers[2] && !timers[4]) rect(-4, -33, 8, 4, 2, "#ffffff77");
+    block(c, -13, -35, 28, 27, torso, { r: 8 });
+
     rect(-5, -30, 21, 13, 5, "#151933");
     rect(6, -27, 6, 6, 2, "#fff");
     rect(-15 - stride * 4, -18, 10, 8, 4, arm);
@@ -365,14 +367,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   function drawItems() {
     for (const item of items) {
       if (item.kind < 0) {
-        const r = 3 + Math.abs(Math.cos(time * 5 + item.x * .01)) * 5;
-        if (night) {
-          c.globalAlpha = .28;
-          rect(item.x - r - 5, item.y - 14, r * 2 + 10, 28, r + 5, gold);
-          c.globalAlpha = 1;
-        }
-        rect(item.x - r, item.y - 9, r * 2, 18, r, gold);
-        rect(item.x - 1, item.y - 5, 2, 10, 1, "#fff8cf");
+        coin(c, item.x, item.y, 9, time + item.x * .004);
       } else powerOrb(c, item.x, item.y, 17, icons[item.kind], colors[item.kind], time);
     }
   }
@@ -383,7 +378,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     c.translate((w - width * scale) / 2, (h - height * scale) / 2);
     c.scale(scale, scale);
     c.beginPath();
-    c.rect(0, 0, width, height);
+    c.rect(0, -spare, width, height + spare * 2);
     c.clip();
     c.save();
     fx.camera(c, width / 2, height / 2);
@@ -392,17 +387,16 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     for (const b of obstacles) {
       if (b.kind === "gap") {
         c.fillStyle = C.bgDeep;
-        c.fillRect(b.x, ground, b.width, height - ground + 10);
+        c.fillRect(b.x, ground, b.width, floor - ground + 10);
         c.fillStyle = pink;
         c.fillRect(b.x - 4, ground, 4, 24);
         c.fillRect(b.x + b.width, ground, 4, 24);
       } else if (b.kind === "drone") {
-        rect(b.x, ground - 60, b.width, 36, 11, pink);
-        rect(b.x + 6, ground - 55, b.width - 12, 16, 6, "#491e4a");
+        block(c, b.x, ground - 60, b.width, 36, pink, { r: 11 });
+        rect(b.x + 6, ground - 55, b.width - 12, 16, 6, C.night + "b0");
         text(c, "↓", b.x + b.width / 2, ground - 46, 16);
       } else {
-        rect(b.x, ground - b.height, b.width, b.height, 5, "#bf3a58");
-        rect(b.x, ground - b.height, b.width, 7, 3, pink);
+        block(c, b.x, ground - b.height, b.width, b.height, pink, { r: 5 });
         text(c, "↑", b.x + b.width / 2, ground - b.height / 2 + 3, 15);
       }
     }
@@ -447,10 +441,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       center: rush ? Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0") : Math.floor(distance / 10) + " m",
       right: rush ? (combo.fever > 0 ? "FEVER x2" : "x" + mult + " · " + coins) : undefined,
       lives: rush ? undefined : { n: lives, max: D.lives },
-    });
+    }, 8 - spare);
     if (pr.length) powerRow(c, width / 2, below + 12, pr);
     if (!pr.length && ready <= 0 && distance < 1800) text(c, "TAP TO JUMP  ·  SWIPE DOWN TO SLIDE", width / 2, ground + 40, 13, C.muted, { alpha: .8 });
-    fx.drawOverlay(c, width, height);
+    c.restore();
+    c.save();
+    c.scale(scale, scale);
+    fx.drawOverlay(c, w / scale, h / scale);
     c.restore();
   }
 

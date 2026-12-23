@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Combo, Fx, TAU, backdrop, hud, powerRow, rrect, text } from "../kit";
+import { C, Combo, Fx, TAU, backdrop, ball as sphere, block, board, glow, hud, powerOrb, powerRow, text } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -42,7 +42,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
   const balls: Ball[] = [ball(180, 300, 0, 0)];
   const powers = ["Wide paddle", "Overdrive", "Twin ball", "Curve shot", "Ghost ball", "Wall", "Magnet paddle", "Fireball"];
-  const icons = ["↔", "»", "••", "↶", "◌", "▥", "∪", "✹"];
+  const icons = ["↔", "»", "••", "↶", "◎", "▥", "∪", "✹"];
   const colors = [gold, "#78beff", theme.b, C.pink, C.violet, C.good, "#ff9cc6", "#ff884a"];
   const durations = [7, 5, 8, 7, 7, 9, 8, 9], timers = new Float32Array(8);
   const order = [3, 5, 6, 7, 4, 0, 1, 2];
@@ -219,15 +219,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     c.save();
     c.translate(x, y);
     c.scale(1 + hit * .7, 1 - hit * 2.5);
-    c.beginPath();
-    c.roundRect(-r, -6, r * 2, 12, 6);
-    c.strokeStyle = color + "30";
-    c.lineWidth = hit ? 11 : 6;
-    c.stroke();
-    c.fillStyle = hit > .1 ? "#fff" : color;
-    c.fill();
-    c.fillStyle = "#ffffff99";
-    c.fillRect(-r + 6, -4, r * 2 - 12, 2);
+    glow(c, 0, 0, r * 1.3, color, .22 + hit);
+    block(c, -r, -6, r * 2, 12, hit > .1 ? "#ffffff" : color, { r: 6 });
     c.restore();
   }
 
@@ -239,12 +232,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     c.save();
     c.translate(0, OY);
     fx.camera(c, 180, 300);
-    c.beginPath();
-    c.roundRect(0, 0, 360, 600, 16);
+    board(c, 0, 0, 360, 600, theme, { r: 16 });
     c.save();
+    c.beginPath();
+    c.roundRect(1, 1, 358, 598, 15);
     c.clip();
-    c.fillStyle = "#0d0f1acc";
-    c.fillRect(0, 0, 360, 600);
     if (combo.fever > 0) {
       c.fillStyle = "#ffd84d18";
       c.fillRect(0, 0, 360, 600);
@@ -270,14 +262,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       text(c, "YOU  " + points, 180, 498, 21, aqua, { alpha: .85 });
     }
     if (pickup >= 0) {
-      c.globalCompositeOperation = "lighter";
-      disc(px, 300, 23 + 2 * Math.sin(time * 6), colors[pickup] + "45");
-      c.globalCompositeOperation = "source-over";
-      disc(px, 300, 17, C.panel);
-      c.lineWidth = 2.5;
-      c.strokeStyle = colors[pickup];
-      c.stroke();
-      text(c, icons[pickup], px, 301, 18, colors[pickup]);
+      powerOrb(c, px, 300, 17, icons[pickup], colors[pickup], time);
     }
     for (const b of balls) {
       if (b.hold > 0) {
@@ -293,10 +278,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         disc(b.trail[i * 2], b.trail[i * 2 + 1], 8 - i * .52, color);
       }
       c.globalAlpha = fade;
-      disc(b.x, b.y, 14, color + "62");
-      disc(b.x, b.y, 8, "#fff");
-      c.globalAlpha = 1;
       c.globalCompositeOperation = "source-over";
+      glow(c, b.x, b.y, 20, color, .75);
+      sphere(c, b.x, b.y, 8, "#e6f0ff");
+      c.globalAlpha = 1;
     }
     if (skin === 2) {
       const mark = time * 8 | 0;
@@ -304,10 +289,6 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     }
     fx.drawWorld(c);
     c.restore();
-    c.strokeStyle = C.line;
-    c.lineWidth = 1;
-    rrect(c, 0, 0, 360, 600, 16);
-    c.stroke();
     c.restore();
     const pr: { icon: string; color: string; frac: number }[] = [];
     for (let i = 0; i < 8; i++) if (timers[i]) pr.push({ icon: icons[i], color: colors[i], frac: timers[i] / durations[i] });
@@ -316,9 +297,12 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       center: survival ? "Rally " + combo.count : "YOU " + points + " · CPU " + opponent,
       right: combo.fever > 0 ? "FEVER x2" : survival ? undefined : "Rally " + combo.count,
       lives: survival ? { n: lives, max: D.lives } : undefined,
-    });
+    }, 8 - top / scale);
     if (pr.length) powerRow(c, 180, OY + 22, pr);
-    fx.drawOverlay(c, 360, LH);
+    c.restore();
+    c.save();
+    c.scale(scale, scale);
+    fx.drawOverlay(c, w / scale, h / scale);
     c.restore();
   }
 

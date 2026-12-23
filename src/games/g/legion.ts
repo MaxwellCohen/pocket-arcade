@@ -435,6 +435,10 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
       rrect(c, x0, y - hgt, x1 - x0, hgt, 0.05 * k);
       c.fillStyle = col;
       c.fill();
+      rrect(c, x0 + 0.05 * k, y - hgt + 0.035 * k, x1 - x0 - 0.1 * k, 0.05 * k, 0.025 * k);
+      c.fillStyle = "#ffffff66";
+      c.fill();
+      rrect(c, x0, y - hgt, x1 - x0, hgt, 0.05 * k);
       c.globalAlpha = e.used ? 0.35 : 1;
       c.lineWidth = Math.max(1, 0.025 * k);
       c.strokeStyle = good(o) ? "#9cd0ff" : "#ff9db0";

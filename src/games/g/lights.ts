@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Combo, Fx, backdrop, hit, hud, panel, powerRow, text, tray, type Rect } from "../kit";
+import { C, Combo, Fx, backdrop, block, board as boardFrame, hit, hud, panel, powerRow, text, tray, well, type Rect } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -24,16 +24,13 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   const scale = Math.min(w / 360, h / 520);
   const height = Math.min(780, h / scale);
   const left = (w - 360 * scale) / 2, top = (h - height * scale) / 2;
+  // the whole canvas in game units: the sky fills it, past the 360-wide stage
+  const sx = -left / scale, sy = -top / scale, sw = w / scale, sh = h / scale;
   const mid = height / 2;
   canvas.style.touchAction = "none";
-  ctx.fillStyle = C.bg;
-  ctx.fillRect(0, 0, w, h);
   ctx.save();
   ctx.translate(left, top);
   ctx.scale(scale, scale);
-  ctx.beginPath();
-  ctx.rect(0, 0, 360, height);
-  ctx.clip();
 
   const fx = new Fx();
   const combo = new Combo(999, 2, 5);
@@ -82,22 +79,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   let glitter = 0;
   const rows = new Int32Array(6);
   const flips = new Float32Array(36);
-  const gold = ctx.createLinearGradient(0, -32, 0, 32);
-  if (skin === 1) {
-    gold.addColorStop(0, "#f7fbff");
-    gold.addColorStop(.45, "#c5d7ea");
-    gold.addColorStop(1, "#6d8eac");
-  } else if (skin === 2) {
-    gold.addColorStop(0, "#fffce8");
-    gold.addColorStop(.35, "#ffd24a");
-    gold.addColorStop(1, "#c47a10");
-  } else {
-    gold.addColorStop(0, "#fff695");
-    gold.addColorStop(1, "#ff992f");
-  }
-  const off = ctx.createLinearGradient(0, -32, 0, 32);
-  off.addColorStop(0, "#303b5c");
-  off.addColorStop(1, "#1c233c");
+  const gold = skin === 1 ? "#cfe0f2" : skin === 2 ? "#ffc93a" : "#ffb53a";
 
   const boardY = 104 + Math.max(0, (height - 104 - 404) / 2);
   const tools = ["Single", "Sweep", "Hint", "Undo"];
@@ -208,16 +190,22 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       }
     }
     entrance = Math.max(0, entrance - dt * 3);
-    backdrop(ctx, 360, height, time, theme, { level, pulse });
+    ctx.translate(sx, sy);
+    backdrop(ctx, sw, sh, time, theme, { level, pulse });
+    ctx.translate(-sx, -sy);
     if (combo.fever > 0) {
       ctx.fillStyle = "#ff568e24";
-      ctx.fillRect(0, 0, 360, height);
+      ctx.fillRect(sx, sy, sw, sh);
     }
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, sy, 360, sh);
+    ctx.clip();
     fx.camera(ctx, 180, mid);
     ctx.save();
     ctx.translate(0, 15 * entrance ** 2);
-    panel(ctx, 15, boardY - 5, 330, 330, { r: 21, fill: "#090f20", alpha: .85 });
+    boardFrame(ctx, 15, boardY - 5, 330, 330, theme);
+    for (let i = 0; i < n * n; i++) well(ctx, cx(i) - size * .44, cy(i) - size * .44, size * .88, size * .88, 13);
     draw(dt);
     ctx.restore();
     if (won > 0) {
@@ -226,13 +214,13 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
         const at = 1.4 - i * .31;
         if (won >= at && won - dt < at) fx.burst(60 + i * 120, mid - 78 - (i % 2) * 62, hues[i], 30);
       }
-      panel(ctx, 50, mid - 45 + lift, 260, 100, { r: 22, fill: "#0b1026", alpha: .96 });
+      panel(ctx, 50, mid - 45 + lift, 260, 100, { r: 22, alpha: .97 });
       const streak = Math.min(3, combo.count);
       text(ctx, "Level " + level + " clear" + (streak > 1 ? "  ×" + streak : ""), 180, mid - 15 + lift, 21);
       for (let i = 0; i < 3; i++) {
         const bounce = Math.max(0, 1 - Math.abs(won - 1.28 + i * .13) * 7);
         const lit = i < stars && won < 1.43 - i * .13;
-        text(ctx, "★", 133 + i * 47, mid + 25 + lift, 32 + bounce * 9, lit ? C.gold : "#394364");
+        text(ctx, "★", 133 + i * 47, mid + 25 + lift, 32 + bounce * 9, lit ? C.gold : C.slate);
       }
     }
     fx.drawWorld(ctx);
@@ -245,7 +233,9 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       right: mode === "timed" ? moves + "/" + par : "Par " + par,
     }, hudY);
     if (combo.fever > 0) powerRow(ctx, 180, hudY + 72, [{ icon: "★", color: C.gold, frac: combo.fever / 5 }]);
-    fx.drawOverlay(ctx, 360, height);
+    ctx.translate(sx, sy);
+    fx.drawOverlay(ctx, sw, sh);
+    ctx.translate(-sx, -sy);
     if (ending > 0 && (ending -= real) <= 0) return finish("Time's up on level " + level + "  ★ " + totalStars);
     if (won > 0 && (won -= dt) <= 0) {
       if (level === finalLevel) {
@@ -319,19 +309,18 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       ctx.save();
       ctx.translate(cx(i), cy(i));
       ctx.scale(size / 64, size / 64 * (.08 + .92 * Math.abs(Math.cos(Math.min(1, t / .24) * Math.PI))));
-      if (lit) box(-31, -31, 62, 62, 15, skin === 1 ? "#c5d8ee40" : "#ffb24140");
-      box(-28, -26, 56, 56, 12, lit ? (skin === 1 ? "#2a3c52" : skin === 2 ? "#7a4e10" : "#b85026") : "#101528");
-      box(-28, -29, 56, 56, 12, lit ? gold : off);
-      ctx.strokeStyle = lit ? (skin === 1 ? "#f4fbff" : "#fff6cb") : "#424d70";
-      ctx.lineWidth = 1.3;
-      ctx.stroke();
+      if (lit) box(-31, -31, 62, 62, 15, gold + "48");
+      block(ctx, -28, -28, 56, 56, lit ? gold : C.slate, { r: 13, lip: 5, gloss: lit ? .5 : .16 });
       if (lit) {
         ctx.globalCompositeOperation = "lighter";
         dot(0, 0, 32, bloom);
         ctx.globalCompositeOperation = "source-over";
         dot(0, 0, 16, "#ffffff48");
         dot(0, 0, 10, skin === 1 ? "#ffffff" : "#fff9de");
-      } else dot(0, 0, 5, "#485478");
+      } else {
+        dot(0, -1, 10, "#1d2250");
+        dot(0, -1, 5, "#4d56a0");
+      }
       if (armed >= 0) {
         dot(-19, -19, 4, hues[armed]);
         if (armed === 1) {

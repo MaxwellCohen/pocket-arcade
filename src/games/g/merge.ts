@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Fx, backdrop, hit, hud, panel, powerRow, reducedMotion, rrect, text, tray, type ActivePower, type Rect } from "../kit";
+import { C, Fx, backdrop, block, board as boardFrame, hit, hud, powerRow, reducedMotion, rrect, text, tray, well, type ActivePower, type Rect } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -43,15 +43,6 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   const x = (i: number) => BX + (i % N) * cell + cell / 2;
   const y = (i: number) => BY + Math.floor(i / N) * cell + cell / 2;
   const level = () => Math.max(1, Math.log2(Math.max(...board)) - 1);
-  const faces = colors.map((color, i) => {
-    const face = ctx.createLinearGradient(0, -41, 0, 41);
-    if (i) {
-      face.addColorStop(0, "#ffffff");
-      face.addColorStop(skin ? .28 : .12, color);
-      face.addColorStop(1, skin === 1 ? "#31445c" : skin === 2 ? "#6e4810" : color + "cf");
-    }
-    return face;
-  });
   type Slide = { from: number; to: number; value: number };
   type Direction = "left" | "right" | "up" | "down";
   let slides: Slide[] = [], merged: number[] = [], spawned: number[] = [];
@@ -291,10 +282,8 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       }
       ctx.globalCompositeOperation = "source-over";
     }
-    rrect(ctx, -41, -41, 82, 82, 14);
-    ctx.fillStyle = faces[rank];
-    ctx.fill();
-    text(ctx, String(n), 0, 1, n >= 1000 ? 28 : n >= 100 ? 35 : 43, C.bg);
+    block(ctx, -41, -41, 82, 82, colors[rank], { r: 16, lip: 7 });
+    text(ctx, String(n), 0, -1, n >= 1000 ? 28 : n >= 100 ? 35 : 43, C.night);
     ctx.restore();
   }
 
@@ -319,25 +308,15 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       left: `Level ${level()}`,
       center: blitz ? fmt(timeLeft) : String(score),
       right: fever > 0 ? "FEVER ×2" : blitz ? `${score}` : `Best ${Math.max(...board)}`,
-    });
+    }, 8 - oy / scale);
     const items: ActivePower[] = [];
     if (double) items.push({ icon: "×2", color: powers[2].color, frac: 1 });
     if (fever > 0) items.push({ icon: "★", color: C.pink, frac: fever / 4 });
     if (items.length) powerRow(ctx, DW / 2, below + 15, items);
     ctx.save();
     fx.camera(ctx, BX + BOARD / 2, BY + BOARD / 2);
-    panel(ctx, BX - 6, BY - 6, BOARD + 12, BOARD + 12, { r: 18, fill: C.bgDeep });
-    if (hl) {
-      rrect(ctx, BX - 6, BY - 6, BOARD + 12, BOARD + 12, 18);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = hl;
-      ctx.stroke();
-    }
-    ctx.fillStyle = C.panel;
-    for (let i = 0; i < N * N; i++) {
-      rrect(ctx, x(i) - 41 * cs, y(i) - 41 * cs, 82 * cs, 82 * cs, 14 * cs);
-      ctx.fill();
-    }
+    boardFrame(ctx, BX - 6, BY - 6, BOARD + 12, BOARD + 12, theme, { border: hl || undefined });
+    for (let i = 0; i < N * N; i++) well(ctx, x(i) - 41 * cs, y(i) - 41 * cs, 82 * cs, 82 * cs, 16 * cs);
     if (age < .11) {
       const t = 1 - (1 - age / .11) ** 3;
       for (const s of slides) tile(s.value, x(s.from) + (x(s.to) - x(s.from)) * t, y(s.from) + (y(s.to) - y(s.from)) * t, 1);
@@ -366,7 +345,10 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     const hint = selected === 0 ? "Tap a tile to destroy it" : selected === 1 ? source < 0 ? "Tap two tiles to swap" : "Pick a different number" :
       warn ? warn : double ? "Next merge ×2" : fever > 0 ? "FEVER ×2" : "Swipe or use arrow keys  ·  Undo every " + cfg.undo + " pts";
     text(ctx, hint, DW / 2, TRAY_Y + 74, hint.length > 30 ? 13 : 16, warn ? C.warn : C.muted, { weight: 700 });
-    fx.drawOverlay(ctx, DW, DH);
+    ctx.restore();
+    ctx.save();
+    ctx.scale(scale, scale);
+    fx.drawOverlay(ctx, w / scale, h / scale);
     ctx.restore();
   }
 

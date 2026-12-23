@@ -5,7 +5,6 @@ import { chase, cheer, runGoals, type Goal } from "./goals";
 import { openRecord, readBest, type Settings } from "./record";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { getGame, loadGame, thumbUrl } from "../games/registry";
-import { isMuted, play as sound, setMuted, unlockSound } from "../games/sound";
 import type { Difficulty, GameMeta, StartGame } from "../games/types";
 
 const DIFFICULTIES: { id: Difficulty; name: string }[] = [
@@ -17,7 +16,6 @@ const DIFFICULTIES: { id: Difficulty; name: string }[] = [
 const FINE = "(hover: hover) and (pointer: fine)";
 
 function haptic(kind: "tap" | "hit" | "big") {
-  sound(kind === "tap" ? "tap" : "thud");
   try {
     navigator.vibrate?.(kind === "tap" ? 8 : kind === "hit" ? 20 : [30, 40, 60]);
   } catch {}
@@ -66,13 +64,6 @@ export function GamePlayer({
   const [level, setLevel] = useState(0);
   const [toast, setToast] = useState("");
   const [fine, setFine] = useState(false);
-  const [quiet, setQuiet] = useState(false);
-  useEffect(() => setQuiet(isMuted()), []);
-  const toggleSound = () => {
-    setMuted(!isMuted());
-    setQuiet(isMuted());
-    unlockSound();
-  };
   const [side, setSide] = useState(false);
   useEffect(() => setFine(matchMedia(FINE).matches), []);
   const skinKey = `arcade:skin:${slug}`;
@@ -186,10 +177,7 @@ export function GamePlayer({
         // Games may jump past several goals at once: cheer for the last one.
         const cheered = reached;
         while (reached < aims.length && s >= aims[reached].at) reached++;
-        if (reached > cheered) {
-          setToast(cheer(aims[reached - 1]));
-          sound("best");
-        }
+        if (reached > cheered) setToast(cheer(aims[reached - 1]));
       },
       gameOver: (msg) => {
         if (ended) return;
@@ -200,8 +188,7 @@ export function GamePlayer({
           setBest(scoreRef.current);
           setNewBest(true);
           haptic("big");
-          sound("best");
-        } else sound("over");
+        }
         const current = awards(progress());
         const earned = current.filter((t, i) => t.earned && !previous.current[i]);
         previous.current = current.map(t => t.earned);
@@ -219,7 +206,6 @@ export function GamePlayer({
   }, [playing, run, game]);
 
   const play = () => {
-    unlockSound();
     try {
       if (settings && !settings.date) localStorage.setItem(`arcade:${slug}`, JSON.stringify(settings));
       const recent: string[] = JSON.parse(localStorage.getItem("arcade:recent") ?? "[]");
@@ -285,7 +271,6 @@ export function GamePlayer({
           {goal?.label && <p class="goal">{goal.label}</p>}
         </div>
         <span class="score" key={score}>{score}</span>
-        {!playing && <button class="btn" onClick={toggleSound} aria-label="Sound" aria-pressed={!quiet}>{quiet ? "🔇" : "🔊"}</button>}
         {playing && !over && (
           <>
             <button class="btn" aria-label="How to play" onClick={() => setPause("help")}>?</button>
@@ -389,7 +374,6 @@ export function GamePlayer({
               <button class="play-again" onClick={() => setPause(false)}>Resume</button>
               <div class="panel-links">
                 <button class="link-btn" onClick={() => setRun((r) => r + 1)}>Restart</button>
-                <button class="link-btn" onClick={toggleSound}>Sound {quiet ? "off" : "on"}</button>
                 <button class="link-btn" onClick={toMenu}>{date ? "Challenge info" : "Change mode"}</button>
               </div>
               <a class="home-link" href="/">All games</a>

@@ -1,6 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
 import { C, Combo, Fx, TAU, backdrop, block, hit, hud, powerRow, rrect, shade, text, tray, bar, type Rect } from "../kit";
-import { tone } from "../sound";
 
 export const meta: GameMeta = {
   modes: [
@@ -11,9 +10,6 @@ export const meta: GameMeta = {
   howTo: ["Watch the pads light up in order.", "Tap them back in the same order.", "Answer before the bar runs out for a speed bonus."],
   keys: ["Arrows press the 4 pads", "1-4 use power cards", "Click a pad to press it"],
 };
-
-/** Each pad has its own note, so a pattern is also a tune. */
-const NOTES = [659, 523, 392, 330];
 
 const DIFF = {
   easy: { lives: 3, tempo: 1.6, rewardEvery: 1, revFrom: 12 },
@@ -55,7 +51,6 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   function flash(i: number, count: number, seconds: number) {
     light[i] = seconds;
     rings[i] = .44;
-    if (count < 30) tone(NOTES[i], Math.max(.2, seconds), .2);
     if (count) fx.burst(x(i), y(i), colors[i], count, count > 12 ? 260 : 150);
   }
 
@@ -98,7 +93,6 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     expected = sequence[reverse ? sequence.length - 1 - index : index];
     flash(i, 10, .19);
     if (i !== expected) {
-      tone(110, .4, .2, "sawtooth");
       fx.hitStop(.06);
       fx.shake(8);
       buzz(lives > 1 ? "hit" : "big");

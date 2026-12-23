@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Combo, Fx, backdrop, hit, hud, panel, powerRow, text, tray, type Rect } from "../kit";
+import { C, Combo, Fx, backdrop, block, board as boardFrame, hit, hud, panel, powerRow, star, text, tray, well, type Rect } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -7,7 +7,7 @@ export const meta: GameMeta = {
     { id: "timed", name: "Timed", desc: "Beat each board before the clock runs out." },
     { id: "big", name: "Big", desc: "Every board is a bigger 6x6 grid." },
   ],
-  howTo: ["Tap a bulb to flip it and its neighbors.", "Turn every light off in as few taps as you can.", "Single, Sweep, Hint and Undo help in a pinch."],
+  howTo: ["Tap a bulb to flip it and its neighbors.", "Turn every light off in as few taps as you can.", "Switch the star bulb off with your last tap for +150."],
   keys: ["Arrows move, Space flips", "Click a bulb to flip it"],
 };
 
@@ -24,16 +24,13 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   const scale = Math.min(w / 360, h / 520);
   const height = Math.min(780, h / scale);
   const left = (w - 360 * scale) / 2, top = (h - height * scale) / 2;
+  // the whole canvas in game units: the sky fills it, past the 360-wide stage
+  const sx = -left / scale, sy = -top / scale, sw = w / scale, sh = h / scale;
   const mid = height / 2;
   canvas.style.touchAction = "none";
-  ctx.fillStyle = C.bg;
-  ctx.fillRect(0, 0, w, h);
   ctx.save();
   ctx.translate(left, top);
   ctx.scale(scale, scale);
-  ctx.beginPath();
-  ctx.rect(0, 0, 360, height);
-  ctx.clip();
 
   const fx = new Fx();
   const combo = new Combo(999, 2, 5);
@@ -68,6 +65,8 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
 
   const finalLevel = 10;
   let n = 5, size = 64, par = 0, cursor = -1, hint = -1;
+  /** The star bulb. It starts lit, so an odd number of the solution's taps reach it and one can go last. */
+  let special = -1;
   let ripple = 0, origin = 0, column = false, repair = false;
   const previous = new Int32Array(6);
   const arcs = new Uint8Array(36);
@@ -82,22 +81,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   let glitter = 0;
   const rows = new Int32Array(6);
   const flips = new Float32Array(36);
-  const gold = ctx.createLinearGradient(0, -32, 0, 32);
-  if (skin === 1) {
-    gold.addColorStop(0, "#f7fbff");
-    gold.addColorStop(.45, "#c5d7ea");
-    gold.addColorStop(1, "#6d8eac");
-  } else if (skin === 2) {
-    gold.addColorStop(0, "#fffce8");
-    gold.addColorStop(.35, "#ffd24a");
-    gold.addColorStop(1, "#c47a10");
-  } else {
-    gold.addColorStop(0, "#fff695");
-    gold.addColorStop(1, "#ff992f");
-  }
-  const off = ctx.createLinearGradient(0, -32, 0, 32);
-  off.addColorStop(0, "#303b5c");
-  off.addColorStop(1, "#1c233c");
+  const gold = skin === 1 ? "#cfe0f2" : skin === 2 ? "#ffc93a" : "#ffb53a";
 
   const boardY = 104 + Math.max(0, (height - 104 - 404) / 2);
   const tools = ["Single", "Sweep", "Hint", "Undo"];
@@ -139,7 +123,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   const cx = (i: number) => 20 + (i % n + .5) * size;
   const cy = (i: number) => boardY + (Math.floor(i / n) + .5) * size;
 
-  function celebrate(rating: number) {
+  function celebrate(rating: number, finale: boolean) {
     stars = rating;
     buzz(rating === 3 ? "big" : "hit");
     totalStars += stars;
@@ -151,13 +135,17 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       }
     } else combo.reset();
     const streak = Math.min(3, combo.count);
-    const bonus = stars * 100 * Math.max(1, streak) * (combo.fever > 0 ? 2 : 1);
+    const bonus = stars * 100 * Math.max(1, streak) * (combo.fever > 0 ? 2 : 1) + (finale ? 150 : 0);
     setScore(score += bonus);
     won = 1.65;
     fx.impact(180, mid, accent, 1.2);
     fx.flash(accent);
     fx.burst(75, mid, accent, 30);
     fx.burst(285, mid, C.gold, 30);
+    if (finale) {
+      fx.popup(Math.max(130, Math.min(230, cx(special))), cy(special) - 24, "STAR FINISH! +150", C.pink, true);
+      fx.burst(cx(special), cy(special), C.pink, 34, 260);
+    }
     fx.popup(180, mid - 54, "+" + bonus, C.gold, true);
   }
 
@@ -208,16 +196,22 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       }
     }
     entrance = Math.max(0, entrance - dt * 3);
-    backdrop(ctx, 360, height, time, theme, { level, pulse });
+    ctx.translate(sx, sy);
+    backdrop(ctx, sw, sh, time, theme, { level, pulse });
+    ctx.translate(-sx, -sy);
     if (combo.fever > 0) {
       ctx.fillStyle = "#ff568e24";
-      ctx.fillRect(0, 0, 360, height);
+      ctx.fillRect(sx, sy, sw, sh);
     }
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, sy, 360, sh);
+    ctx.clip();
     fx.camera(ctx, 180, mid);
     ctx.save();
     ctx.translate(0, 15 * entrance ** 2);
-    panel(ctx, 15, boardY - 5, 330, 330, { r: 21, fill: "#090f20", alpha: .85 });
+    boardFrame(ctx, 15, boardY - 5, 330, 330, theme);
+    for (let i = 0; i < n * n; i++) well(ctx, cx(i) - size * .44, cy(i) - size * .44, size * .88, size * .88, 13);
     draw(dt);
     ctx.restore();
     if (won > 0) {
@@ -226,13 +220,13 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
         const at = 1.4 - i * .31;
         if (won >= at && won - dt < at) fx.burst(60 + i * 120, mid - 78 - (i % 2) * 62, hues[i], 30);
       }
-      panel(ctx, 50, mid - 45 + lift, 260, 100, { r: 22, fill: "#0b1026", alpha: .96 });
+      panel(ctx, 50, mid - 45 + lift, 260, 100, { r: 22, alpha: .97 });
       const streak = Math.min(3, combo.count);
       text(ctx, "Level " + level + " clear" + (streak > 1 ? "  ×" + streak : ""), 180, mid - 15 + lift, 21);
       for (let i = 0; i < 3; i++) {
         const bounce = Math.max(0, 1 - Math.abs(won - 1.28 + i * .13) * 7);
         const lit = i < stars && won < 1.43 - i * .13;
-        text(ctx, "★", 133 + i * 47, mid + 25 + lift, 32 + bounce * 9, lit ? C.gold : "#394364");
+        text(ctx, "★", 133 + i * 47, mid + 25 + lift, 32 + bounce * 9, lit ? C.gold : C.slate);
       }
     }
     fx.drawWorld(ctx);
@@ -245,7 +239,9 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       right: mode === "timed" ? moves + "/" + par : "Par " + par,
     }, hudY);
     if (combo.fever > 0) powerRow(ctx, 180, hudY + 72, [{ icon: "★", color: C.gold, frac: combo.fever / 5 }]);
-    fx.drawOverlay(ctx, 360, height);
+    ctx.translate(sx, sy);
+    fx.drawOverlay(ctx, sw, sh);
+    ctx.translate(-sx, -sy);
     if (ending > 0 && (ending -= real) <= 0) return finish("Time's up on level " + level + "  ★ " + totalStars);
     if (won > 0 && (won -= dt) <= 0) {
       if (level === finalLevel) {
@@ -309,6 +305,8 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       for (let j = 0; j < Math.min(goal, n); j++) toggle(rows, 0, 1 << j);
       par = solve().length;
     }
+    const lit = flips.reduce<number[]>((all, _, i) => i < n * n && rows[Math.floor(i / n)] >> (i % n) & 1 ? [...all, i] : all, []);
+    special = lit.length ? lit[Math.floor(rand() * lit.length)] : -1;
   }
 
   function draw(dt: number) {
@@ -319,19 +317,23 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       ctx.save();
       ctx.translate(cx(i), cy(i));
       ctx.scale(size / 64, size / 64 * (.08 + .92 * Math.abs(Math.cos(Math.min(1, t / .24) * Math.PI))));
-      if (lit) box(-31, -31, 62, 62, 15, skin === 1 ? "#c5d8ee40" : "#ffb24140");
-      box(-28, -26, 56, 56, 12, lit ? (skin === 1 ? "#2a3c52" : skin === 2 ? "#7a4e10" : "#b85026") : "#101528");
-      box(-28, -29, 56, 56, 12, lit ? gold : off);
-      ctx.strokeStyle = lit ? (skin === 1 ? "#f4fbff" : "#fff6cb") : "#424d70";
-      ctx.lineWidth = 1.3;
-      ctx.stroke();
+      if (lit) box(-31, -31, 62, 62, 15, gold + "48");
+      block(ctx, -28, -28, 56, 56, lit ? gold : C.slate, { r: 13, lip: 5, gloss: lit ? .5 : .16 });
       if (lit) {
         ctx.globalCompositeOperation = "lighter";
         dot(0, 0, 32, bloom);
         ctx.globalCompositeOperation = "source-over";
         dot(0, 0, 16, "#ffffff48");
         dot(0, 0, 10, skin === 1 ? "#ffffff" : "#fff9de");
-      } else dot(0, 0, 5, "#485478");
+      } else {
+        dot(0, -1, 10, "#1d2250");
+        dot(0, -1, 5, "#4d56a0");
+      }
+      if (i === special) {
+        star(ctx, 0, 0, 17 + Math.sin(time * 4) * 1.5);
+        ctx.fillStyle = lit ? "#e0245e" : C.gold;
+        ctx.fill();
+      }
       if (armed >= 0) {
         dot(-19, -19, 4, hues[armed]);
         if (armed === 1) {
@@ -380,7 +382,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     drawTray(armed === 0 ? "Tap one bulb to switch it" : armed === 1 ?
       (column ? "Tap a column · Sweep again to cancel" : "Tap a row · Sweep again for columns") :
       repair ? (hint < 0 ? "Tap Hint for a free corrective switch" : "Tap the outlined bulb for a free single switch") :
-      hint >= 0 ? "Tap the outlined bulb" : "Turn off every light");
+      hint >= 0 ? "Tap the outlined bulb" : "All lights off · Star bulb last for +150");
   }
 
   function tool(i: number) {
@@ -445,7 +447,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     }
     fx.burst(cx(i), cy(i), C.gold, 9);
     buzz("tap");
-    if (!rows.some(Boolean)) celebrate(moves <= par + D.star3 ? 3 : moves <= par + D.star2 ? 2 : 1);
+    if (!rows.some(Boolean)) celebrate(moves <= par + D.star3 ? 3 : moves <= par + D.star2 ? 2 : 1, special >= 0 && !!arcs[special]);
   }
 
   function tap(e: PointerEvent) {

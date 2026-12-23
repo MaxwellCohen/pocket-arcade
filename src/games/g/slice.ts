@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Fx, TAU, bar, hud, panel, rrect, text } from "../kit";
+import { C, Fx, TAU, backdrop, bar, hud, panel, rrect, text } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -9,7 +9,7 @@ export const meta: GameMeta = {
   ],
   howTo: [
     "Swipe through the sushi to slice it.",
-    "Slice 3 or more in one swipe for a combo bonus.",
+    "Slice 3 or more in one swipe for a combo. Slash the giant tuna like mad!",
     "Never slice a pufferfish! Golden sushi brings a treat.",
   ],
   keys: ["Drag with the mouse to slice", "Arrows or WASD sweep the knife"],
@@ -48,6 +48,10 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
   let trail: { x: number; y: number; t: number }[] = [];
   let pointer = -1, bx = W / 2, by = H * 0.6, lastBuzz = 0;
   const held = new Set<string>();
+  /** The giant tuna hangs over the board for a moment: every cut scores. */
+  let tuna: { x: number; y: number; left: number; hits: number; cool: number; wobble: number } | null = null;
+  let tunaAt = orders ? Infinity : frenzy ? 14 : 20;
+  const TUNA_TIME = 2.8, TUNA_R = R * 2.3;
 
   // ---------- Rules ----------
 
@@ -202,6 +206,19 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     by = y;
     trail.push({ x, y, t: 0 });
     for (const it of cut) if (!ending) slice(it, Math.atan2(dy, dx));
+    if (tuna && tuna.cool <= 0 && d2 > R * R * 0.04) {
+      const k = Math.max(0, Math.min(1, ((tuna.x - x + dx) * dx + (tuna.y - y + dy) * dy) / d2));
+      if (Math.hypot(x - dx + dx * k - tuna.x, y - dy + dy * k - tuna.y) < TUNA_R) {
+        tuna.cool = 0.08;
+        tuna.hits++;
+        tuna.wobble = 1;
+        add(10);
+        fx.burst(x, y, JUICE[3], 10, 300);
+        fx.shake(2);
+        fx.popup(tuna.x, tuna.y - TUNA_R, tuna.hits + (tuna.hits === 1 ? " cut" : " cuts"), C.gold, true);
+        buzz("tap");
+      }
+    }
   }
 
   function fly(it: Item, dt: number) {
@@ -227,7 +244,28 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     if (chain && (chainT -= real) <= 0) settle();
     for (const q of queue) if ((q.t -= dt) <= 0) launch(q.kind);
     queue = queue.filter((q) => q.t > 0);
-    if ((wait -= dt) <= 0) wave();
+    if (tuna) {
+      tuna.cool -= real;
+      tuna.wobble = Math.max(0, tuna.wobble - real * 5);
+      tuna.y += (H * 0.45 - tuna.y) * (1 - Math.exp(-dt * 6));
+      if ((tuna.left -= dt) <= 0) {
+        const { x, y, hits } = tuna;
+        tuna = null;
+        wait = 0.8;
+        if (hits) {
+          add(hits * 5);
+          fx.impact(x, y, C.gold, 1.4);
+          fx.banner(hits + (hits === 1 ? " CUT!" : " CUTS!"), C.gold, "+" + hits * 5 + " bonus");
+        }
+      }
+    } else if (age >= tunaAt) {
+      // Let the board empty first, so nothing is dropped behind the tuna.
+      if (!items.length && !queue.length) {
+        tunaAt = age + (frenzy ? 18 : 26);
+        tuna = { x: W / 2, y: H + TUNA_R, left: TUNA_TIME, hits: 0, cool: 0, wobble: 0 };
+        fx.banner("GIANT TUNA!", C.pink, "Slash it!");
+      }
+    } else if ((wait -= dt) <= 0) wave();
     const sx = Number(held.has("right")) - Number(held.has("left")), sy = Number(held.has("down")) - Number(held.has("up"));
     if (pointer < 0 && (sx || sy)) {
       const v = Math.max(W, H * 0.7) * 1.6 * real;
@@ -345,13 +383,12 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
   }
 
   function draw() {
-    c.fillStyle = "#2a1c1f";
-    c.fillRect(0, 0, W, H);
+    backdrop(c, W, H, age, theme);
     c.save();
     fx.camera(c, W / 2, H / 2);
     const plank = H / 7;
     for (let i = 0; i < 7; i++) {
-      c.fillStyle = i % 2 ? "#3a272a" : "#35242a";
+      c.fillStyle = i % 2 ? "#0c0f2999" : "#1a1f4599";
       c.fillRect(-20, i * plank, W + 40, plank - 2);
       c.fillStyle = "#ffffff08";
       c.fillRect(W * ((i * 0.37) % 0.6), (i + 0.35) * plank, W * 0.45, 2);
@@ -377,6 +414,15 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
       food(it.kind, R);
       c.restore();
     }
+    if (tuna) {
+      c.save();
+      c.translate(tuna.x, tuna.y);
+      c.rotate(Math.sin(age * 5) * 0.08 + tuna.wobble * 0.14 * (tuna.hits % 2 ? 1 : -1));
+      c.scale(1 + tuna.wobble * 0.1, 1 - tuna.wobble * 0.08);
+      food(3, TUNA_R * 0.9);
+      c.restore();
+      bar(c, tuna.x - R * 1.6, tuna.y + TUNA_R * 1.05, R * 3.2, tuna.left / TUNA_TIME, C.gold, 5);
+    }
     fx.drawWorld(c);
     c.lineCap = "round";
     for (let i = 1; i < trail.length; i++) {
@@ -393,7 +439,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     c.restore();
 
     const y = hud(c, W, theme, {
-      left: orders ? "Order " + Math.min(order, ORDERS) + "/" + ORDERS : frenzy ? sliced + " sliced" : undefined,
+      left: orders ? "Order " + Math.min(order, ORDERS) + "/" + ORDERS : sliced + " sliced",
       center: score.toLocaleString("en-US"),
       ...(frenzy ? { right: Math.ceil(timeLeft) + " s" } : { lives: { n: Math.max(0, lives), max: D.lives } }),
     });

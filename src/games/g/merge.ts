@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Fx, backdrop, hit, hud, panel, powerRow, reducedMotion, rrect, text, tray, type ActivePower, type Rect } from "../kit";
+import { C, Fx, backdrop, block, board as boardFrame, hit, hud, powerRow, reducedMotion, rrect, star, text, tray, well, type ActivePower, type Rect } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -7,7 +7,7 @@ export const meta: GameMeta = {
     { id: "big", name: "Big 5x5", desc: "A roomier 5x5 board with smaller tiles." },
     { id: "blitz", name: "Blitz", desc: "Score as much as you can before time runs out." },
   ],
-  howTo: ["Swipe or use arrow keys to slide tiles.", "Equal numbers merge. Use power gems wisely."],
+  howTo: ["Swipe or use arrow keys to slide tiles.", "Equal numbers merge. Use power gems wisely.", "Merge a star tile before its moves run out for a jackpot."],
   keys: ["Arrow keys slide tiles", "Drag mouse to swipe"],
 };
 
@@ -43,19 +43,13 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   const x = (i: number) => BX + (i % N) * cell + cell / 2;
   const y = (i: number) => BY + Math.floor(i / N) * cell + cell / 2;
   const level = () => Math.max(1, Math.log2(Math.max(...board)) - 1);
-  const faces = colors.map((color, i) => {
-    const face = ctx.createLinearGradient(0, -41, 0, 41);
-    if (i) {
-      face.addColorStop(0, "#ffffff");
-      face.addColorStop(skin ? .28 : .12, color);
-      face.addColorStop(1, skin === 1 ? "#31445c" : skin === 2 ? "#6e4810" : color + "cf");
-    }
-    return face;
-  });
   type Slide = { from: number; to: number; value: number };
   type Direction = "left" | "right" | "up" | "down";
   let slides: Slide[] = [], merged: number[] = [], spawned: number[] = [];
-  let previous: { tiles: number[]; score: number } | undefined;
+  let previous: { tiles: number[]; score: number; lucky: number; luck: number } | undefined;
+  // The star tile: its cell, where it slid from, moves left, and moves until the next one.
+  let lucky = -1, luckyFrom = -1, luck = 0, calm = 8, jackpot = 0;
+  const LUCK = 12;
   let queued: Direction | undefined;
   let score = 0, tokens = 0, earned = 0, frame = 0, last = performance.now();
   let age = .11, time = 0, finish = "", warn = "", moves = 0, timeLeft: number = cfg.time;
@@ -127,6 +121,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
 
   function destroy(i: number) {
     board[i] = 0;
+    if (i === lucky) lucky = -1;
     fx.ring(x(i), y(i), powers[selected].color, 60);
     fx.burst(x(i), y(i), powers[selected].color, 20);
     fx.shake(6);
@@ -158,6 +153,8 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     } else {
       if (board[source] === board[i]) return;
       [board[source], board[i]] = [board[i], board[source]];
+      if (lucky === i) lucky = source;
+      else if (lucky === source) lucky = i;
       for (const j of [source, i]) {
         fx.ring(x(j), y(j), powers[1].color, 50);
         fx.burst(x(j), y(j), powers[1].color, 12);
@@ -203,7 +200,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     }
     if (paths.every(s => s.from === s.to)) return;
     const oldLevel = level();
-    previous = { tiles: board.slice(), score };
+    previous = { tiles: board.slice(), score, lucky, luck };
     slides = paths;
     merged = pairs;
     spawned = [];
@@ -212,6 +209,23 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     board.splice(0, N * N, ...next);
     spawn();
     if (cfg.extra && ++moves % cfg.extra === 0 && board.filter(n => !n).length > 1) spawn();
+    luckyFrom = lucky;
+    jackpot = 0;
+    if (lucky >= 0) {
+      lucky = paths.find(s => s.from === lucky)!.to;
+      if (pairs.includes(lucky)) {
+        jackpot = Math.max(50, Math.max(...board));
+        score += jackpot;
+        lucky = -1;
+        calm = 8;
+      } else if (--luck <= 0) {
+        lucky = -1;
+        calm = 5;
+      }
+    } else if (--calm <= 0 && spawned.length) {
+      lucky = spawned[0];
+      luck = LUCK;
+    }
     if (pairs.length >= 3 && fever <= 0) fx.banner("FEVER!", C.pink);
     if (pairs.length >= 3) fever = 4;
     doubled = double && pairs.length ? pairs[0] : -1;
@@ -237,6 +251,9 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     tokens--;
     board.splice(0, N * N, ...previous.tiles);
     score = previous.score;
+    ({ lucky, luck } = previous);
+    luckyFrom = -1;
+    jackpot = 0;
     previous = queued = undefined;
     setScore(score);
     slides = [];
@@ -257,6 +274,12 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     if (finish) buzz("big");
     else if (merged.length >= 4) buzz("hit");
     else if (merged.length) buzz("tap");
+    if (jackpot) {
+      const i = slides.find(s => s.from === luckyFrom)!.to;
+      fx.popup(Math.max(95, Math.min(255, x(i))), y(i) - 44, `JACKPOT! +${jackpot}`, C.gold, true);
+      fx.impact(x(i), y(i), C.gold, .8);
+      fx.burst(x(i), y(i), C.gold, 30, 240);
+    }
     for (const i of merged) {
       const v = board[i] * multiplier * (i === doubled ? 2 : 1);
       fx.popup(x(i), y(i) - 18, `+${v}`, v >= 64 ? C.pink : C.warn, v >= 64);
@@ -267,7 +290,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     }
   }
 
-  function tile(n: number, cx: number, cy: number, size: number) {
+  function tile(n: number, cx: number, cy: number, size: number, starred = false) {
     if (size <= 0) return;
     const rank = Math.min(colors.length - 1, Math.log2(n));
     ctx.save();
@@ -291,10 +314,21 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       }
       ctx.globalCompositeOperation = "source-over";
     }
-    rrect(ctx, -41, -41, 82, 82, 14);
-    ctx.fillStyle = faces[rank];
-    ctx.fill();
-    text(ctx, String(n), 0, 1, n >= 1000 ? 28 : n >= 100 ? 35 : 43, C.bg);
+    block(ctx, -41, -41, 82, 82, colors[rank], { r: 16, lip: 7 });
+    text(ctx, String(n), 0, -1, n >= 1000 ? 28 : n >= 100 ? 35 : 43, C.night);
+    if (starred) {
+      rrect(ctx, -41, -41, 82, 82, 16);
+      ctx.lineWidth = 5 + Math.sin(time * 7) * 1.5;
+      ctx.strokeStyle = "#fff";
+      ctx.stroke();
+      star(ctx, 31, -31, 22);
+      ctx.fillStyle = "#fff";
+      ctx.fill();
+      star(ctx, 31, -31, 17);
+      ctx.fillStyle = "#f0a01c";
+      ctx.fill();
+      text(ctx, String(luck), 31, -29, 13, C.night);
+    }
     ctx.restore();
   }
 
@@ -319,28 +353,18 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       left: `Level ${level()}`,
       center: blitz ? fmt(timeLeft) : String(score),
       right: fever > 0 ? "FEVER ×2" : blitz ? `${score}` : `Best ${Math.max(...board)}`,
-    });
+    }, 8 - oy / scale);
     const items: ActivePower[] = [];
     if (double) items.push({ icon: "×2", color: powers[2].color, frac: 1 });
     if (fever > 0) items.push({ icon: "★", color: C.pink, frac: fever / 4 });
     if (items.length) powerRow(ctx, DW / 2, below + 15, items);
     ctx.save();
     fx.camera(ctx, BX + BOARD / 2, BY + BOARD / 2);
-    panel(ctx, BX - 6, BY - 6, BOARD + 12, BOARD + 12, { r: 18, fill: C.bgDeep });
-    if (hl) {
-      rrect(ctx, BX - 6, BY - 6, BOARD + 12, BOARD + 12, 18);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = hl;
-      ctx.stroke();
-    }
-    ctx.fillStyle = C.panel;
-    for (let i = 0; i < N * N; i++) {
-      rrect(ctx, x(i) - 41 * cs, y(i) - 41 * cs, 82 * cs, 82 * cs, 14 * cs);
-      ctx.fill();
-    }
+    boardFrame(ctx, BX - 6, BY - 6, BOARD + 12, BOARD + 12, theme, { border: hl || undefined });
+    for (let i = 0; i < N * N; i++) well(ctx, x(i) - 41 * cs, y(i) - 41 * cs, 82 * cs, 82 * cs, 16 * cs);
     if (age < .11) {
       const t = 1 - (1 - age / .11) ** 3;
-      for (const s of slides) tile(s.value, x(s.from) + (x(s.to) - x(s.from)) * t, y(s.from) + (y(s.to) - y(s.from)) * t, 1);
+      for (const s of slides) tile(s.value, x(s.from) + (x(s.to) - x(s.from)) * t, y(s.from) + (y(s.to) - y(s.from)) * t, 1, s.from === luckyFrom);
     } else {
       const t = Math.min(1, (age - .11) / .16);
       for (let i = 0; i < N * N; i++) {
@@ -351,7 +375,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
           ctx.fillStyle = powers[selected].color + (i === source ? "ff" : "66");
           ctx.fill();
         }
-        tile(board[i], x(i), y(i), size * (i === source ? .83 : 1));
+        tile(board[i], x(i), y(i), size * (i === source ? .83 : 1), i === lucky);
       }
     }
     fx.drawWorld(ctx);
@@ -366,7 +390,10 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     const hint = selected === 0 ? "Tap a tile to destroy it" : selected === 1 ? source < 0 ? "Tap two tiles to swap" : "Pick a different number" :
       warn ? warn : double ? "Next merge ×2" : fever > 0 ? "FEVER ×2" : "Swipe or use arrow keys  ·  Undo every " + cfg.undo + " pts";
     text(ctx, hint, DW / 2, TRAY_Y + 74, hint.length > 30 ? 13 : 16, warn ? C.warn : C.muted, { weight: 700 });
-    fx.drawOverlay(ctx, DW, DH);
+    ctx.restore();
+    ctx.save();
+    ctx.scale(scale, scale);
+    fx.drawOverlay(ctx, w / scale, h / scale);
     ctx.restore();
   }
 

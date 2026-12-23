@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Combo, Fx, TAU, backdrop, hud, powerRow, rrect, text } from "../kit";
+import { C, Combo, Fx, TAU, backdrop, ball as sphere, block, board, glow, hud, powerOrb, powerRow, text } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -7,7 +7,7 @@ export const meta: GameMeta = {
     { id: "survival", name: "Survival", desc: "One goal against ends the run. Score = rallies." },
     { id: "chaos", name: "Chaos", desc: "Always multi-ball. Defend two or three at once." },
   ],
-  howTo: ["Drag left and right to move your paddle.", "Hit the ball past the CPU paddle at the top.", "Grab glowing orbs for power-ups."],
+  howTo: ["Drag left and right to move your paddle.", "Hit the ball past the CPU paddle at the top.", "Swing fast as you hit it to smash."],
   keys: ["← → to move", "Or just move the mouse"],
 };
 
@@ -38,11 +38,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const clamp = (v: number, r: number) => Math.max(r, Math.min(360 - r, v));
   type Ball = ReturnType<typeof ball>;
   function ball(x: number, y: number, vx: number, vy: number) {
-    return { x, y, vx, vy, trail: new Float32Array(28), length: 0, hold: 0, origin: 0, bend: 1 };
+    return { x, y, vx, vy, trail: new Float32Array(28), length: 0, hold: 0, origin: 0, bend: 1, smash: false };
   }
   const balls: Ball[] = [ball(180, 300, 0, 0)];
   const powers = ["Wide paddle", "Overdrive", "Twin ball", "Curve shot", "Ghost ball", "Wall", "Magnet paddle", "Fireball"];
-  const icons = ["↔", "»", "••", "↶", "◌", "▥", "∪", "✹"];
+  const icons = ["↔", "»", "••", "↶", "◎", "▥", "∪", "✹"];
   const colors = [gold, "#78beff", theme.b, C.pink, C.violet, C.good, "#ff9cc6", "#ff884a"];
   const durations = [7, 5, 8, 7, 7, 9, 8, 9], timers = new Float32Array(8);
   const order = [3, 5, 6, 7, 4, 0, 1, 2];
@@ -52,6 +52,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const ghost = () => timers[4] > 0 && Math.sin(time * 6) < .25;
   let player = 180, target = 180, cpu = 180, points = 0, opponent = 0, score = 0, hits = 0, lives = D.lives;
   let level = 1, radius = baseR, pickup = -1, power = 0, px = 0;
+  /** Sideways speed of the player's paddle; a fast swing smashes the ball. */
+  let swing = 0;
   let bottomHit = 0, topHit = 0;
   let time = 0, last = performance.now(), frame = 0, delay = 0, pointer = -1, pulse = 0, spark = -1;
   let intro = true, finished = false, result = "";
@@ -138,6 +140,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       b.vy = -Math.sqrt(speed * speed - b.vx * b.vx);
     }
     if (timers[1] && b.vy < 0) dt *= 1.35;
+    if (b.smash) dt *= 1.45;
     b.x += b.vx * dt;
     b.y += b.vy * dt;
     if (b.x < 8 || b.x > 352) {
@@ -155,9 +158,15 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       const angle = offset / reach * 1.08;
       b.vx = speed * Math.sin(angle);
       b.vy = (down ? -1 : 1) * speed * Math.cos(angle);
+      b.smash = down && !timers[6] && Math.abs(swing) > 430;
+      if (b.smash) {
+        fx.impact(b.x, wall, gold, .8);
+        fx.popup(clamp(b.x, 50), wall - 34, "SMASH!" + (survival ? "" : " +20"), gold, true);
+        addScore(20);
+      }
       if (down) {
         bottomHit = .18;
-        buzz("tap");
+        buzz(b.smash ? "hit" : "tap");
         b.bend = offset < 0 ? 1 : -1;
         hits++;
         if (survival) {
@@ -219,15 +228,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     c.save();
     c.translate(x, y);
     c.scale(1 + hit * .7, 1 - hit * 2.5);
-    c.beginPath();
-    c.roundRect(-r, -6, r * 2, 12, 6);
-    c.strokeStyle = color + "30";
-    c.lineWidth = hit ? 11 : 6;
-    c.stroke();
-    c.fillStyle = hit > .1 ? "#fff" : color;
-    c.fill();
-    c.fillStyle = "#ffffff99";
-    c.fillRect(-r + 6, -4, r * 2 - 12, 2);
+    glow(c, 0, 0, r * 1.3, color, .22 + hit);
+    block(c, -r, -6, r * 2, 12, hit > .1 ? "#ffffff" : color, { r: 6 });
     c.restore();
   }
 
@@ -239,12 +241,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     c.save();
     c.translate(0, OY);
     fx.camera(c, 180, 300);
-    c.beginPath();
-    c.roundRect(0, 0, 360, 600, 16);
+    board(c, 0, 0, 360, 600, theme, { r: 16 });
     c.save();
+    c.beginPath();
+    c.roundRect(1, 1, 358, 598, 15);
     c.clip();
-    c.fillStyle = "#0d0f1acc";
-    c.fillRect(0, 0, 360, 600);
     if (combo.fever > 0) {
       c.fillStyle = "#ffd84d18";
       c.fillRect(0, 0, 360, 600);
@@ -270,14 +271,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       text(c, "YOU  " + points, 180, 498, 21, aqua, { alpha: .85 });
     }
     if (pickup >= 0) {
-      c.globalCompositeOperation = "lighter";
-      disc(px, 300, 23 + 2 * Math.sin(time * 6), colors[pickup] + "45");
-      c.globalCompositeOperation = "source-over";
-      disc(px, 300, 17, C.panel);
-      c.lineWidth = 2.5;
-      c.strokeStyle = colors[pickup];
-      c.stroke();
-      text(c, icons[pickup], px, 301, 18, colors[pickup]);
+      powerOrb(c, px, 300, 17, icons[pickup], colors[pickup], time);
     }
     for (const b of balls) {
       if (b.hold > 0) {
@@ -286,17 +280,17 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         for (let n = 1; n < 9; n++) disc(player + n * 11 * Math.sin(angle), 532 - n * 11 * Math.cos(angle), 2.5, colors[6]);
       }
       c.globalCompositeOperation = "lighter";
-      const color = timers[7] ? colors[7] : timers[3] ? colors[3] : timers[1] ? colors[1] : b.vy < 0 ? aqua : coral;
+      const color = b.smash ? gold : timers[7] ? colors[7] : timers[3] ? colors[3] : timers[1] ? colors[1] : b.vy < 0 ? aqua : coral;
       const fade = ghost() && b.vy < 0 ? .4 : 1;
       for (let i = b.length - 1; i >= 0; i--) {
         c.globalAlpha = (.55 - i * .04) * fade;
         disc(b.trail[i * 2], b.trail[i * 2 + 1], 8 - i * .52, color);
       }
       c.globalAlpha = fade;
-      disc(b.x, b.y, 14, color + "62");
-      disc(b.x, b.y, 8, "#fff");
-      c.globalAlpha = 1;
       c.globalCompositeOperation = "source-over";
+      glow(c, b.x, b.y, 20, color, .75);
+      sphere(c, b.x, b.y, 8, "#e6f0ff");
+      c.globalAlpha = 1;
     }
     if (skin === 2) {
       const mark = time * 8 | 0;
@@ -304,10 +298,6 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     }
     fx.drawWorld(c);
     c.restore();
-    c.strokeStyle = C.line;
-    c.lineWidth = 1;
-    rrect(c, 0, 0, 360, 600, 16);
-    c.stroke();
     c.restore();
     const pr: { icon: string; color: string; frac: number }[] = [];
     for (let i = 0; i < 8; i++) if (timers[i]) pr.push({ icon: icons[i], color: colors[i], frac: timers[i] / durations[i] });
@@ -316,9 +306,12 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       center: survival ? "Rally " + combo.count : "YOU " + points + " · CPU " + opponent,
       right: combo.fever > 0 ? "FEVER x2" : survival ? undefined : "Rally " + combo.count,
       lives: survival ? { n: lives, max: D.lives } : undefined,
-    });
+    }, 8 - top / scale);
     if (pr.length) powerRow(c, 180, OY + 22, pr);
-    fx.drawOverlay(c, 360, LH);
+    c.restore();
+    c.save();
+    c.scale(scale, scale);
+    fx.drawOverlay(c, w / scale, h / scale);
     c.restore();
   }
 
@@ -355,7 +348,9 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       radius += ((timers[0] ? 68 * D.pad : baseR) - radius) * (1 - Math.exp(-dt * 16));
       const steer = Number(keys.has("ArrowRight")) - Number(keys.has("ArrowLeft"));
       target = clamp(target + steer * 510 * dt, radius);
+      const from = player;
       player = clamp(player + (target - player) * (1 - Math.exp(-dt * 35)), radius);
+      if (dt > 0) swing = (player - from) / dt;
       let aim = 180, closest = 601;
       for (const b of balls) {
         if (b.vy < 0 && b.y < closest && !b.hold && !ghost()) {

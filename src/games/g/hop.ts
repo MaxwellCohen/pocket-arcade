@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Fx, backdrop, hud, powerOrb, powerRow, text } from "../kit";
+import { C, Fx, backdrop, ball, block, coin, hud, powerOrb, powerRow, text } from "../kit";
 import { tilt } from "../tilt";
 
 export const meta: GameMeta = {
@@ -8,7 +8,7 @@ export const meta: GameMeta = {
     { id: "hardcore", name: "Hardcore", desc: "No power-ups, more crumbling ledges, double score." },
     { id: "race", name: "Rocket Race", desc: "Reach 2000 m as fast as you can." },
   ],
-  howTo: ["Tilt your phone, or hold the left or right side of the screen, to steer.", "Land on ledges to keep bouncing higher.", "Grab power-ups; pink ledges crumble."],
+  howTo: ["Tilt your phone, or hold the left or right side of the screen, to steer.", "Land on ledges to keep bouncing higher.", "Stomp bats from above for a huge bounce; pink ledges crumble."],
   keys: ["← → to steer", "Hold click on left/right side"],
 };
 
@@ -28,16 +28,13 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
   const scale = Math.min(w / 360, h / 480);
   const height = Math.min(780, h / scale);
   const left = (w - 360 * scale) / 2, top = (h - height * scale) / 2;
+  // the whole canvas in game units: the sky fills it, past the 360-wide stage
+  const sx = -left / scale, sy = -top / scale, sw = w / scale, sh = h / scale;
   const mid = height / 2;
   canvas.style.touchAction = "none";
-  ctx.fillStyle = C.bg;
-  ctx.fillRect(0, 0, w, h);
   ctx.save();
   ctx.translate(left, top);
   ctx.scale(scale, scale);
-  ctx.beginPath();
-  ctx.rect(0, 0, 360, height);
-  ctx.clip();
 
   const fx = new Fx();
   let lastHaptic = 0;
@@ -77,10 +74,10 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
   });
   const boosts = {
     hat: ["Propeller hat", "✤", "#ff93e2", 3.4],
-    rocket: ["Rocket", "🚀", "#ff815c", 2.4],
+    rocket: ["Rocket", "»", "#ff815c", 2.4],
     shoes: ["Spring shoes", "↟", "#b5ff67", 6],
     shield: ["Shield bubble", "◈", "#67ddff", 1],
-    magnet: ["Coin magnet", "🧲", "#ce97ff", 8],
+    magnet: ["Coin magnet", "∪", "#ce97ff", 8],
     jet: ["Jetpack", "⚡", "#ffe67e", 1.28],
     fever: ["Fever", "×2", "#ffda57", 5]
   } as const;
@@ -113,6 +110,11 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
   const platforms: Platform[] = [{ x: 180, y: 0, width: 120, phase: 0,
     kind: "normal", broken: false, bounce: 0 }];
   let x = 180, y = 0, vy = 620, camera = 0, best = 0, bonus = 0, combo = 0;
+  /** Bats hover between ledges. Falling onto one bounces you; anything else is harmless. */
+  const bats: { x: number; y: number; phase: number }[] = [];
+  /** Bats stomped since the last ledge. */
+  let stomps = 0;
+  const batX = (b: { x: number; phase: number }) => b.x + 34 * Math.sin(time * 1.6 + b.phase);
   let squash = 0, highestLanding = 0, count = 0, chain = 0, nextPower = 2 * D.pow / 17, powerIndex = Math.floor(rand() * 5);
   const trail = Array.from({ length: 5 }, () => ({ x: 0, y: 0, life: 0 }));
   let exhaust = 0, tail = 0;
@@ -123,31 +125,28 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
 
   function background() {
     const stage = Math.floor(best / 1000);
-    backdrop(ctx, 360, height, time, theme, { level: stage, pulse, stars: false });
-    ctx.globalAlpha = .5;
+    ctx.translate(sx, sy);
+    backdrop(ctx, sw, sh, time, theme, { level: stage, pulse, stars: false });
+    ctx.translate(-sx, -sy);
+    ctx.globalAlpha = .25;
     ctx.fillStyle = skies[stage % skies.length];
-    ctx.fillRect(0, 0, 360, height);
-    ctx.globalAlpha = (best / 1000 - stage) * .5;
+    ctx.fillRect(sx, sy, sw, sh);
+    ctx.globalAlpha = (best / 1000 - stage) * .25;
     ctx.fillStyle = skies[(stage + 1) % skies.length];
-    ctx.fillRect(0, 0, 360, height);
+    ctx.fillRect(sx, sy, sw, sh);
     ctx.globalAlpha = 1;
     if (fever) {
       ctx.fillStyle = "#ff568e24";
-      ctx.fillRect(0, 0, 360, height);
+      ctx.fillRect(sx, sy, sw, sh);
     }
     for (let i = 0; i < 68; i++) {
       const layer = 1 + i % 3;
-      const py = (73 * i + camera * layer * .12 + time * layer * 1.5) % height;
+      const py = (73 * i + camera * layer * .12 + time * layer * 1.5) % sh + sy;
+      const px = (i * 137) % sw + sx;
       if (!reduced && (stage || active.rocket || active.jet)) {
-        box((i * 137) % 360, py, 1, layer * (active.rocket ? 14 : 2 + Math.min(5, stage)), .5, "#a2e8ff40");
+        box(px, py, 1, layer * (active.rocket ? 14 : 2 + Math.min(5, stage)), .5, "#a2e8ff40");
       }
-      dot((i * 137) % 360, py, .6 * layer, layer === 3 ? "#c0efff99" : "#869aff80");
-    }
-    for (let i = 0; i < 6; i++) {
-      const px = (i * 167 + 30 + time * 5) % 500 - 70;
-      const py = (i * 173 + camera * .55) % (height + 80) - 40;
-      box(px - 56, py, 112, 14, 7, "#b7e1ff0d");
-      box(px - 28, py - 14, 60, 24, 12, "#b7e1ff0d");
+      dot(px, py, .6 * layer, layer === 3 ? "#c0efff99" : "#869aff80");
     }
   }
 
@@ -197,6 +196,9 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
     }
     background();
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, sy, 360, sh);
+    ctx.clip();
     fx.camera(ctx, 180, mid);
     draw();
     fx.drawWorld(ctx);
@@ -207,7 +209,9 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
       right: active.jet ? "Jet!" : "×" + Math.max(1, combo),
     });
     meters();
-    fx.drawOverlay(ctx, 360, height);
+    ctx.translate(sx, sy);
+    fx.drawOverlay(ctx, sw, sh);
+    ctx.translate(-sx, -sy);
     if (ending && (delay -= real) <= 0) {
       gameOver(ending);
       return;
@@ -237,12 +241,14 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
         y: p.y + 82 + rand() * 23 + level * 18 + D.gap, width: 96 - level * 30 + D.wide,
         phase: rand() * tau, kind, pickup, coin: !pickup && count % 3 !== 0, broken: false, bounce: 0 };
       platforms.push(p);
+      if (count % 5 === 3) bats.push({ x: p.x < 180 ? 265 : 95, y: p.y + 46, phase: rand() * tau });
     }
   }
 
   function land(p: Platform) {
     const spring = p.kind === "spring";
     const px = platformX(p), py = screenY(p.y);
+    stomps = 0;
     y = p.y;
     vy = spring ? 982 : active.shoes ? 815 : 620;
     fx.burst(px, py, "#daf6ff", 5, 90);
@@ -315,6 +321,19 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
         break;
       }
     }
+    if (vy < 0) for (let i = bats.length - 1; i >= 0; i--) {
+      const b = bats[i], dx = Math.abs(x - batX(b));
+      if (Math.min(dx, 360 - dx) > 32 || previous < b.y - 4 || y > b.y + 14) continue;
+      bats.splice(i, 1);
+      const reward = 20 * ++stomps * (fever ? 2 : 1), py = screenY(b.y);
+      vy = 860;
+      squash = 1;
+      bonus += reward;
+      fx.impact(batX(b), py, C.violet, .7);
+      fx.popup(x, py - 30, (stomps > 1 ? "STOMP x" + stomps : "STOMP!") + " +" + reward * mul, "#e6ccff", true);
+      buzz("hit");
+      break;
+    }
     if (fever) bonus += Math.max(0, Math.floor(y) - best);
     best = Math.max(best, Math.floor(y));
     if (race) raceTime += dt;
@@ -333,6 +352,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
     }
     camera = Math.max(camera, y - height * .5 + 65);
     while (platforms.length > 1 && screenY(platforms[0].y) > height + 10) platforms.shift();
+    while (bats.length && screenY(bats[0].y) > height + 30) bats.shift();
     generate();
     if (active.shield && screenY(y) > height - 15 && vy < 0) {
       active.shield = 0;
@@ -348,13 +368,11 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
     const px = platformX(p), py = screenY(p.y) + 6 * Math.sin(p.bounce * Math.PI);
     const color = p.kind === "cracked" ? "#ff7795" : p.kind === "moving" ? "#ab98ff"
       : p.kind === "spring" ? "#ffd15f" : accent;
-    box(px - p.width / 2, py, p.width, 15, 7, "#101736");
-    box(px - p.width / 2, py, p.width, 11, 6, color);
-    box(px - p.width / 2 + 4, py + 1, p.width - 8, 3, 2, "#ffffff88");
+    block(ctx, px - p.width / 2, py, p.width, 15, color, { r: 7, lip: 4 });
     if (p.kind === "moving") text(ctx, "↔", px, py + 5, 16, "#282249");
     if (p.kind === "cracked") text(ctx, "╱╲╱", px, py + 5, 11, "#652448");
     if (p.kind === "spring") {
-      box(px - 16, py - 9, 32, 10, 4, "#ff9941");
+      block(ctx, px - 16, py - 9, 32, 11, "#ff9941", { r: 4 });
       text(ctx, "⌃⌃", px, py - 1, 14, "#542b3b");
     }
     const itemY = py - 34 + Math.sin(time * 4) * 4;
@@ -362,9 +380,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
       const [, icon, color] = boosts[p.pickup];
       powerOrb(ctx, px, itemY, 16, icon, color, time);
     } else if (p.coin) {
-      dot(px, itemY, 9, "#f29d32");
-      dot(px, itemY - 1, 7, "#ffe254");
-      text(ctx, "✦", px, itemY - 1, 11, "#fffce2");
+      coin(ctx, px, itemY, 9, time + px * .01);
     }
   }
 
@@ -380,7 +396,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
       ctx.lineWidth = 2;
       ctx.stroke();
       if (active.shield) dot(0, -18, 31, "#53eaff30");
-      if (active.magnet) text(ctx, "🧲", 20, -35, 16);
+      if (active.magnet) text(ctx, "∪", 20, -35, 16, boosts.magnet[2]);
     }
     if (active.hat) {
       box(-10, -41, 20, 8, 4, boosts.hat[2]);
@@ -400,11 +416,11 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
     const hide = skin === 1 ? "#e4eef8" : skin === 2 ? "#f0c14a" : "#76ed93";
     const tum = skin === 1 ? "#f7fbff" : skin === 2 ? "#fff3c4" : "#d9ffa8";
     const feet = active.shoes ? boosts.shoes[2] : skin === 1 ? "#b7c8dc" : skin === 2 ? "#c98420" : "#51d6a4";
-    box(-18, -29, 36, 28, 13, hide);
+    block(ctx, -18, -29, 36, 28, hide, { r: 13, gloss: .25 });
     box(-12, -14, 24, 12, 6, tum);
     if (skin) box(-8, -24, 7, 4, 2, "#ffffff88");
     for (let side = -1; side <= 1; side += 2) {
-      dot(side * 10, -28, 9, hide);
+      ball(ctx, side * 10, -28, 9, hide);
       dot(side * 10, -28, 6, "#fff");
       dot(side * 10 + heading() * 2, -28, 3.5, "#131b39");
       dot(side * 12, -18, 2.5, "#ff98a1");
@@ -419,7 +435,27 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty: diff, se
     ctx.restore();
   }
 
+  function bat(px: number, py: number, phase: number) {
+    const flap = Math.sin(time * 14 + phase);
+    ctx.fillStyle = "#7a4bd0";
+    for (let side = -1; side <= 1; side += 2) {
+      ctx.beginPath();
+      ctx.moveTo(px + side * 6, py - 3);
+      ctx.lineTo(px + side * 32, py - 10 - flap * 9);
+      ctx.lineTo(px + side * 25, py + 3 - flap * 4);
+      ctx.lineTo(px + side * 17, py + 1);
+      ctx.lineTo(px + side * 8, py + 8);
+      ctx.fill();
+    }
+    ball(ctx, px, py, 13, C.violet);
+    for (let side = -1; side <= 1; side += 2) {
+      dot(px + side * 5, py - 2, 3.8, "#fff");
+      dot(px + side * 5, py - 1, 1.9, "#131b39");
+    }
+  }
+
   function draw() {
+    for (const b of bats) bat(batX(b), screenY(b.y) + Math.sin(time * 3 + b.phase) * 3, b.phase);
     for (const p of platforms) ledge(p);
     if (!ending || won) {
       if (!reduced) for (const t of trail) {

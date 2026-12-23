@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Fx, backdrop, bar, hit, hud, powerRow, reducedMotion, rrect, text, tray, type ActivePower, type Rect } from "../kit";
+import { C, Fx, backdrop, ball, bar, block, board as boardFrame, coin, font, fruit, hit, hud, powerRow, reducedMotion, rrect, shade, star, text, tray, well, type ActivePower, type Rect } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -7,7 +7,7 @@ export const meta: GameMeta = {
     { id: "timed", name: "Timed", desc: "Beat the clock on every board or the run ends." },
     { id: "zen", name: "Zen", desc: "No timer and no penalties. Just match." },
   ],
-  howTo: ["Tap two cards to find a pair.", "Memorize the board first, then match them all."],
+  howTo: ["Memorize the board, then tap two cards to find a pair.", "Match the wanted picture next for triple points."],
   keys: ["Click a card to flip it", "Arrows/WASD + Space to flip", "1-4 use power-ups"],
 };
 
@@ -20,38 +20,89 @@ const CFG = {
   hard: { look: -0.85, wait: 1.05, secPer: 1.7, penalty: 3, start: [0, 0, 0, 0], earn: (_p: number, s: number) => s % 4 === 0 },
 } as const;
 
+const TAU = Math.PI * 2;
+
+/** The 15 card pictures, drawn in a box about 60 wide so they look the same on every device. */
+function picture(ctx: CanvasRenderingContext2D, k: number) {
+  const fill = (color: string, path: () => void) => {
+    ctx.beginPath();
+    path();
+    ctx.fillStyle = color;
+    ctx.fill();
+  };
+  const oval = (color: string, x: number, y: number, rx: number, ry = rx, turn = 0) =>
+    fill(color, () => ctx.ellipse(x, y, rx, ry, turn, 0, TAU));
+  if (k < 5) return fruit(ctx, k, 0, 1, 27);
+  if (k === 5) { // star
+    star(ctx, 0, 4, 31);
+    ctx.fillStyle = "#d97a12";
+    ctx.fill();
+    star(ctx, 0, 0, 31);
+    ctx.fillStyle = "#ffb520";
+    ctx.fill();
+    star(ctx, 0, -1, 19);
+    ctx.fillStyle = "#ffe07a";
+    ctx.fill();
+  } else if (k === 6) { // heart
+    for (const [color, s] of [["#c51f55", 1], ["#ff4d6d", .88]] as const) fill(color, () => {
+      ctx.moveTo(0, 27 * s);
+      ctx.bezierCurveTo(-46 * s, -4 * s, -24 * s, -38 * s, 0, -13 * s);
+      ctx.bezierCurveTo(24 * s, -38 * s, 46 * s, -4 * s, 0, 27 * s);
+    });
+    oval("#ffffffa0", -14, -12, 6, 4, -.6);
+  } else if (k === 7) { // moon
+    fill("#5b6df0", () => {
+      ctx.arc(-2, 0, 28, .9, 5.1);
+      ctx.arc(9, -5, 21, 4.6, 1.35, true);
+    });
+    oval("#8b99ff", -20, -2, 4);
+    oval("#8b99ff", -12, 14, 3);
+    star(ctx, 17, -6, 9);
+    ctx.fillStyle = "#ffb520";
+    ctx.fill();
+  } else if (k === 8) { // gem
+    fill("#1fb6ea", () => { for (const [x, y] of [[-29, -8], [-16, -24], [16, -24], [29, -8], [0, 28]]) ctx.lineTo(x, y); });
+    fill("#8ff0ff", () => { for (const [x, y] of [[-29, -8], [-16, -24], [-9, -8]]) ctx.lineTo(x, y); });
+    fill("#d3fbff", () => { for (const [x, y] of [[-9, -8], [0, -24], [9, -8]]) ctx.lineTo(x, y); });
+    fill("#5fd8f8", () => { for (const [x, y] of [[-9, -8], [9, -8], [0, 28]]) ctx.lineTo(x, y); });
+    fill("#0d86c4", () => { for (const [x, y] of [[9, -8], [29, -8], [0, 28]]) ctx.lineTo(x, y); });
+  } else if (k === 9) { // flower
+    for (let i = 0; i < 6; i++) ball(ctx, Math.sin(i * TAU / 6) * 17, -Math.cos(i * TAU / 6) * 17, 11, "#ff6fc8");
+    ball(ctx, 0, 0, 10, "#ffc94d");
+  } else if (k === 10) { // mushroom
+    oval("#fff8ec", 0, 14, 11, 15);
+    oval("#e3cdb4", 5, 16, 5, 11);
+    fill("#ff5b4a", () => ctx.ellipse(0, 2, 30, 27, 0, Math.PI, TAU));
+    oval("#d33a3a", 0, 2, 30, 6);
+    for (const [x, y, r] of [[-15, -9, 5], [2, -16, 6], [17, -7, 4]]) oval("#fff", x, y, r);
+  } else if (k === 11) { // planet
+    ball(ctx, 0, 0, 20, "#9b6bff");
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = "#ff9f43";
+    ctx.beginPath();
+    ctx.ellipse(0, 1, 32, 10, -.35, -.25, Math.PI + .25);
+    ctx.stroke();
+  } else if (k === 12) { // bolt
+    for (const [color, d] of [["#c4480e", 3], ["#ff8a1f", 0]] as const) fill(color, () => {
+      for (const [x, y] of [[8, -30], [-20, 5], [-3, 5], [-9, 29], [20, -7], [3, -7]]) ctx.lineTo(x, y + d);
+    });
+  } else if (k === 13) { // fish
+    fill("#e8622a", () => { for (const [x, y] of [[12, 0], [31, -17], [26, 0], [31, 17]]) ctx.lineTo(x, y); });
+    ball(ctx, -5, 0, 24, "#ff9a3d", 17);
+    oval("#fff", -16, -4, 6);
+    oval(C.night, -17, -4, 3);
+  } else coin(ctx, 0, 0, 25, 0);
+}
+
 const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random, skin }) => {
   const events = new AbortController();
   const { signal } = events;
   const cfg = CFG[difficulty];
   const fx = new Fx();
   const zen = mode === "zen", timed = mode === "timed";
-  const faces = ["🐳", "🍓", "🌻", "🥝", "🐙", "🦊", "🌙", "🍄", "🦋", "💎", "🥑", "🌈", "🐸", "🚀", "🎸"];
-  const back = ctx.createLinearGradient(-45, -45, 45, 45);
-  if (skin === 1) {
-    back.addColorStop(0, "#f4f8ff");
-    back.addColorStop(.4, "#9eb8d4");
-    back.addColorStop(1, "#4d647c");
-  } else if (skin === 2) {
-    back.addColorStop(0, "#fff6c8");
-    back.addColorStop(.4, "#e8b84a");
-    back.addColorStop(1, "#8a5a10");
-  } else {
-    back.addColorStop(0, "#896cf6");
-    back.addColorStop(.45, "#5544ba");
-    back.addColorStop(1, "#332875");
-  }
-  const sheen = skin === 1 || skin === 2 ? ctx.createLinearGradient(-40, -42, 28, 8) : null;
-  if (sheen) {
-    sheen.addColorStop(0, "#ffffff00");
-    sheen.addColorStop(.45, skin === 1 ? "#ffffffcc" : "#fff4c0cc");
-    sheen.addColorStop(.62, "#ffffff00");
-  }
+  const back = skin === 1 ? "#a9c4dd" : skin === 2 ? "#eebb48" : "#7560e6";
   let glitter = 0;
-  const front = ctx.createLinearGradient(0, -45, 0, 45);
-  front.addColorStop(0, "#fffbe6");
-  front.addColorStop(1, "#ffd49e");
-  type Card = { face: string; turn: number; matched: boolean; pop: number };
+  type Card = { face: number; turn: number; matched: boolean; pop: number };
   const deck: Card[] = [];
   let freeze = 0, protect = false, looking = false, earned = 0, fever = 0, pulse = 0;
   const reduced = reducedMotion();
@@ -84,7 +135,14 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
 
   let cols = 4, rows = 4, cell = 0, left = 0, top = 0, trayY = 0;
   let level = 0, score = 0, streak = 0, pairs = 0, moves = 0;
+  const movesText = () => moves + (moves === 1 ? " move" : " moves");
   let mismatch = false;
+  /** The picture asked for below the board. No longer asked once only two pairs are left. */
+  let wanted = -1;
+  function ask() {
+    const faces = [...new Set(deck.flatMap(c => c.matched ? [] : [c.face]))];
+    wanted = faces.length > 2 ? faces[Math.floor(random() * faces.length)] : -1;
+  }
   let first = -1, second = -1, wait = 0, peek = 0, peekMax = 1, cleared = 0, bonus = 0;
   let time = 0, frame = 0, last = performance.now(), wobble = 0, endT = 0, endMsg = "";
   const x = (i: number) => left + (i % cols + .5) * cell;
@@ -122,7 +180,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     freeze = fever = 0;
     looking = false;
     for (let i = 0; i < cols * rows; i++) {
-      deck.push({ face: faces[Math.floor(i / 2)], turn: 1, matched: false, pop: 0 });
+      deck.push({ face: Math.floor(i / 2), turn: 1, matched: false, pop: 0 });
     }
     for (let i = deck.length - 1; i > 0; i--) {
       const j = Math.floor(random() * (i + 1));
@@ -131,6 +189,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     peekMax = peek = Math.max(0.8, 1.35 + .35 * level + cfg.look);
     bonus = zen ? 0 : deck.length * cfg.secPer;
     moves = pairs = streak = cleared = 0;
+    ask();
     fx.banner(`LEVEL ${level}`, theme.a, "Memorize the pairs");
   }
 
@@ -221,7 +280,9 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     }
     pulse = .3;
     buzz(cleared || pairs * 2 === deck.length ? "big" : "tap");
-    const reward = 50 * Math.min(5, streak) * (fever ? 2 : 1);
+    const reward = 50 * Math.min(5, streak) * (fever ? 2 : 1) * (deck[first].face === wanted ? 3 : 1);
+    const found = deck[first].face === wanted;
+    if (found) fx.banner("WANTED PAIR!", C.gold, "Triple points");
     score += reward;
     fx.popup((x(first) + x(second)) / 2, (y(first) + y(second)) / 2, `+${reward}`, fever ? C.pink : C.warn, true);
     if (pairs * 2 === deck.length) {
@@ -239,6 +300,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       fx.ring(x(i), y(i), "#91ffe6", cell * .75);
       fx.burst(x(i), y(i), "#fff49c", cleared ? 48 : 12, cell * 1.6);
     }
+    if (found) ask();
     if (cleared || streak > 1) fx.hitStop(.05);
     first = second = -1;
   }
@@ -256,36 +318,29 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     ctx.translate(cx + (bad && !reduced ? Math.sin(time * 75) * wobble * cell * .22 : 0), cy);
     if (c.matched) ctx.rotate(fly * (i % 2 ? .16 : -.16));
     ctx.scale(Math.max(.025, Math.abs(Math.cos(c.turn * Math.PI))) * bounce * cell / 100, bounce * cell / 100);
-    rrect(ctx, -45, -42, 90, 90, 16);
-    ctx.fillStyle = "#090b2199";
-    ctx.fill();
-    ctx.fillStyle = c.turn < .5 ? back : bad ? "#ff9ba9" : c.matched ? "#86f3d9" : front;
-    ctx.strokeStyle = c.matched ? "#defff8" : looking ? powers[0].color : protect ? powers[3].color : freeze ? powers[2].color : "#ffffff50";
-    ctx.lineWidth = 2;
-    rrect(ctx, -45, -45, 90, 90, 16);
-    ctx.fill();
-    ctx.stroke();
-    if (c.turn >= .5) {
-      ctx.fillStyle = "#271945";
-      ctx.font = "53px system-ui";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(c.face, 0, 2);
-      if (c.matched) text(ctx, "✓", 31, -29, 16, "#09665d", { weight: 900 });
-    } else {
-      if (sheen) {
-        ctx.save();
-        rrect(ctx, -45, -45, 90, 90, 16);
-        ctx.clip();
-        ctx.fillStyle = sheen;
-        ctx.fillRect(-45, -45, 90, 90);
-        ctx.restore();
-      }
-      ctx.rotate(Math.PI / 4);
-      rrect(ctx, -23, -23, 46, 46, 8);
+    const up = c.turn >= .5;
+    block(ctx, -45, -45, 90, 92, !up ? back : bad ? "#ff8d9f" : c.matched ? "#7df0cd" : "#ffe9c4", { r: 18, lip: 7, gloss: up ? .6 : .42 });
+    const ring = c.matched ? "#e6fff8" : looking ? powers[0].color : protect ? powers[3].color : freeze ? powers[2].color : "";
+    if (ring) {
+      rrect(ctx, -45, -45, 90, 92, 18);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = ring;
       ctx.stroke();
-      ctx.rotate(-Math.PI / 4);
-      text(ctx, "✦", 0, 1, 36, skin === 1 ? "#f4fbff" : skin === 2 ? "#fff1a8" : "#e6dfff", { weight: 400 });
+    }
+    if (up) {
+      picture(ctx, c.face);
+      if (c.matched) text(ctx, "✓", 33, -30, 16, "#09665d", { weight: 900 });
+    } else {
+      star(ctx, 0, -1, 26);
+      ctx.lineJoin = "round";
+      ctx.lineWidth = 7;
+      ctx.strokeStyle = ctx.fillStyle = shade(back, -.28);
+      ctx.stroke();
+      ctx.fill();
+      star(ctx, 0, -4, 24);
+      ctx.strokeStyle = ctx.fillStyle = shade(back, .55);
+      ctx.stroke();
+      ctx.fill();
     }
     ctx.restore();
   }
@@ -301,7 +356,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     const below = hud(ctx, w, theme, {
       left: `Level ${level}`,
       center: `${pairs} / ${deck.length / 2} pairs`,
-      right: zen ? `${moves} moves` : `${Math.ceil(bonus)}s`,
+      right: zen ? movesText() : `${Math.ceil(bonus)}s`,
     });
     const items: ActivePower[] = [];
     if (looking && peek > 0) items.push({ icon: powers[0].icon, color: powers[0].color, frac: peek / 1.5 });
@@ -312,13 +367,12 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     bar(ctx, left, top - 7, cell * cols, peek > 0 ? peek / peekMax : pairs * 2 / deck.length, C.good, 4);
     ctx.save();
     fx.camera(ctx, w / 2, h / 2);
+    boardFrame(ctx, left - 5, top - 1, cell * cols + 10, cell * rows + 8, theme, { r: cell * .2 });
     let pile = -1;
     for (let i = 0; i < deck.length; i++) {
       if (!deck[i].matched) card(i);
       else {
-        rrect(ctx, x(i) - .44 * cell, y(i) - .44 * cell, cell * .88, cell * .88, cell * .13);
-        ctx.fillStyle = "#15162b85";
-        ctx.fill();
+        well(ctx, x(i) - .44 * cell, y(i) - .44 * cell, cell * .88, cell * .88, cell * .16);
         if (!deck[i].pop) pile = i;
       }
     }
@@ -336,9 +390,18 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     rects = tray(ctx, w, trayY, theme, powers.map((p, i) => ({
       icon: p.icon, label: p.name, count: p.count, color: p.color, active: active(i), disabled: !p.count && !active(i),
     })));
-    const hint = cleared ? (bonus > 0 ? `Time bonus  +${bonus * 10}` : "Board cleared") : peek > 0 ? "Remember the pairs" :
-      `${moves} moves   ·   ${streak ? `Streak ×${Math.min(5, streak)}` : "Find a pair"}${fever ? "  ·  FEVER ×2" : ""}`;
-    text(ctx, hint, w / 2, trayY + 50 + 18, 15, fever ? C.pink : streak ? C.good : C.muted, { weight: 700 });
+    const asking = wanted >= 0 && !cleared && peek <= 0;
+    const hint = asking ? `Wanted: ×3 points${streak ? `  ·  Streak ×${Math.min(5, streak)}` : ""}` : cleared ? (bonus > 0 ? `Time bonus  +${bonus * 10}` : "Board cleared") : peek > 0 ? "Remember the pairs" :
+      `${movesText()}   ·   ${streak ? `Streak ×${Math.min(5, streak)}` : "Find a pair"}${fever ? "  ·  FEVER ×2" : ""}`;
+    if (asking) {
+      font(ctx, 15, 700);
+      ctx.save();
+      ctx.translate(w / 2 - ctx.measureText(hint).width / 2 - 8, trayY + 50 + 17);
+      ctx.scale(.42, .42);
+      picture(ctx, wanted);
+      ctx.restore();
+    }
+    text(ctx, hint, w / 2 + (asking ? 12 : 0), trayY + 50 + 18, 15, fever ? C.pink : streak ? C.good : C.muted, { weight: 700 });
     fx.drawOverlay(ctx, w, h);
   }
 

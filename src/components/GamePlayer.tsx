@@ -1,6 +1,7 @@
 import { looks, progress, recordRun, trophies } from "./trophies";
 import { dailyBest, dailyRandom, localDate, streak } from "./daily";
 import { mountBoard } from "./board";
+import { chase, cheer, runGoals, type Goal } from "./goals";
 import { openRecord, readBest, type Settings } from "./record";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { getGame, loadGame, thumbUrl } from "../games/registry";
@@ -55,6 +56,7 @@ export function GamePlayer({
   const scoreRef = useRef(0);
   const [best, setBest] = useState(0);
   const [newBest, setNewBest] = useState(false);
+  const [goals, setGoals] = useState<Goal[]>([]);
   const [over, setOver] = useState<string | null>(null);
   const [run, setRun] = useState(0);
   const info = getGame(slug)!;
@@ -141,7 +143,9 @@ export function GamePlayer({
     const record = openRecord(slug, settings);
     recordRun(slug, settings.mode, game.meta.modes.map(m => m.id), progress().days);
     setBest(record.before);
-    let ended = false;
+    const aims = runGoals(info.unlock, progress().best[slug] ?? 0, record.before);
+    setGoals(aims);
+    let ended = false, reached = 0;
     const { ctx, canvas, w, h, remove } = mountBoard(wrap.current!, name, info.aspect, (roomBeside, moved) => {
       setSide(roomBeside);
       if (moved && !ended && !pausedRef.current) setPause("paused");
@@ -170,6 +174,10 @@ export function GamePlayer({
         if (ended) return;
         scoreRef.current = s;
         setScore(s);
+        // Games may jump past several goals at once: cheer for the last one.
+        const cheered = reached;
+        while (reached < aims.length && s >= aims[reached].at) reached++;
+        if (reached > cheered) setToast(cheer(aims[reached - 1]));
       },
       gameOver: (msg) => {
         if (ended) return;
@@ -249,15 +257,19 @@ export function GamePlayer({
     </ul>
   ) : null;
   const date = settings?.date;
+  const goal = playing ? chase(goals, score) : null;
   const mode = game?.meta.modes.find((m) => m.id === settings?.mode);
   const modeLabel = settings && game && game.meta.modes.length > 1 ? `${mode?.name} · ` : "";
   const diffLabel = DIFFICULTIES.find((d) => d.id === settings?.difficulty)?.name ?? "";
 
   return (
-    <div class="player" style={{ "--a": colors[0], "--b": colors[1] }}>
+    <div class="player" style={{ "--a": colors[0], "--b": colors[1], "--goal": goal?.done ?? 1 }}>
       <div class="bar">
         <a href="/" class="btn" aria-label="Back to all games">←</a>
-        <h1 class="title">{name}</h1>
+        <div class="title">
+          <h1>{name}</h1>
+          {goal?.label && <p class="goal">{goal.label}</p>}
+        </div>
         <span class="score" key={score}>{score}</span>
         {playing && !over && (
           <>

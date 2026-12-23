@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Fx, TAU, hud, powerOrb, rrect, text } from "../kit";
+import { C, Fx, TAU, ball, block, glow, hud, powerOrb, rrect, text } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -10,7 +10,7 @@ export const meta: GameMeta = {
   howTo: [
     "Tap to hop forward. Swipe to hop left, right or back.",
     "Dodge traffic and trains. Ride logs and lily pads over water.",
-    "Keep moving! The hawk grabs chickens that fall behind.",
+    "Keep moving! 6 quick hops give hot feet: double points per row. Stragglers feed the hawk.",
   ],
   keys: ["Arrows or WASD hop", "Space hops forward"],
 };
@@ -22,6 +22,8 @@ const DIFF = {
 };
 const LEVELS = 10, COLS = 9, HOP = 0.12;
 /** Lanes wrap over the field plus this many hidden columns on each side. */
+/** Rows gained in a row, each within PACE seconds, before the feet catch fire. */
+const HOT = 6, PACE = 0.95;
 const MARGIN = 3, SPAN = COLS + MARGIN * 2;
 const TRAIN_SPEED = 28, TRAIN_LEN = 20, TRAIN_WARN = 1.3;
 
@@ -57,6 +59,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
 
   let rows: Row[] = [], path = 4, goal = Infinity;
   let level = 1, lives = D.lives, score = 0, banked = 0, far = 0, corn = 0;
+  let feet = 0, pace = 0, extra = 0;
   let row = 0, x = 4, hop: { x0: number; r0: number; x1: number; r1: number; t: number } | null = null;
   let face = 0, queued = -1, cam = 0, moved = false, safe = 0, shield = false;
   let dead: { how: "hit" | "swim" | "hawk"; t: number } | null = null, clear = 0, ready = 0.7;
@@ -130,7 +133,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
       for (const r of rows.slice(goal)) r.pick = null;
     }
     while (rows.length < goal && rows.length < 40) more();
-    row = far = cam = 0;
+    row = far = cam = feet = 0;
     x = 4;
     hop = null;
     queued = -1;
@@ -184,6 +187,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
       return haptic("hit");
     }
     dead = { how, t: 0 };
+    feet = 0;
     lives--;
     fx.shake(10);
     if (how === "swim") {
@@ -217,6 +221,14 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     const r = rows[row];
     if (row > far) {
       far = row;
+      feet = pace > 0 ? feet + 1 : 1;
+      pace = PACE;
+      if (feet >= HOT) {
+        extra += 10;
+        fx.burst(X(x), Y(row) + S * 0.2, C.warn, 9, 130);
+        if (feet === HOT) fx.banner("HOT FEET!", C.warn, "Double points while you keep hopping");
+        else fx.popup(X(x), Y(row) - S * 0.7, "+20", C.warn);
+      }
       if (!home && far % 50 === 0) fx.banner(far + " ROWS!", C.gold);
     }
     if (r.kind === "pads" && !r.mask[x]) return die("swim");
@@ -247,6 +259,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
   function update(dt: number) {
     clock += dt;
     safe = Math.max(0, safe - dt);
+    if ((pace -= dt) <= 0) feet = 0;
     if (dead) {
       if ((dead.t += dt) < 1) return;
       if (lives > 0) return revive();
@@ -294,7 +307,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     }
     fx.danger = clamp((cam - at) / behind * 2 - 1, 0, 1);
     while (!home && rows.length < row + 30) more();
-    const total = banked + far * 10 + corn * 25;
+    const total = banked + far * 10 + corn * 25 + extra;
     if (total !== score) setScore(score = total);
   }
 
@@ -322,7 +335,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
   function ground(i: number) {
     const y = Y(i) - S / 2, r = rows[i], kind = r?.kind ?? "grass";
     // Overlap rows by a pixel so no seams show between fractional positions.
-    c.fillStyle = kind === "grass" || kind === "barn" ? mod(i, 2) ? "#2f7d4f" : "#35895a" : kind === "road" ? "#2b2f45" : kind === "rail" ? "#4a4358" : "#1d6fae";
+    c.fillStyle = kind === "grass" || kind === "barn" ? mod(i, 2) ? "#1f6460" : "#246f68" : kind === "road" ? "#262a55" : kind === "rail" ? "#3d3869" : "#2657ad";
     c.fillRect(0, y, W, S + 1);
     if (kind === "road") {
       if (rows[i + 1]?.kind === "road") {
@@ -352,14 +365,12 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     c.fill();
     c.globalAlpha = 1;
     if (i % 4 === 0) {
-      box(px - S * 0.36, py - S * 0.12, S * 0.72, S * 0.5, S * 0.2, "#7b8199");
-      box(px - S * 0.28, py - S * 0.12, S * 0.44, S * 0.2, S * 0.1, "#a6adc6");
+      block(c, px - S * 0.36, py - S * 0.14, S * 0.72, S * 0.54, "#8088bd", { r: S * 0.2 });
       return;
     }
     box(px - S * 0.09, py, S * 0.18, S * 0.38, S * 0.05, "#6b4a35");
-    dot(px, py - S * 0.12, S * 0.4, "#1f6b45");
-    dot(px - S * 0.05, py - S * 0.3, S * 0.31, "#2f9a5f");
-    dot(px - S * 0.12, py - S * 0.4, S * 0.13, "#5cc787");
+    ball(c, px, py - S * 0.12, S * 0.4, "#249566");
+    ball(c, px - S * 0.02, py - S * 0.34, S * 0.29, "#3cc487");
   }
 
   function car(px: number, py: number, len: number, dir: number, color: string) {
@@ -369,7 +380,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     c.scale(dir, 1);
     box(-l / 2, -h / 2 + S * 0.12, l, h, S * 0.14, "#00000040");
     for (const k of [-0.3, 0.3]) box(k * l - S * 0.12, -h / 2 - S * 0.04, S * 0.24, h + S * 0.08, S * 0.05, "#10121f");
-    box(-l / 2, -h / 2, l, h, S * 0.14, color);
+    block(c, -l / 2, -h / 2, l, h, color, { r: S * 0.14, gloss: 0.3 });
     if (len > 2) {
       box(-l / 2, -h / 2 - S * 0.05, l * 0.66, h + S * 0.02, S * 0.06, "#e9ecfa");
       c.fillStyle = "#c3c9e2";
@@ -388,8 +399,8 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
 
   function log(px: number, py: number, len: number) {
     const l = len * S, h = S * 0.66;
-    box(px - l / 2, py - h / 2 + S * 0.08, l, h, h / 2, "#0c3f69");
-    box(px - l / 2, py - h / 2, l, h, h / 2, "#8a5a3b");
+    box(px - l / 2, py - h / 2 + S * 0.08, l, h, h / 2, "#17346f");
+    block(c, px - l / 2, py - h / 2, l, h, "#9a6544", { r: h / 2, gloss: 0 });
     box(px - l / 2 + S * 0.2, py - h * 0.36, l - S * 0.45, h * 0.18, h * 0.09, "#a97350");
     box(px - l / 2 + S * 0.35, py + h * 0.12, l * 0.5, h * 0.12, h * 0.06, "#6d4329");
     dot(px + l / 2 - h / 2, py, h * 0.42, "#d9a878");
@@ -402,7 +413,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
       for (let k = 0; k < TRAIN_LEN / 4; k++) {
         const mid = head - 2 - k * 4, at = r.v > 0 ? mid - 0.5 : COLS - 0.5 - mid;
         if (at < -3 || at > COLS + 2) continue;
-        box(X(at) - S * 1.95, y - S * 0.42, S * 3.9, S * 0.78, S * 0.12, k ? "#d8dcf0" : C.bad);
+        block(c, X(at) - S * 1.95, y - S * 0.42, S * 3.9, S * 0.78, k ? "#d8dcf0" : C.bad, { r: S * 0.12 });
         box(X(at) - S * 1.7, y - S * 0.24, S * 3.4, S * 0.22, S * 0.06, "#1b2440");
         box(X(at) - S * 1.95, y + S * 0.12, S * 3.9, S * 0.1, 1, theme.a);
       }
@@ -415,7 +426,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
 
   function barn(y: number) {
     const b = S * 2.6, px = W / 2;
-    box(px - b / 2, y - S * 1.9, b, S * 1.5, S * 0.06, "#c23b45");
+    block(c, px - b / 2, y - S * 1.9, b, S * 1.5, "#d8465a", { r: S * 0.08, gloss: 0 });
     c.beginPath();
     c.moveTo(px - b * 0.58, y - S * 1.8);
     c.lineTo(px, y - S * 2.8);
@@ -459,6 +470,10 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     if (safe > 0 && Math.floor(time * 14) % 2) return;
     c.save();
     c.translate(px, py);
+    if (feet >= HOT) {
+      glow(c, 0, S * 0.1, S * 0.75, C.warn, 0.8);
+      for (let k = -1; k <= 1; k++) dot(k * S * 0.17, S * (0.3 + 0.05 * Math.sin(time * 22 + k * 2)), S * 0.1, k ? C.warn : C.gold);
+    }
     c.globalAlpha = 0.25;
     c.beginPath();
     c.ellipse(0, S * 0.26, S * 0.28 * (1 - p.up * 0.6), S * 0.1, 0, 0, TAU);
@@ -475,7 +490,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     for (const k of [-1, 1]) box(k * S * 0.11 - S * 0.025, S * 0.12, S * 0.05, S * 0.16, 1, "#ff9a3c");
     // Tail, body, wings, head. Facing away hides the beak.
     dot(-side * S * 0.24, back ? S * 0.02 : -S * 0.06, S * 0.12, shade);
-    box(-S * 0.27, -S * 0.2, S * 0.54, S * 0.4, S * 0.18, coat);
+    ball(c, 0, 0, S * 0.28, coat, S * 0.22);
     const flap = p.up * 0.5;
     for (const k of side ? [side] : [-1, 1]) {
       c.save();
@@ -486,7 +501,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     }
     const hx = side * S * 0.12, hy = -S * 0.32;
     for (const k of [-1, 0, 1]) dot(hx + k * S * 0.075, hy - S * 0.17 - (k ? 0 : S * 0.04), S * 0.065, C.bad);
-    dot(hx, hy, S * 0.185, coat);
+    ball(c, hx, hy, S * 0.185, coat);
     if (!back) {
       for (const k of side ? [side] : [-1, 1]) dot(hx + k * S * 0.08, hy - S * 0.03, S * 0.035, "#141729");
       c.beginPath();
@@ -528,12 +543,12 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
       else if (r.kind === "barn") barn(y);
       else r.mask.forEach((on, k) => {
         if (!on) return;
-        dot(X(k), y + S * 0.05, S * 0.38, "#0c3f69");
-        dot(X(k), y, S * 0.38, "#3fae62");
+        dot(X(k), y + S * 0.05, S * 0.38, "#17346f");
+        ball(c, X(k), y, S * 0.38, "#3cc487");
         c.beginPath();
         c.moveTo(X(k), y);
         c.arc(X(k), y, S * 0.4, 0.3, 0.8);
-        c.fillStyle = "#1d6fae";
+        c.fillStyle = "#2657ad";
         c.fill();
       });
       if (r) pickup(r, y);
@@ -547,7 +562,7 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
     fx.drawWorld(c);
     c.restore();
     hud(c, W, theme, {
-      left: home ? "Level " + level + "/" + LEVELS : "🌽 " + corn,
+      left: home ? "Level " + level + "/" + LEVELS : "Corn " + corn,
       center: home ? Math.max(0, goal - (clear ? goal : far)) + " to go" : far + (far === 1 ? " row" : " rows"),
       lives: { n: lives, max: D.lives },
     });

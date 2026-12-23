@@ -1,4 +1,4 @@
-import { C, Combo, Fx, backdrop, bar, hud, powerOrb, powerRow, reducedMotion } from "../kit";
+import { C, Combo, Fx, backdrop, ball, bar, block, bolt, glow, hud, powerOrb, powerRow, reducedMotion, ship } from "../kit";
 import type { ActivePower } from "../kit";
 import type { GameMeta, StartGame } from "../types";
 
@@ -8,7 +8,7 @@ export const meta: GameMeta = {
     { id: "boss", name: "Boss Rush", desc: "Back-to-back bosses that hit harder every round." },
     { id: "last", name: "Last Stand", desc: "One life. Endless waves. How far can you get?" },
   ],
-  howTo: ["Drag to steer. Your ship fires on its own.", "Catch glowing orbs for power-ups.", "Chain kills to build combos and fever."],
+  howTo: ["Drag to steer. Your ship fires on its own. Catch orbs for power-ups.", "Aliens shake, then dive at you. Shoot one mid-dive for 5× points.", "Chain kills to build combos and fever."],
   keys: ["← → to move (auto-fire)", "Drag mouse to steer"],
 };
 
@@ -54,25 +54,18 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let outro = 0;
   let score = 0;
 
-  function disc(x: number, y: number, r: number, color: string | CanvasGradient) {
+  function disc(x: number, y: number, r: number, color: string) {
     c.fillStyle = color;
     c.beginPath();
     c.arc(x, y, r, 0, Math.PI * 2);
     c.fill();
   }
 
-  function box(x: number, y: number, width: number, height: number, r: number, fill: string | CanvasGradient) {
+  function box(x: number, y: number, width: number, height: number, r: number, fill: string) {
     c.fillStyle = fill;
     c.beginPath();
     c.roundRect(x, y, width, height, r);
     c.fill();
-  }
-
-  function gradient(y: number, height: number, a: string, b: string) {
-    const fill = c.createLinearGradient(0, y, 0, y + height);
-    fill.addColorStop(0, a);
-    fill.addColorStop(1, b);
-    return fill;
   }
 
   function award(x: number, y: number, points: number, color: string, tag = "") {
@@ -168,10 +161,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const colors = ["#ff759d", "#ffb966", "#ae99ff", "#57efbf", "#ff547e"];
   const shots: { x: number; y: number; vx: number; enemy: boolean; guided?: boolean; drone?: boolean }[] = [];
   const drops: { x: number; y: number; kind: number }[] = [];
-  const aliens: { x: number; y: number; row: number; hp: number; max: number; hit: number }[] = [];
+  /** dive: 0 in formation, 1 winding up, 2 diving, 3 flying back to its place at hx, hy. */
+  type Alien = { x: number; y: number; row: number; hp: number; max: number; hit: number; dive: number; wind: number; hx: number; hy: number };
+  const aliens: Alien[] = [];
+  let nextDive = 5;
   const blocks: { x: number; y: number; hp: number }[] = [];
-  const shipFill = skin === 1 ? gradient(-18, 32, "#f7fbff", "#8ea4be") : skin === 2 ? gradient(-18, 32, "#fff4c4", "#e0971c") : gradient(-18, 32, "#fff", "#00bae9");
-  const hull = gradient(-10, 22, "#ffffff88", "#00003840");
 
   const isBoss = () => mode === "boss" || wave % 5 === 0;
 
@@ -183,12 +177,12 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     const boss = isBoss();
     if (boss) {
       const hp = Math.round((mode === "boss" ? 14 + wave * 5 : 18 + wave) * cfg.bossHp);
-      aliens.push({ x: 180, y: 98, row: 4, hp, max: hp, hit: 0 });
+      aliens.push({ x: 180, y: 98, row: 4, hp, max: hp, hit: 0, dive: 0, wind: 0, hx: 0, hy: 0 });
     }
     const rows = boss ? (mode === "boss" ? 1 : 2) : 4;
     for (let row = 0; row < rows; row++) {
       for (let i = 0; i < 7; i++) {
-        aliens.push({ x: 48 + i * 44, y: (boss ? 154 : 85) + row * 38, row, hp: 1, max: 1, hit: 0 });
+        aliens.push({ x: 48 + i * 44, y: (boss ? 154 : 85) + row * 38, row, hp: 1, max: 1, hit: 0, dive: 0, wind: 0, hx: 0, hy: 0 });
       }
     }
     blocks.length = 0;
@@ -200,6 +194,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     shots.length = 0;
     descent = cooldown = 0;
     fire = 1.2 * cfg.fire;
+    nextDive = 4 + cfg.grace;
     visit = 7;
   }
   fleet();
@@ -218,13 +213,53 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (--a.hp) return;
     aliens.splice(i, 1);
     comboHit(a.x, a.y);
-    award(a.x, a.y, (boss ? 150 : 10) * (1 + Math.min(4, Math.floor(cb.count / 3))), colors[a.row]);
+    award(a.x, a.y, (boss ? 150 : a.dive === 2 ? 50 : 10) * (1 + Math.min(4, Math.floor(cb.count / 3))), colors[a.row], a.dive === 2 ? "Dive shot!" : "");
     fx.ring(a.x, a.y, colors[a.row], boss ? 115 : 24);
     if (boss) {
       fx.burst(a.x, a.y, "#fff", 40, 200);
       impact(7, a.x);
     }
     if (boss || (dropDelay < 11 * cfg.drop && random() < cfg.dropChance)) spawnItem(a.x, a.y);
+  }
+
+  /** The ship takes a hit. True when that was the last life. */
+  function hurt(px: number) {
+    fx.burst(x, 550, "#73f6ff", 22, 160);
+    if (shield.left) return false;
+    impact(6, px, "#ff547e");
+    shield.left = cfg.grace;
+    cb.reset();
+    return --lives === 0;
+  }
+
+  /** Moves an alien that has left the formation. True when it rams the ship. */
+  function fly(a: Alien, world: number) {
+    if (a.dive === 1) {
+      a.x = a.hx + Math.sin(alienTime * 55) * 2.5;
+      a.y = a.hy;
+      if ((a.wind -= world) <= 0) a.dive = 2;
+    } else if (a.dive === 2) {
+      // It stops homing in near the bottom, so a late sidestep always works.
+      if (a.y < 420) a.x += Math.max(-95, Math.min(95, (x - a.x) * 1.7)) * world;
+      a.x = Math.max(16, Math.min(344, a.x + Math.cos(alienTime * 5) * 55 * world));
+      a.y += (165 + 60 * cfg.speed) * world;
+      if (a.y > 620) {
+        a.dive = 3;
+        a.x = a.hx;
+        a.y = 20;
+      }
+      return Math.abs(a.x - x) < 22 && Math.abs(a.y - 550) < 21;
+    } else {
+      const k = Math.exp(-world * 3.5);
+      a.x = a.hx + (a.x - a.hx) * k;
+      a.y = a.hy + (a.y - a.hy) * k;
+      if (Math.hypot(a.x - a.hx, a.y - a.hy) < 1) {
+        a.dive = 0;
+        a.x = a.hx;
+        a.y = a.hy;
+      }
+    }
+    return false;
   }
 
   function wingX(side: number) {
@@ -278,8 +313,19 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     const crowd = (mode === "boss" ? 0.4 : 1) * Math.max(0, 28 - aliens.length) * 1.55;
     const speed = (31 + Math.min(55, (wave - 1) * 6) + crowd) * cfg.speed;
     let dx = world * direction * speed;
+    if ((nextDive -= world) <= 0) {
+      const ready = aliens.filter(a => a.row !== 4 && !a.dive);
+      if (ready.length && aliens.filter(a => a.dive).length < (wave < 4 ? 1 : 2)) {
+        const a = ready[Math.floor(random() * ready.length)];
+        a.dive = 1;
+        a.wind = 0.65;
+        a.hx = a.x;
+        a.hy = a.y;
+      }
+      nextDive = 2.2 + cfg.grace * 1.8 + random() * 2;
+    }
     for (const a of aliens) {
-      if (Math.abs(a.x + dx - 180) > (a.row === 4 ? 133 : 163)) {
+      if (Math.abs((a.dive ? a.hx : a.x) + dx - 180) > (a.row === 4 ? 133 : 163)) {
         direction *= -1;
         descent = cfg.descent;
         break;
@@ -288,11 +334,21 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     const dy = Math.min(world * 158, descent);
     descent -= dy;
     if (dy) dx = 0;
-    for (const a of aliens) {
+    for (let i = aliens.length - 1; i >= 0; i--) {
+      const a = aliens[i];
       a.x += dx;
       a.y += dy;
       a.hit -= dt;
-      if (a.y >= 524) return "Fleet landed!";
+      if (a.dive) {
+        a.hx += dx;
+        a.hy += dy;
+        if (world && fly(a, world)) {
+          const blocked = shield.left > 0;
+          hitAlien(i);
+          if (!blocked && hurt(a.x)) return "Ship lost!";
+        }
+      }
+      if ((a.dive ? a.hy : a.y) >= 524) return "Fleet landed!";
     }
     if ((cooldown -= dt) <= 0) {
       shots.push({ x, y: 530, vx: 0, enemy: false });
@@ -320,14 +376,15 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         visit = 12;
       }
     }
-    if (aliens.length && world && (fire -= world) <= 0) {
-      let gun = aliens[Math.floor(random() * aliens.length)];
+    const guns = aliens.filter(a => !a.dive);
+    if (guns.length && world && (fire -= world) <= 0) {
+      let gun = guns[Math.floor(random() * guns.length)];
       if (random() < cfg.aim) {
-        for (const a of aliens) if (a.row !== 4 && Math.abs(a.x - x) < Math.abs(gun.x - x)) gun = a;
+        for (const a of guns) if (a.row !== 4 && Math.abs(a.x - x) < Math.abs(gun.x - x)) gun = a;
       }
-      if (aliens[0].row === 4 && random() < 0.55) gun = aliens[0];
+      if (guns[0].row === 4 && random() < 0.55) gun = guns[0];
       if (gun.row !== 4) {
-        for (const a of aliens) if (a.x === gun.x && a.y > gun.y) gun = a;
+        for (const a of guns) if (a.x === gun.x && a.y > gun.y) gun = a;
       }
       const fan = gun.row === 4 ? (mode === "boss" && wave > 2 ? 2 : 1) : 0;
       for (let i = -fan; i <= fan; i++) shots.push({ x: gun.x, y: gun.y + 14, vx: i * 74, enemy: true });
@@ -364,13 +421,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         if (blocked) shots.splice(i, 1);
         else if (Math.abs(s.x - x) < 14 && Math.abs(s.y - 550) < 16) {
           shots.splice(i, 1);
-          fx.burst(x, 550, "#73f6ff", 22, 160);
-          if (!shield.left) {
-            impact(6, s.x, "#ff547e");
-            shield.left = cfg.grace;
-            cb.reset();
-            if (--lives === 0) return "Ship lost!";
-          }
+          if (hurt(s.x)) return "Ship lost!";
         }
       } else if (visit <= 0 && Math.abs(s.x - saucer) < 22 && Math.abs(s.y - 51) < 14) {
         fx.burst(saucer, 51, "#ffe183", 32, 160);
@@ -412,43 +463,40 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     for (const a of aliens) {
       c.save();
       c.translate(a.x, a.y + 1.5 * Math.sin(alienTime * 4 + a.x / 28));
+      if (a.dive === 1 || a.dive === 2) glow(c, 0, a.dive === 2 ? -10 : 0, 30, C.bad, 0.75);
+      if (a.dive === 2) c.rotate(Math.PI + Math.sin(alienTime * 5) * 0.25);
       if (a.row === 4) {
         bar(c, -40, -34, 80, a.hp / a.max, colors[4], 5);
         c.scale(2.8, 2);
       }
-      const tint = a.hit > 0 ? "#fff" : freeze.left ? "#aeebff" : colors[a.row];
+      const tint = a.hit > 0 ? "#ffffff" : freeze.left ? "#aeebff" : colors[a.row];
       const step = Math.sin(alienTime * 9 + a.row) * 2;
       for (let side = -1; side <= 1; side += 2) {
         box(side * 9 - 2, 5 + side * step, 5, 8, 2, tint);
         box(side * 10 - 1, -12, 2, 8, 1, tint);
         disc(side * 10, -12, 2, tint);
       }
-      box(-14, -9, 28, 19, 8, tint);
-      box(-14, -9, 28, 19, 8, hull);
-      box(-10, -4, 20, 10, 5, "#181936");
+      block(c, -14, -9, 28, 19, tint, { r: 8 });
+      box(-10, -4, 20, 10, 5, C.night);
       disc(-5, 1, 2.4, tint);
       disc(5, 1, 2.4, tint);
       c.restore();
     }
     if (visit <= 0) {
-      disc(saucer, 48, 10, "#7afcff");
-      box(saucer - 20, 49, 40, 8, 4, "#ffcb44");
+      glow(c, saucer, 50, 34, C.gold, 0.4);
+      ball(c, saucer, 47, 11, "#6fe6ff");
+      block(c, saucer - 20, 48, 40, 10, C.gold, { r: 5 });
       for (let i = -1; i <= 1; i++) disc(saucer + i * 11, 53, 2, "#fff");
     }
     for (const b of blocks) {
       if (!b.hp) continue;
       c.globalAlpha = b.hp / 3;
-      box(b.x - 5, b.y - 6, 10, 13, 3, "#51d5be");
-      box(b.x - 4, b.y - 6, 8, 3, 1, "#b5ffde");
+      block(c, b.x - 5, b.y - 6, 10, 13, C.good, { r: 3 });
     }
     c.globalAlpha = 1;
     for (const s of shots) {
       const tint = s.enemy ? freeze.left ? "#84bcff" : "#ff486e" : s.guided ? missiles.color : s.drone ? wingmen.color : rapid.left ? rapid.color : s.vx ? spread.color : "#43dfff";
-      c.globalAlpha = 0.24;
-      box(s.x - 2, s.y + (s.enemy ? -18 : 4), 4, 15, 2, tint);
-      c.globalAlpha = 1;
-      box(s.x - 3, s.y - 8, 6, 16, 3, tint);
-      box(s.x - 1, s.y - 5, 2, 10, 1, "white");
+      bolt(c, s.x, s.y, 17, tint);
     }
     for (const d of drops) {
       const item = powers[d.kind];
@@ -457,14 +505,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (wingmen.left && !end) {
       for (let side = -1; side <= 1; side += 2) {
         const px = wingX(side);
-        c.fillStyle = wingmen.color;
-        c.beginPath();
-        c.moveTo(px, 518);
-        c.lineTo(px + 9, 536);
-        c.lineTo(px - 9, 536);
-        c.fill();
-        disc(px, 530, 3, "#185176");
-        disc(px, 539, 2, "#ffcf60");
+        c.save();
+        c.translate(px, 528);
+        c.scale(0.55, 0.55);
+        ship(c, skin, 14, wingmen.color);
+        c.restore();
       }
     }
     if (!end) {
@@ -477,22 +522,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         c.stroke();
       }
       c.rotate(Math.max(-0.28, Math.min(0.28, (targetX - x) / 140)));
-      const flame = skin === 1 ? "#d4e8ff" : skin === 2 ? "#ffd98a" : "#ffb95b";
-      const canopy = missiles.left ? missiles.color : skin === 1 ? "#3e5674" : skin === 2 ? "#7a4f10" : "#244a9b";
-      box(-4, 4, 8, 15 + Math.sin(time * 34) * 4, 4, flame);
-      c.fillStyle = shipFill;
-      c.beginPath();
-      c.moveTo(0, -19);
-      c.lineTo(17, 12);
-      c.lineTo(0, 7);
-      c.lineTo(-17, 12);
-      c.fill();
-      if (skin) {
-        c.globalAlpha = 0.55;
-        box(-7, -14, 4, 16, 2, "#fff");
-        c.globalAlpha = 1;
-      }
-      box(-3, -8, 6, 13, 3, canopy);
+      ship(c, skin, 14 + Math.sin(time * 34) * 4, missiles.left ? missiles.color : undefined);
       if (spread.left) for (let side = -1; side <= 1; side += 2) disc(side * 11, 5, 3, spread.color);
       if (skin === 2) {
         const mark = time * 8 | 0;

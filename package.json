@@ -13,7 +13,7 @@
     "typegen": "pracht typegen",
     "typecheck": "pracht typegen && tsrs --noEmit && tsrs --noEmit --project tsconfig.client.json",
     "test:oracles": "vitest run",
-    "oracle:gaps": "oracle-gaps --package . --source src/components/daily.ts,src/components/trophies.ts,src/games/kit.ts,src/games/g/bloom.ts,src/games/registry.ts,src/images.ts,src/pages/_seo.ts,src/components/board.ts,src/components/record.ts,public/sw.js --seed 42",
+    "oracle:gaps": "oracle-gaps --package . --source src/components/daily.ts,src/components/goals.ts,src/components/trophies.ts,src/games/kit.ts,src/games/g/bloom.ts,src/games/registry.ts,src/images.ts,src/pages/_seo.ts,src/components/board.ts,src/components/record.ts,public/sw.js --seed 42",
     "lint:oracles": "eslint src tests",
     "preview": "pracht preview",
     "upload-images": "node --env-file-if-exists=.env.local scripts/upload-images.mjs"

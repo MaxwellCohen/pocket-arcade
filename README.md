@@ -1,9 +1,9 @@
 # Pocket Arcade
 
-A mobile-first collection of 27 canvas games. Pracht and Preact generate static pages. Each game loads on demand. Scores, recent games and settings stay in local storage. There is no tracking or backend.
+A mobile-first collection of 28 canvas games. Pracht and Preact generate static pages. Each game loads on demand. Scores, recent games and settings stay in local storage. There is no tracking or backend.
 
 - **Action** — Saucer Siege, Noodle Noms, Meteor Mambo, Wall Wrecker, Glutton Glow, Starblaze Squadron, Legion Lanes, Poultry in Motion
-- **Quick Play** — Wing Wobble, Bonk-a-Burrow, Ping Showdown, Skyscraper Snap, Dash Pants, Basket Bonanza, Pop Rocket, Frog to the Moon, Sushi Slash
+- **Quick Play** — Wing Wobble, Bonk-a-Burrow, Ping Showdown, Skyscraper Snap, Dash Pants, Basket Bonanza, Pop Rocket, Frog to the Moon, Sushi Slash, Vegland
 - **Puzzle** — Gemquake, Number Smoosh, Flip Whiz, Kaboom Field, X Marks the Bot, Copycat Pads, Blackout Bulbs, Shuffle Shift, Bloom Plots, Block Party
 
 ## Develop

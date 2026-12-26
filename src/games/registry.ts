@@ -54,12 +54,13 @@ export const games: GameInfo[] = [
   { slug: "cross", name: "Poultry in Motion", emoji: "🐔", blurb: "Hop across roads, rivers and rails.", colors: ["#39e58c", "#ffb347"], category: "action", isNew: true, unlock: [500, 1500], gesture: "swipe", tip: "Tap to hop, swipe to turn" },
   { slug: "slice", name: "Sushi Slash", emoji: "🍣", blurb: "Slice flying sushi, spare the pufferfish.", colors: ["#ff8a5c", "#e8405f"], category: "quick", isNew: true, unlock: [600, 2000], gesture: "swipe", tip: "Swipe to slice the sushi" },
   { slug: "blocks", name: "Block Party", emoji: "🟨", blurb: "Fit the shapes, fill lines, keep the streak alive.", colors: ["#5a8dff", "#ff7ac8"], category: "puzzle", isNew: true, unlock: [1000, 4000], gesture: "drag", tip: "Drag shapes onto the board" },
+  { slug: "vegland", name: "Vegland", emoji: "🥕", blurb: "Draw veggie cards and race to the Harvest Castle.", colors: ["#7be36a", "#ff9d2e"], category: "quick", isNew: true, unlock: [800, 1100], gesture: "tap", tip: "Tap a card to play it" },
 ];
 
 const modules = import.meta.glob<{ default: StartGame; meta: GameMeta }>("./g/*.ts");
 
 /** Gameplay screenshots hosted on UploadThing (src/images.json), captured from the real games. */
-const thumbs = new Set(["blocks", "bloom", "bop", "bricks", "catch", "cross", "flap", "gobble", "gulp", "hop", "invaders", "jewels", "legion", "lights", "memory", "merge", "mines", "paddle", "pop", "rocks", "runner", "simon", "slice", "slide", "stack", "strike", "tictac"]);
+const thumbs = new Set(["blocks", "bloom", "bop", "bricks", "catch", "cross", "flap", "gobble", "gulp", "hop", "invaders", "jewels", "legion", "lights", "memory", "merge", "mines", "paddle", "pop", "rocks", "runner", "simon", "slice", "slide", "stack", "strike", "tictac", "vegland"]);
 
 export function thumbUrl(slug: string) {
   return thumbs.has(slug) ? img(`/thumbs/${slug}.jpg`) : null;

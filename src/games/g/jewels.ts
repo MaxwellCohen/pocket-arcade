@@ -1,4 +1,4 @@
-import { C, Combo, Fx, TAU, backdrop, bar, font, hit as inRect, hud, powerRow, rrect, text, tray } from "../kit";
+import { C, Combo, Fx, TAU, backdrop, bar, board as boardFrame, font, hit as inRect, hud, powerRow, rrect, text, tray, well } from "../kit";
 import type { Rect, TrayButton } from "../kit";
 import type { GameMeta, StartGame } from "../types";
 
@@ -8,7 +8,7 @@ export const meta: GameMeta = {
     { id: "moves", name: "Moves", desc: "A fixed number of moves, no timer. Make each one count." },
     { id: "zen", name: "Zen", desc: "No timer, endless play. Auto-shuffles; tap Done when you like." },
   ],
-  howTo: ["Swap neighbors to match 3 or more.", "Tap a power gem twice to fire it.", "Swap two power gems to combine them."],
+  howTo: ["Swap neighbors to match 3 or more.", "Collect the ordered gems to win a power gem.", "Tap a power gem twice to fire it, or swap two to combine them."],
   keys: ["Arrows + Space to pick/swap", "H hammer, Enter fires gem", "Click or drag to swap"],
 };
 
@@ -181,6 +181,9 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let timeLeft = cfg.time;
   let elapsed = 0;
   let matched = 0;
+  // The running order: clear `left` gems of one color for points and a free power gem.
+  let orders = 0, gifts = 0;
+  const order = { color: 0, left: 12 };
   let cascade = 0;
   let hammers = 0;
   let armed = false;
@@ -214,7 +217,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let duration = 0;
   let selected = -1;
   let cursor = -1;
-  let anchor: PointerEvent | undefined;
+  let anchor: { id: number; x: number; y: number } | undefined;
   let origin = -1;
   let from = -1;
   let to = -1;
@@ -293,6 +296,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     } while (!hint);
   }
   deal();
+  order.color = pick(ncol());
 
   function shuffle() {
     for (let attempt = 0; attempt < 80; attempt++) {
@@ -577,7 +581,19 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       announce("Rainbow Cascade", "#ffa5ea", focus);
     }
     const feverOn = fever.fever > 0;
-    const points = hit.size * 10 * combo * (feverOn ? 2 : 1) * mult;
+    let prize = 0;
+    for (const i of hit) if (board[i].color === order.color) order.left--;
+    if (order.left <= 0) {
+      prize = 200 + 100 * Math.min(8, orders++);
+      gifts++;
+      if (timed) timeLeft += 3;
+      if (mode === "moves") movesLeft++;
+      fx.banner("ORDER FILLED!", gemColors[order.color], "+" + prize + (timed ? " · +3s" : mode === "moves" ? " · +1 move" : ""));
+      fx.burst(x(focus), y(focus), gemColors[order.color], 28, 260);
+      order.color = (order.color + 1 + pick(ncol() - 1)) % ncol();
+      order.left = 12 + 2 * Math.min(6, orders);
+    }
+    const points = hit.size * 10 * combo * (feverOn ? 2 : 1) * mult + prize;
     const earnedHammers = Math.floor((score + points) / cfg.hammer) - Math.floor(score / cfg.hammer);
     if (earnedHammers) {
       hammers += earnedHammers;
@@ -705,11 +721,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       const row = Math.floor((e.offsetY - top) / (scale * cell));
       if (col < 0 || row < 0 || row >= 8 || col >= 8) return;
       canvas.setPointerCapture(e.pointerId);
-      anchor = e;
+      anchor = { id: e.pointerId, x: e.offsetX, y: e.offsetY };
       origin = row * 8 + col;
-    } else if (anchor && anchor.pointerId === e.pointerId) {
-      const dx = e.clientX - anchor.clientX;
-      const dy = e.clientY - anchor.clientY;
+    } else if (anchor?.id === e.pointerId) {
+      const dx = e.offsetX - anchor.x;
+      const dy = e.offsetY - anchor.y;
       if (Math.max(Math.abs(dx), Math.abs(dy)) > 13 * scale) {
         const dest = neighbor(origin, Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : 8 * Math.sign(dy));
         if (dest !== origin && !armed) {
@@ -795,6 +811,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       }
     }
     phase = "idle";
+    for (; gifts; gifts--) {
+      const plain = board.flatMap((gem, i) => gem.power ? [] : [i]);
+      if (!plain.length) continue;
+      const i = plain[pick(plain.length)], power = (["row", "column", "bomb", "lightning"] as const)[pick(4)];
+      board[i].power = power;
+      announce(names[power], tints[power], i);
+    }
     if (!tipUntil && board.some(gem => gem.power)) tipUntil = clock + 5000;
     if (!tipped) {
       const pair = specialPair();
@@ -807,11 +830,6 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     }
     idleSince = last;
   }
-
-  const frameFill = c.createLinearGradient(0, 0, size, size);
-  frameFill.addColorStop(0, theme.a);
-  frameFill.addColorStop(0.5, C.violet);
-  frameFill.addColorStop(1, theme.b);
 
   function box(px: number, py: number, width: number, height: number, r: number, fill: string | CanvasGradient) {
     rrect(c, px, py, width, height, r);
@@ -841,6 +859,22 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       }
       c.fillStyle = "#7b43ee";
       c.fill();
+    } else if (power === "lightning") {
+      for (const [px, py] of [[3, -13], [-8, 2], [-1, 2], [-3, 13], [8, -3], [1, -3]]) c.lineTo(px, py);
+      c.closePath();
+      c.lineJoin = "round";
+      c.fillStyle = "#ffe14d";
+      c.stroke();
+      c.fill();
+    } else if (power === "time") {
+      c.arc(0, 0, 9, 0, TAU);
+      c.fill();
+      c.stroke();
+      c.beginPath();
+      c.moveTo(0, -5);
+      c.lineTo(0, 0);
+      c.lineTo(4, 2);
+      c.stroke();
     } else {
       if (power === "column") c.rotate(Math.PI / 2);
       c.moveTo(-5, -2);
@@ -945,17 +979,17 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   function drawBoard(pulse: number) {
     c.save();
-    box(-6, -6, size + 12, size + 12, 16, frameFill);
-    box(-4, -4, size + 8, size + 8, 14, C.bgDeep);
+    boardFrame(c, -6, -6, size + 12, size + 12, theme, { r: 16 });
     const showHint = phase === "idle" && last - idleSince >= cfg.hint;
     for (let i = 0; i < 64; i++) {
       const glow = showHint && hint?.includes(i);
       const active = i === selected || (anchor && i === origin);
       const px = x(i) - 20;
       const py = y(i) - 20;
-      box(px, py, 40, 40, 8, ((i >> 3) + i) % 2 ? C.panelHi : C.panel);
+      well(c, px, py, 40, 40, 9);
       if (active || glow || i === cursor) {
         c.save();
+        rrect(c, px, py, 40, 40, 9);
         c.strokeStyle = active ? "#fff" : i === cursor ? C.gold : C.info;
         c.lineWidth = 2;
         if (glow && !active) {
@@ -1004,16 +1038,16 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   function drawUi() {
     const feverOn = fever.fever > 0;
-    const center = timed ? Math.ceil(timeLeft) + "s" : mode === "moves" ? movesLeft + " moves" : "Zen";
+    const center = timed ? Math.ceil(timeLeft) + "s" : mode === "moves" ? movesLeft + (movesLeft === 1 ? " move" : " moves") : "Zen";
     hud(c, w, theme, {
       left: "Level " + level,
       center,
-      right: combo > 1 ? "Combo ×" + combo : mode === "zen" ? moves + " moves" : "",
+      right: combo > 1 ? "Combo ×" + combo : mode === "zen" ? moves + (moves === 1 ? " move" : " moves") : "",
     });
     if (timed) bar(c, 20, 51, w - 40, timeLeft / cfg.time, timeLeft <= 10 ? C.bad : theme.a, 4);
     else if (mode === "moves") bar(c, 20, 51, w - 40, movesLeft / cfg.moves, movesLeft <= 3 ? C.bad : theme.a, 4);
     if (feverOn) powerRow(c, prX, prY, [{ icon: "×2", color: "#ff965e", frac: fever.fever / 5 }]);
-    const buttons: TrayButton[] = [{ icon: "🔨", label: "Hammer", count: hammers, color: C.gold, active: armed, disabled: !hammers && !armed }];
+    const buttons: TrayButton[] = [{ icon: "⚒", label: "Hammer", count: hammers, color: C.gold, active: armed, disabled: !hammers && !armed }];
     if (mode === "zen") buttons.push({ icon: "✓", label: "Done", color: C.good });
     c.save();
     c.translate(trX, 0);
@@ -1023,8 +1057,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       const sel = board[selected]?.power;
       const tip = notice && clock < noticeUntil ? notice :
         sel ? "Tap again to fire!" : selected >= 0 ? "Tap a neighbor" :
-        tipUntil && clock < tipUntil ? "Double-tap a power gem to fire it" : armed ? "Tap a gem to smash it" : "Match 3 or more";
-      note(tip, noteX, noteY, noteW, notice && clock < noticeUntil || sel ? C.gold : C.muted);
+        tipUntil && clock < tipUntil ? "Double-tap a power gem to fire it" : armed ? "Tap a gem to smash it" : "";
+      if (!tip) {
+        c.drawImage(images[order.color], noteX - 50, noteY - 14, 28, 28);
+        text(c, "Collect " + order.left, noteX + 18, noteY, 14, C.ink, { weight: 700 });
+      } else note(tip, noteX, noteY, noteW, notice && clock < noticeUntil || sel ? C.gold : C.muted);
     }
   }
 

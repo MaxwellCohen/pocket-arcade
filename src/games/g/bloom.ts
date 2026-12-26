@@ -1,5 +1,5 @@
 import type { Difficulty, GameMeta, StartGame } from "../types";
-import { C, Fx, TAU, backdrop, font, hit, hud, rrect, text, tray, type Rect } from "../kit";
+import { C, Fx, TAU, backdrop, board as boardFrame, font, hit, hud, rrect, text, tray, type Rect } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -9,8 +9,8 @@ export const meta: GameMeta = {
   ],
   howTo: [
     "Plant one flower in every row, column and colored plot.",
-    "Flowers need space: no two may touch, even diagonally.",
-    "Tap once to mark X, twice to plant. Drag to paint X's. Long-press plants directly.",
+    "No two may touch, even diagonally. Tap to mark X, again to plant, drag to paint X's.",
+    "No hints and no clashes make a perfect garden. Perfects in a row pay more.",
   ],
   keys: ["Click: X, again: flower", "Right-click plants directly", "Arrows/WASD move, Space acts", "X mark, F plant, H hint, Z undo"],
 };
@@ -180,79 +180,33 @@ export function logicSolve(n: number, reg: Uint8Array, pre: number[] = []) {
   const cand = new Uint8Array(N).fill(1);
   const done = [new Uint8Array(n), new Uint8Array(n), new Uint8Array(n)];
   const unitOf = (t: number, i: number) => (t === 0 ? (i / n) | 0 : t === 1 ? i % n : reg[i]);
-  let placed = 0;
   const steps: Step[] = [];
-  let level = 1;
+  let live = N;
+  let placed = 0;
 
-  const rule = (c: Uint8Array, i: number) => {
-    const r = (i / n) | 0, cc = i % n, g = reg[i];
-    for (let j = 0; j < N; j++) {
-      const jr = (j / n) | 0, jc = j % n;
-      if (jr === r || jc === cc || reg[j] === g || (Math.abs(jr - r) <= 1 && Math.abs(jc - cc) <= 1)) c[j] = 0;
-    }
+  /** A flower at i rules out j: same row, column or plot, or touching. */
+  const blocks = (i: number, j: number) => {
+    const dr = ((i / n) | 0) - ((j / n) | 0), dc = (i % n) - (j % n);
+    return dr === 0 || dc === 0 || reg[i] === reg[j] || (dr * dr <= 1 && dc * dc <= 1);
+  };
+  const clear = (j: number) => {
+    if (cand[j]) (cand[j] = 0), live--;
   };
   const place = (i: number) => {
     placed++;
     done[0][(i / n) | 0] = done[1][i % n] = done[2][reg[i]] = 1;
-    rule(cand, i);
+    for (let j = 0; j < N; j++) if (blocks(i, j)) clear(j);
+  };
+  const bits = (x: number) => {
+    let k = 0;
+    for (; x; x &= x - 1) k++;
+    return k;
   };
   for (const i of pre) place(i);
 
-  const subsets = (kmin: number, kmax: number) => {
-    const pairs = [[2, 0], [2, 1], [0, 2], [1, 2]];
-    for (const [A, B] of pairs) {
-      let undone = 0;
-      for (let u = 0; u < n; u++) if (!done[A][u]) undone |= 1 << u;
-      const m = (1 << n) - 1;
-      for (let mask = 1; mask <= m; mask++) {
-        if ((mask & undone) !== mask) continue;
-        let k = 0;
-        for (let u = 0; u < n; u++) k += (mask >> u) & 1;
-        if (k < kmin || k > kmax) continue;
-        let uni = 0;
-        for (let i = 0; i < N; i++) if (cand[i] && (mask >> unitOf(A, i)) & 1) uni |= 1 << unitOf(B, i);
-        let kb = 0;
-        for (let u = 0; u < n; u++) kb += (uni >> u) & 1;
-        if (kb !== k) continue;
-        let changed = false;
-        for (let j = 0; j < N; j++) {
-          if (cand[j] && (uni >> unitOf(B, j)) & 1 && !((mask >> unitOf(A, j)) & 1)) {
-            cand[j] = 0;
-            changed = true;
-          }
-        }
-        if (changed) return true;
-      }
-    }
-    return false;
-  };
-
-  const contradiction = () => {
-    const tmp = new Uint8Array(N);
-    for (let i = 0; i < N; i++) {
-      if (!cand[i]) continue;
-      tmp.set(cand);
-      rule(tmp, i);
-      const cr = (i / n) | 0, cc = i % n, cg = reg[i];
-      for (let t = 0; t < 3; t++) {
-        const skip = t === 0 ? cr : t === 1 ? cc : cg;
-        for (let u = 0; u < n; u++) {
-          if (done[t][u] || u === skip) continue;
-          let any = false;
-          for (let j = 0; j < N && !any; j++) if (tmp[j] && unitOf(t, j) === u) any = true;
-          if (!any) {
-            cand[i] = 0;
-            return true;
-          }
-        }
-      }
-    }
-    return false;
-  };
-
-  while (placed < n) {
-    let did = false;
-    outer: for (let t = 0; t < 3; t++) {
+  // Rule 1: an open row, column or plot with one candidate left gets the flower.
+  const singles = () => {
+    for (let t = 0; t < 3; t++) {
       for (let u = 0; u < n; u++) {
         if (done[t][u]) continue;
         let cnt = 0, last = -1;
@@ -260,16 +214,50 @@ export function logicSolve(n: number, reg: Uint8Array, pre: number[] = []) {
         if (cnt === 1) {
           steps.push({ cell: last, t, id: u });
           place(last);
-          did = true;
-          break outer;
         }
       }
     }
-    if (did) continue;
-    if (subsets(1, 1)) level = Math.max(level, 2);
-    else if (contradiction()) level = Math.max(level, 3);
-    else if (subsets(2, n - 1)) level = Math.max(level, 4);
-    else break;
+  };
+  // Rules 2 (one unit) and 4 (k units): k open plots confined to k lines of one
+  // direction clear the rest of those lines, and k open lines confined to k plots
+  // clear the rest of those plots.
+  const confine = (one: boolean) => {
+    for (const [A, B] of [[2, 0], [2, 1], [0, 2], [1, 2]]) {
+      let open = 0;
+      for (let u = 0; u < n; u++) if (!done[A][u]) open |= 1 << u;
+      for (let mask = open; mask; mask = (mask - 1) & open) {
+        const k = bits(mask);
+        if ((k === 1) !== one) continue;
+        let uni = 0;
+        for (let i = 0; i < N; i++) if (cand[i] && (mask >> unitOf(A, i)) & 1) uni |= 1 << unitOf(B, i);
+        if (bits(uni) === k) for (let j = 0; j < N; j++) if ((uni >> unitOf(B, j)) & 1 && !((mask >> unitOf(A, j)) & 1)) clear(j);
+      }
+    }
+  };
+  // Rule 3: a candidate whose flower would leave another open unit without room goes.
+  const contradiction = () => {
+    for (let i = 0; i < N; i++) {
+      for (let t = 0; t < 3 && cand[i]; t++) {
+        const own = unitOf(t, i);
+        for (let u = 0; u < n && cand[i]; u++) {
+          if (done[t][u] || u === own) continue;
+          let room = false;
+          for (let j = 0; j < N && !room; j++) room = cand[j] === 1 && unitOf(t, j) === u && !blocks(i, j);
+          if (!room) clear(i);
+        }
+      }
+    }
+  };
+
+  // Apply the lowest rule that makes progress, restarting from rule 1 after each;
+  // the level is the hardest rule that was ever needed.
+  const rules = [singles, () => confine(true), contradiction, () => confine(false)];
+  let level = 1;
+  for (let r = 0; r < rules.length && placed < n; ) {
+    const before = live;
+    rules[r]();
+    if (live < before) (level = Math.max(level, r + 1)), (r = 0);
+    else r++;
   }
   return { solved: placed === n, level, steps };
 }
@@ -395,6 +383,8 @@ const start: StartGame = (api) => {
   let level = 1, score = 0, hintsLeft = hintsMax, hintsUsed = 0, elapsed = 0;
   let phase: "gen" | "play" | "won" = "gen";
   let winT = 0, ended = false;
+  /** Clashing flowers planted in this garden, and perfect gardens in a row. */
+  let slips = 0, perfects = 0;
   let waveQ: { t: number; i: number }[] = [];
   let tool: "mark" | "plant" = "mark";
   let status = "", statusT = 0, hintCell = -1, hintT = 0;
@@ -555,7 +545,7 @@ const start: StartGame = (api) => {
     cur = null;
     waveQ = [];
     hintsLeft = hintsMax;
-    hintsUsed = 0;
+    hintsUsed = slips = 0;
     elapsed = 0;
     winT = 0;
     hintCell = -1;
@@ -590,9 +580,10 @@ const start: StartGame = (api) => {
           }
       if (bad) {
         conf[i] = 1;
-        if (!prev[i]) { wig[i] = 0.7; buzz("hit"); }
+        if (!prev[i]) { wig[i] = 0.7; buzz("hit"); slips++; }
       }
     }
+    const had = regOk.slice();
     rowOk.fill(0);
     colOk.fill(0);
     regOk.fill(0);
@@ -601,6 +592,11 @@ const start: StartGame = (api) => {
       rowOk[(i / n) | 0] = 1;
       colOk[i % n] = 1;
       regOk[reg[i]] = 1;
+      if (!had[reg[i]] && phase === "play") {
+        const x = bx + ((i % n) + 0.5) * cs, y = by + (((i / n) | 0) + 0.5) * cs;
+        fx.ring(x, y, petals[(i * 5 + level) % PETALS.length].o, cs * 0.8);
+        fx.burst(x, y, petals[(i * 5 + level) % PETALS.length].i, 8, 110);
+      }
     }
     ax.fill(0);
     if (autoOn) {
@@ -713,9 +709,12 @@ const start: StartGame = (api) => {
     if (challenge) gain = Math.max(100, Math.round(3000 - elapsed * 8 - hintsUsed * 150));
     else if (zen) gain = 10 * n;
     else gain = Math.max(10, 100 * n + Math.max(0, Math.round(n * 30 - elapsed)) - hintsUsed * 40);
+    const perfect = !hintsUsed && !slips;
+    perfects = perfect ? perfects + 1 : 0;
+    if (perfect) gain = Math.round(gain * (1 + 0.2 * Math.min(5, perfects)));
     score = challenge ? gain : score + gain;
     api.setScore(score);
-    fx.banner("FULL BLOOM!", "#ff9ad0", zen ? undefined : `+${gain}`);
+    fx.banner(perfect ? "PERFECT GARDEN!" : "FULL BLOOM!", "#ff9ad0", `+${gain}${perfects > 1 ? ` · ${perfects} in a row` : ""}`);
     const fl: number[] = [];
     for (let i = 0; i < n * n; i++) if (st[i] === 2) fl.push(i);
     fl.sort((a, b) => (a % n) - (b % n));
@@ -936,6 +935,35 @@ const start: StartGame = (api) => {
 
   let time = 0;
 
+  /** One butterfly joins the garden for every plot that has its flower. */
+  function butterfly(k: number) {
+    const a = time * 0.45 + k * 2.4, pal = petals[k % petals.length];
+    const x = bx + bw * (0.5 + 0.46 * Math.sin(a) * Math.cos(a * 0.37 + k)), y = by + bw * (0.5 + 0.46 * Math.cos(a * 0.81 + k * 1.3));
+    const flap = 0.35 + 0.65 * Math.abs(Math.sin(time * 11 + k)), s = Math.max(5, cs * 0.15);
+    ctx.save();
+    ctx.translate(x, y + Math.sin(time * 5 + k) * 3);
+    ctx.rotate(Math.sin(a * 1.7) * 0.6);
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = pal.o;
+      ctx.strokeStyle = "rgba(26,30,54,0.6)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(side * s * 0.75 * flap, -s * 0.35, s * 0.75 * flap, s * 0.8, side * 0.5, 0, TAU);
+      ctx.ellipse(side * s * 0.6 * flap, s * 0.5, s * 0.55 * flap, s * 0.55, side * -0.4, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = pal.i;
+      ctx.beginPath();
+      ctx.arc(side * s * 0.8 * flap, -s * 0.4, s * 0.28, 0, TAU);
+      ctx.fill();
+    }
+    ctx.fillStyle = C.night;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, s * 0.16, s * 0.8, 0, 0, TAU);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function draw() {
     backdrop(ctx, w, h, time, theme, { level });
     const centerTxt = phase === "gen" ? "" : challenge ? fmtTime(elapsed) : `${n}×${n}`;
@@ -959,9 +987,7 @@ const start: StartGame = (api) => {
     }
 
     // board frame
-    rrect(ctx, bx - 5, by - 5, bw + 10, bw + 10, 15);
-    ctx.fillStyle = C.panel;
-    ctx.fill();
+    boardFrame(ctx, bx - 6, by - 6, bw + 12, bw + 12, theme, { r: 16 });
     if (bg) ctx.drawImage(bg, bx, by, bw, bw);
 
     const cx = (i: number) => bx + ((i % n) + 0.5) * cs;
@@ -1063,6 +1089,7 @@ const start: StartGame = (api) => {
         }
       }
     }
+    for (let g = 0; g < n; g++) if (regOk[g]) butterfly(g);
     if (hintCell >= 0) {
       const r = cs * (0.5 + 0.12 * Math.sin(time * 7));
       ctx.strokeStyle = C.gold;
@@ -1073,7 +1100,7 @@ const start: StartGame = (api) => {
     }
     // frame
     rrect(ctx, bx - 1.5, by - 1.5, bw + 3, bw + 3, 13);
-    ctx.strokeStyle = C.panel;
+    ctx.strokeStyle = "#0c0f29";
     ctx.lineWidth = 3;
     ctx.stroke();
 

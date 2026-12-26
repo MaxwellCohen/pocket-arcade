@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Fx, backdrop, hud, powerOrb, powerRow, text } from "../kit";
+import { C, Fx, backdrop, ball, block, bomb, fruit, glow, hud, powerOrb, powerRow, star, text } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -7,7 +7,7 @@ export const meta: GameMeta = {
     { id: "zen", name: "Zen", desc: "No bombs, no lives. Relax for two minutes." },
     { id: "rush", name: "60s Rush", desc: "Race the clock. Bombs cost you 5 seconds." },
   ],
-  howTo: ["Drag left and right to move the basket.", "Catch fruit, skip the bombs.", "Grab glowing power-ups for a boost."],
+  howTo: ["Drag left and right to move the basket.", "Catch fruit, skip the bombs.", "Follow a fruit train and catch every piece for a bonus."],
   keys: ["← → to move the basket", "Or just move the mouse"],
 };
 
@@ -24,16 +24,13 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   const scale = Math.min(w / 360, h / 480);
   const height = Math.min(780, h / scale);
   const left = (w - 360 * scale) / 2, top = (h - height * scale) / 2;
+  // the whole canvas in game units: the sky fills it, past the 360-wide stage
+  const sx = -left / scale, sy = -top / scale, sw = w / scale, sh = h / scale;
   const mid = height / 2;
   canvas.style.touchAction = "none";
-  ctx.fillStyle = C.bg;
-  ctx.fillRect(0, 0, w, h);
   ctx.save();
   ctx.translate(left, top);
   ctx.scale(scale, scale);
-  ctx.beginPath();
-  ctx.rect(0, 0, 360, height);
-  ctx.clip();
 
   const fx = new Fx();
   let frame = 0, last = performance.now(), time = 0, spark = -1;
@@ -69,7 +66,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   const accent = theme.a;
 
   const rim = height - 62;
-  const fruit = ["🍎", "🍊", "🍐", "🍓", "🍇"];
+
   const juice = ["#ff5379", "#ffa433", "#b0ec68", "#ff7289", "#c58dff"];
   const boosts = {
     double: ["Double basket", "Ⅱ", "#cb96ff", 7],
@@ -78,7 +75,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     shield: ["Bomb shield", "◈", "#58ffd9", 8],
     freeze: ["Freeze", "❄", "#91eaff", 2],
     clock: ["Slow time", "⏱", "#ffcb68", 5],
-    magnet: ["Magnet", "🧲", "#ff8c76", 6],
+    magnet: ["Magnet", "∪", "#ff8c76", 6],
     fever: ["Fever", "×2", "#ffda57", 5]
   } as const;
   type Boost = keyof typeof boosts;
@@ -105,24 +102,17 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   }
 
   type Kind = "fruit" | "gold" | "bomb" | Boost;
-  type Drop = { kind: Kind; x: number; y: number; index: number; bonus?: boolean };
+  type Drop = { kind: Kind; x: number; y: number; index: number; bonus?: boolean; train?: boolean };
+  /** A train is a winding line of free fruit: catch all of it for a bonus. */
+  const TRAIN = 7;
+  let trainWave = 0, trainCaught = 0;
   const drops: Drop[] = [];
   const width = () => (active.wide ? 62 : 42) * D.basket;
   const offset = () => active.double ? width() + 3 : 0;
   const clamp = (v: number) => Math.max(width() + offset(), Math.min(360 - width() - offset(), v));
   let x = 180, target = 180, lives = classic ? D.lives : 0, squash = 0;
   let nextPower = 3 * D.power / 15, powerIndex = Math.floor(rand() * 5), rainDrop = 0, shock = 0, explosion = 0;
-  const weave = ctx.createLinearGradient(0, 0, 0, 34);
-  if (skin === 1) {
-    weave.addColorStop(0, "#f4f8ff");
-    weave.addColorStop(1, "#8ea4be");
-  } else if (skin === 2) {
-    weave.addColorStop(0, "#ffe7a8");
-    weave.addColorStop(1, "#b87a16");
-  } else {
-    weave.addColorStop(0, "#ffad55");
-    weave.addColorStop(1, "#be513a");
-  }
+
 
   let ending = "", delay = 0, score = 0, wave = 1;
 
@@ -165,12 +155,21 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
         }
       } else if (classic) fx.danger = lives === 1 ? 1 : 0;
     }
-    backdrop(ctx, 360, height, time, theme, { level: wave, pulse });
+    ctx.translate(sx, sy);
+    backdrop(ctx, sw, sh, time, theme, { level: wave, pulse });
+    ctx.translate(-sx, -sy);
     if (fever > 0) {
       ctx.fillStyle = "#ff568e24";
-      ctx.fillRect(0, 0, 360, height);
+      ctx.fillRect(sx, sy, sw, sh);
+    }
+    if (active.freeze || active.clock || active.rain) {
+      ctx.fillStyle = active.freeze ? "#42bdff29" : active.rain ? "#ff96bc16" : "#ffcb6814";
+      ctx.fillRect(sx, sy, sw, sh);
     }
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, sy, 360, sh);
+    ctx.clip();
     fx.camera(ctx, 180, mid);
     draw();
     fx.drawWorld(ctx);
@@ -183,7 +182,9 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       lives: classic ? { n: lives, max: D.lives } : undefined,
     });
     meters();
-    fx.drawOverlay(ctx, 360, height);
+    ctx.translate(sx, sy);
+    fx.drawOverlay(ctx, sw, sh);
+    ctx.translate(-sx, -sy);
     if (ending && (delay -= real) <= 0) {
       gameOver(ending);
       return;
@@ -194,6 +195,16 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   let elapsed = 0, next = 0, combo = 0, multiplier = 1;
   function advance(dt: number) {
     elapsed += dt;
+    if (elapsed >= 7 && trainWave < wave) {
+      trainWave = wave;
+      trainCaught = 0;
+      const from = rand() * tau, turn = rand() < .5 ? -.55 : .55, index = Math.floor(rand() * juice.length);
+      for (let i = 0; i < TRAIN; i++) {
+        drops.push({ kind: "fruit", bonus: true, train: true, x: 180 + 118 * Math.sin(from + i * turn), y: -20 - i * 40, index });
+      }
+      next += 1.2;
+      fx.banner("FRUIT TRAIN!", C.pink, "Catch every piece");
+    }
     if (elapsed >= 16) {
       wave++;
       elapsed -= 16;
@@ -212,7 +223,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       kind = types[powerIndex++ % 5];
       nextPower = D.power + rand() * 4;
     }
-    drops.push({ kind, x: 24 + rand() * 312, y: -20, index: Math.floor(rand() * fruit.length) });
+    drops.push({ kind, x: 24 + rand() * 312, y: -20, index: Math.floor(rand() * juice.length) });
     next = Math.max(.54, 1.15 - wave * .075 - elapsed * .004) * D.spawn;
   }
 
@@ -250,6 +261,12 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     if (combo % 10 === 0) power("fever", d.x, rim);
     const points = (golden ? 5 : 1) * multiplier * (fever ? 2 : 1);
     setScore(score += points);
+    if (d.train && ++trainCaught === TRAIN) {
+      const bonus = 10 * multiplier;
+      setScore(score += bonus);
+      fx.impact(d.x, rim, C.pink, .8);
+      fx.banner("FULL TRAIN! +" + bonus, C.gold);
+    }
     if (golden || combo % 5 === 0) {
       if (combo % 10) {
         fx.impact(d.x, rim, accent, .4);
@@ -306,24 +323,17 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     ctx.translate(px, py);
     ctx.rotate(.15 * Math.sin(4 * time + px));
     if (kind === "bomb") {
-      const blink = .5 + .5 * Math.sin(time * 15);
-      dot(0, 0, 19 + 4 * blink, "#ff345249");
-      dot(0, 0, 17, "#ff5a70");
-      dot(0, 0, 15, "#15162c");
-      box(-3, -21, 7, 8, 2, "#be9d82");
-      dot(2, -22, 3 + 3 * blink, "#ff984b");
-      dot(2, -22, 2, "#fff5c2");
-      text(ctx, "!", 0, 1, 21, C.bad);
+      bomb(ctx, 0, 0, 16, time);
     } else if (kind === "gold") {
-      dot(0, 0, 23 + Math.sin(time * 6) * 2, "#ffd25135");
-      dot(-6, 1, 13, "#ffaa25");
-      dot(6, 1, 13, "#ffaa25");
-      dot(-5, -2, 12, "#ffda40");
-      dot(5, -2, 12, "#ffda40");
-      box(0, -20, 11, 6, 3, "#c9f978");
-      text(ctx, "★", 0, 1, 17, "#fffbe2");
+      glow(ctx, 0, 0, 32, C.gold, .7);
+      ball(ctx, -5, 1, 13, C.gold);
+      ball(ctx, 5, 1, 13, C.gold);
+      box(1, -19, 11, 6, 3, C.good);
+      star(ctx, 0, 1, 9);
+      ctx.fillStyle = "#fffbe2";
+      ctx.fill();
     } else {
-      if (kind === "fruit") text(ctx, fruit[index], 0, 0, 34);
+      if (kind === "fruit") fruit(ctx, index, 0, 0, 17);
       else {
         const [, icon, color] = boosts[kind];
         powerOrb(ctx, 0, 0, 17, icon, color, time);
@@ -345,21 +355,16 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       ctx.stroke();
     }
     ctx.translate(0, -32);
-    box(-37, 0, 74, 33, 13, weave);
+    block(ctx, -37, 0, 74, 33, skin === 1 ? "#a9bbd0" : skin === 2 ? "#e0a02c" : "#f0803f", { r: 13, gloss: 0 });
     const stripe = skin === 1 ? "#d7e4f2" : skin === 2 ? "#7a4e0c" : "#ffd080";
     const lip = active.wide ? boosts.wide[2] : active.double ? boosts.double[2] : skin === 1 ? "#e7eef8" : skin === 2 ? "#ffe08a" : "#ffb644";
-    const shine = skin === 1 ? "#ffffff" : skin === 2 ? "#fff6c8" : "#ffecae";
+
     for (let i = -2; i <= 2; i++) box(i * 12 - 2, 7, 5, 20, 2, stripe);
-    box(-42, -5, 84, 12, 6, lip);
-    box(-39, -4, 78, 4, 2, shine);
+    block(ctx, -42, -5, 84, 13, lip, { r: 6 });
     ctx.restore();
   }
 
   function draw() {
-    if (active.freeze || active.clock || active.rain) {
-      ctx.fillStyle = active.freeze ? "#42bdff29" : active.rain ? "#ff96bc16" : "#ffcb6814";
-      ctx.fillRect(0, 0, 360, height);
-    }
     if (shock > 0) {
       ctx.globalAlpha = shock;
       ctx.beginPath();
@@ -370,7 +375,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       ctx.globalAlpha = 1;
     }
     for (const d of drops) {
-      if (d.bonus) dot(d.x, d.y, 19, "#ff96bc44");
+      if (d.bonus) dot(d.x, d.y, d.train ? 23 : 19, "#ff96bc44");
       if (active.freeze) text(ctx, "❄", d.x + 13, d.y - 15, 14, "#b2f4ff");
       if (active.magnet && d.kind !== "bomb" && d.y > rim - 185) dot(d.x, d.y - 9, 15, "#ff8c7644");
       item(d.kind, d.x, d.y, d.index);
@@ -398,13 +403,13 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     if (e.type === "pointerup" || e.type === "pointercancel") {
       pointer = null;
       direction = 0;
-    } else target = clamp((e.clientX - canvas.getBoundingClientRect().left - left) / scale);
+    } else target = clamp((e.offsetX - left) / scale);
   }
 
   function key(e: KeyboardEvent) {
     if (ending || !["ArrowLeft", "ArrowRight", " "].includes(e.key)) return;
-    e.preventDefault();
-    if (isPaused() && e.type !== "keyup") return;
+    if (!isPaused()) e.preventDefault();
+    else if (e.type !== "keyup") return;
     if (e.key !== " ") direction = e.type === "keyup" ? 0 : e.key === "ArrowLeft" ? -1 : 1;
   }
 

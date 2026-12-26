@@ -1,4 +1,4 @@
-import { C, Combo, Fx, backdrop, hud, powerOrb, powerRow, reducedMotion, text } from "../kit";
+import { C, Combo, Fx, accent, backdrop, ball, block, fruit, glow, hsl, hud, powerOrb, powerRow, reducedMotion, text } from "../kit";
 import type { ActivePower } from "../kit";
 import type { GameMeta, StartGame } from "../types";
 
@@ -8,7 +8,7 @@ export const meta: GameMeta = {
     { id: "walls", name: "Walls", desc: "No wrapping: the edges are deadly." },
     { id: "time", name: "Time Attack", desc: "Eat as much as you can before the clock runs out." },
   ],
-  howTo: ["Swipe to turn the noodle.", "Eat berries to grow and level up.", "Grab glowing orbs for power-ups."],
+  howTo: ["Swipe to turn the noodle.", "Eat berries to grow and level up. Orbs give power-ups.", "Chase down the golden mouse for +100."],
   keys: ["Arrow keys to turn", "Drag mouse to swipe"],
 };
 
@@ -54,21 +54,14 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let outro = 0;
   let score = 0;
 
-  function gradient(y: number, height: number, a: string, b: string) {
-    const fill = c.createLinearGradient(0, y, 0, y + height);
-    fill.addColorStop(0, a);
-    fill.addColorStop(1, b);
-    return fill;
-  }
-
-  function disc(x: number, y: number, r: number, color: string | CanvasGradient) {
+  function disc(x: number, y: number, r: number, color: string) {
     c.fillStyle = color;
     c.beginPath();
     c.arc(x, y, r, 0, Math.PI * 2);
     c.fill();
   }
 
-  function box(x: number, y: number, width: number, height: number, r: number, fill: string | CanvasGradient) {
+  function box(x: number, y: number, width: number, height: number, r: number, fill: string) {
     c.fillStyle = fill;
     c.beginPath();
     c.roundRect(x, y, width, height, r);
@@ -117,7 +110,9 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const obstacles = new Set<number>();
   let food = 103;
   let bonus = -1;
-  const ghost = power("Ghost", "◌", "#cab2ff", 5);
+  // The golden mouse moves one cell for every two of the noodle's; mouseFrom is where it is coming from.
+  let mouse = -1, mouseFrom = -1, mouseBeat = 0, mouseLeft = 0, nextMouse = 9;
+  const ghost = power("Ghost", "◎", "#cab2ff", 5);
   const magnet = power("Magnet", "∩", "#ff89ba", 8);
   const double = power("Double", "×2", "#acff64", 8);
   const shrink = power("Shrink", "−", "#ffa777");
@@ -125,7 +120,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const slow = power("Slow", "Ⅱ", "#8afaff", 6);
   const gold = power("Gold", "★", "#ffca49");
   const powers = [ghost, magnet, double, shrink, frenzy, slow, gold];
-  const rainbow = Array.from({ length: 36 }, (_, i) => "hsl(" + i * 10 + " 90% 69%)");
+  const rainbow = Array.from({ length: 36 }, (_, i) => hsl(i * 10, 90, 66));
   const rain = new Set<number>();
   let reward = powers[Math.floor(random() * 5)];
   let nextBonus = 6 * cfg.bonus;
@@ -140,14 +135,14 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let chew = 0;
   let direction = 1;
   let progress = 0;
-  let anchor: PointerEvent | undefined;
-  const tiles = gradient(40, 520, "#152d3c", "#151731");
+  let anchor: { x: number; y: number } | undefined;
+  const edge = accent(c, theme, 0, 360);
   const scales = skin === 1
-    ? Array.from({ length: 24 }, (_, i) => "hsl(" + (206 + i * 2) + " 16% " + (58 + (i % 5)) + "%)")
+    ? Array.from({ length: 24 }, (_, i) => hsl(206 + i * 2, 16, 66 + (i % 5)))
     : skin === 2
-      ? Array.from({ length: 24 }, (_, i) => "hsl(" + (36 + i) + " 82% " + (48 + (i % 4) * 2) + "%)")
-      : Array.from({ length: 24 }, (_, i) => "hsl(" + (82 + 5 * i) + " 85% 62%)");
-  const berry = gradient(-9, 18, "#ffb5ac", "#fb3268");
+      ? Array.from({ length: 24 }, (_, i) => hsl(36 + i, 82, 52 + (i % 4) * 2))
+      : Array.from({ length: 24 }, (_, i) => hsl(110 + 4 * i, 80, 60));
+
 
   function turn(next: number) {
     if (ready > 0) {
@@ -167,13 +162,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (!e.isPrimary) return;
     if (e.type === "pointerdown") {
       canvas.setPointerCapture(e.pointerId);
-      anchor = e;
+      anchor = { x: e.offsetX, y: e.offsetY };
     } else if (anchor && e.type !== "pointercancel") {
-      const dx = e.clientX - anchor.clientX;
-      const dy = e.clientY - anchor.clientY;
+      const dx = e.offsetX - anchor.x;
+      const dy = e.offsetY - anchor.y;
       if (Math.max(Math.abs(dx), Math.abs(dy)) >= 14 * scale) {
         turn(Math.abs(dx) > Math.abs(dy) ? Math.sign(dx) : Math.sign(dy) * cols);
-        anchor = e;
+        anchor = { x: e.offsetX, y: e.offsetY };
       }
     }
     if (e.type === "pointerup" || e.type === "pointercancel") anchor = undefined;
@@ -206,7 +201,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   function vacant(wall = false) {
-    const occupied = new Set([...body, ...obstacles, ...rain, food, bonus]);
+    const occupied = new Set([...body, ...obstacles, ...rain, food, bonus, mouse]);
     let cell = -1;
     let count = 0;
     for (let i = 0; i < cols * rows; i++) {
@@ -237,6 +232,21 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     food = dest;
   }
 
+  /** One noodle step for the mouse: it runs away from the head, a little clumsily. */
+  function scurry() {
+    if (mouse < 0 || (mouseBeat = 1 - mouseBeat)) return;
+    mouseFrom = mouse;
+    const head = body[0], col = mouse % cols;
+    let best = -Infinity;
+    for (const step of [-1, 1, -cols, cols]) {
+      const to = mouseFrom + step;
+      if (to < 0 || to >= cols * rows || (step === -1 && !col) || (step === 1 && col === cols - 1)) continue;
+      if (body.includes(to) || obstacles.has(to) || rain.has(to) || to === food || to === bonus) continue;
+      const away = (Math.abs(cx(to) - cx(head)) + Math.abs(cy(to) - cy(head))) / 20 + random() * 5;
+      if (away > best) { best = away; mouse = to; }
+    }
+  }
+
   function update(dt: number) {
     chew -= dt;
     nextBonus -= dt;
@@ -259,6 +269,18 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       bonus = -1;
       reward = powers[(powers.indexOf(reward) + 1) % powers.length];
     }
+    if (mouse >= 0) {
+      if ((mouseLeft -= dt) <= 0) {
+        fx.burst(cx(mouse), cy(mouse), "#ffd84d", 8, 90);
+        mouse = -1;
+      }
+    } else if ((nextMouse -= dt) <= 0) {
+      mouse = mouseFrom = vacant();
+      mouseBeat = 0;
+      mouseLeft = 11;
+      nextMouse = 14 + random() * 6;
+      if (mouse >= 0) fx.pickup(cx(mouse), cy(mouse), "Golden mouse", "#ffd84d");
+    }
     const delay = Math.max(cfg.minDelay, cfg.delay - (level - 1) * 0.012) * (slow.left ? 1.55 : 1);
     progress += dt / delay;
     if (progress < 1) return;
@@ -280,6 +302,14 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     else body.pop();
     body.unshift(head);
     direction = turns.shift() ?? direction;
+    if (head === mouse) {
+      mouse = -1;
+      chew = 0.3;
+      comboHit(cx(head), cy(head));
+      award(cx(head), cy(head) - 14, 100, "#ffd84d");
+      fx.burst(cx(head), cy(head), "#ffd84d", 26, 190);
+      impact(6, "#ffd84d");
+    } else scurry();
     if (head === bonus) {
       bonus = -1;
       activate(reward, cx(head), cy(head));
@@ -320,6 +350,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       food = rain.values().next().value!;
       rain.delete(food);
     }
+    if (food < 0 && mouse >= 0) { food = mouse; mouse = -1; }
     if (food < 0 && bonus >= 0) { food = bonus; bonus = -1; }
     if (food < 0) return "Board filled!";
     if (eaten % 3 < portions && bonus < 0) {
@@ -329,7 +360,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     }
   }
 
-  function fruit(cell: number, special: boolean) {
+  function morsel(cell: number, special: boolean) {
     c.save();
     const drift = cell === food ? 1 - progress : 0;
     c.translate(cx(cell) + driftX * drift, cy(cell) + driftY * drift);
@@ -344,23 +375,42 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     } else {
       const pulse = 1 + Math.sin(time * 6) * 0.09;
       c.scale(pulse, pulse);
-      disc(0, 0, 11, "#ff55772e");
-      disc(0, 0, 8, berry);
-      disc(-3, -2, 2, "#fff");
-      c.rotate(-0.55);
-      box(1, -10, 8, 4, 2, "#93ff9e");
+      glow(c, 0, 0, 18, "#ff5577", 0.5);
+      fruit(c, 0, 0, 0, 10);
     }
+    c.restore();
+  }
+
+  function drawMouse() {
+    // Blink during the last seconds.
+    if (mouse < 0 || (mouseLeft < 2.5 && Math.sin(time * 22) > 0.3)) return;
+    const k = (mouseBeat + Math.min(1, progress)) / 2, dx = cx(mouse) - cx(mouseFrom), dy = cy(mouse) - cy(mouseFrom);
+    const turned = dx || dy ? Math.atan2(dy, dx) : 0, run = Math.sin(time * 24);
+    c.save();
+    c.translate(cx(mouseFrom) + dx * k, cy(mouseFrom) + dy * k);
+    glow(c, 0, 0, 22, "#ffd84d", 0.6);
+    c.rotate(turned);
+    c.strokeStyle = "#ffb0c8";
+    c.lineWidth = 2;
+    c.beginPath();
+    c.moveTo(-7, 0);
+    c.quadraticCurveTo(-12, run * 5, -17, -run * 3);
+    c.stroke();
+    ball(c, 0, 0, 9, "#ffd84d", 6.5);
+    for (const side of [-1, 1]) {
+      disc(2.5, side * 5.5, 3.4, "#e0a020");
+      disc(2.5, side * 5.5, 1.9, "#ffb0c8");
+      disc(6, side * 2.4, 1.2, "#11233b");
+    }
+    disc(9.2, 0, 1.6, "#ff7ac8");
     c.restore();
   }
 
   function segment(i: number, x: number, y: number) {
     const radius = i === 0 ? 11 + Math.max(0, chew) * 15 : Math.min(10, 6.5 + (body.length - i) * 0.95);
     const tint = powered ? rainbow[(i * 2 + Math.floor(time * 14)) % rainbow.length] : scales[Math.round(i / (body.length - 1) * (scales.length - 1))];
-    c.globalAlpha = 0.15;
-    disc(x, y, radius + 3, tint);
     c.globalAlpha = ghost.left ? (i ? 0.38 : 0.68) : 1;
-    disc(x, y, radius, tint);
-    if (!i && skin) disc(x - 3, y - 4, 3.2, "#ffffff73");
+    ball(c, x, y, radius, tint);
     c.globalAlpha = 1;
     if (!i && skin === 2) {
       const mark = time * 8 | 0;
@@ -374,10 +424,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       c.stroke();
     }
     if (!i && double.left) disc(x, y - 9, 3, double.color);
-    if (i) {
-      disc(x - 2, y - 3, 2.6, "#ffffff5e");
-      return;
-    }
+    if (i) return;
     const look = Math.atan2(cy(food) - y, cx(food) - x);
     const horizontal = Math.abs(direction) === 1;
     for (let side = -1; side <= 1; side += 2) {
@@ -393,21 +440,19 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     c.beginPath();
     c.rect(0, 40, 360, 520);
     c.clip();
-    c.fillStyle = tiles;
+    c.fillStyle = "#0c0f29e6";
     c.fillRect(0, 40, 360, 520);
     powered = powers.some(item => item.left > 0);
     if (slow.left) box(0, 40, 360, 520, 0, "#69e7ff19");
-    c.fillStyle = "#a0d9f22b";
-    for (let i = 0; i < cols * rows; i++) c.fillRect(cx(i) - 1, cy(i) - 1, 2, 2);
-    c.fillStyle = "#57fbee0b";
-    c.fillRect(0, (time * 38) % 620 - 50, 360, 42);
+    c.fillStyle = "#1a1f4599";
+    for (let i = 0; i < cols * rows; i++) if ((i + Math.floor(i / cols)) % 2) c.fillRect(cx(i) - 10, cy(i) - 10, 20, 20);
     for (const cell of obstacles) {
-      box(cx(cell) - 9, cy(cell) - 9, 18, 18, 4, "#9477d9");
-      box(cx(cell) - 7, cy(cell) - 6, 14, 13, 3, "#473371");
+      block(c, cx(cell) - 9.5, cy(cell) - 9.5, 19, 19, C.violet, { r: 5 });
     }
-    for (const cell of rain) fruit(cell, false);
-    if (food >= 0) fruit(food, false);
-    if (bonus >= 0) fruit(bonus, true);
+    for (const cell of rain) morsel(cell, false);
+    if (food >= 0) morsel(food, false);
+    if (bonus >= 0) morsel(bonus, true);
+    drawMouse();
     for (let i = body.length - 1; i >= 0; i--) {
       if (end && i < outro * 32) continue;
       const cell = body[i];
@@ -425,8 +470,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       }
     }
     c.restore();
-    c.fillStyle = mode === "walls" ? C.bad : "#55d9ad66";
-    c.globalAlpha = mode === "walls" ? 0.8 : 1;
+    c.fillStyle = mode === "walls" ? C.bad : edge;
+    c.globalAlpha = mode === "walls" ? 0.9 : 1;
     c.fillRect(0, 38, 360, 2);
     c.fillRect(0, 560, 360, 2);
     if (mode === "walls") {

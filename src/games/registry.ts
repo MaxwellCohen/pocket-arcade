@@ -47,18 +47,20 @@ export const games: GameInfo[] = [
   { slug: "pop", name: "Pop Rocket", emoji: "🎈", blurb: "Pop balloons before they float away.", colors: ["#ff9a9e", "#a18cff"], category: "quick", unlock: [800, 3000], gesture: "tap", tip: "Tap to pop balloons" },
   { slug: "slide", name: "Shuffle Shift", emoji: "🧩", blurb: "Slide tiles into order.", colors: ["#667eea", "#764ba2"], category: "puzzle", unlock: [1500, 4000], gesture: "tapCells", tip: "Tap a tile to slide it" },
   { slug: "hop", name: "Frog to the Moon", emoji: "🐸", blurb: "Bounce up platforms, tilt or drag to steer.", colors: ["#96fbc4", "#3ec9f5"], category: "quick", unlock: [5000, 30000], gesture: "hold", tip: "Hold either side to steer" },
-  { slug: "gulp", name: "Glutton Glow", emoji: "🟣", blurb: "Absorb smaller energy blobs, flee bigger ones.", colors: ["#c471f5", "#12c2e9"], category: "action", isNew: true, unlock: [300, 900], gesture: "drag", tip: "Drag to eat smaller blobs", aspect: 1.2 },
+  { slug: "gulp", name: "Glutton Glow", emoji: "🟣", blurb: "Drag or tilt to absorb smaller blobs, flee bigger ones.", colors: ["#c471f5", "#12c2e9"], category: "action", isNew: true, unlock: [300, 900], gesture: "drag", tip: "Drag or tilt to eat smaller blobs", aspect: 1.2 },
   { slug: "strike", name: "Starblaze Squadron", emoji: "🚀", blurb: "Fly up through enemy squadrons and bosses.", colors: ["#ff512f", "#6a5cff"], category: "action", isNew: true, unlock: [30000, 150000], gesture: "drag", tip: "Drag to fly" },
   { slug: "bloom", name: "Bloom Plots", emoji: "🌸", blurb: "One flower per garden plot. No two may touch.", colors: ["#ffb88c", "#de6fa1"], category: "puzzle", isNew: true, unlock: [900, 2200], gesture: "tap", tip: "Double-tap to plant" },
+  { slug: "legion", name: "Legion Lanes", emoji: "⚔️", blurb: "Pick gates to grow your army, then topple the giant.", colors: ["#3d8bff", "#ff3c6e"], category: "action", isNew: true, unlock: [2500, 10000], gesture: "drag", tip: "Drag to steer your army" },
+  { slug: "cross", name: "Poultry in Motion", emoji: "🐔", blurb: "Hop across roads, rivers and rails.", colors: ["#39e58c", "#ffb347"], category: "action", isNew: true, unlock: [500, 1500], gesture: "swipe", tip: "Tap to hop, swipe to turn" },
+  { slug: "slice", name: "Sushi Slash", emoji: "🍣", blurb: "Slice flying sushi, spare the pufferfish.", colors: ["#ff8a5c", "#e8405f"], category: "quick", isNew: true, unlock: [600, 2000], gesture: "swipe", tip: "Swipe to slice the sushi" },
+  { slug: "blocks", name: "Block Party", emoji: "🟨", blurb: "Fit the shapes, fill lines, keep the streak alive.", colors: ["#5a8dff", "#ff7ac8"], category: "puzzle", isNew: true, unlock: [1000, 4000], gesture: "drag", tip: "Drag shapes onto the board" },
   { slug: "vegland", name: "Vegland", emoji: "🥕", blurb: "Draw veggie cards and race to the Harvest Castle.", colors: ["#7be36a", "#ff9d2e"], category: "quick", isNew: true, unlock: [800, 1100], gesture: "tap", tip: "Tap a card to play it" },
 ];
 
-const modules = import.meta.glob<{ default: StartGame; meta?: GameMeta }>("./g/*.ts");
-
-const fallbackMeta: GameMeta = { modes: [{ id: "classic", name: "Classic", desc: "" }], howTo: [] };
+const modules = import.meta.glob<{ default: StartGame; meta: GameMeta }>("./g/*.ts");
 
 /** Gameplay screenshots hosted on UploadThing (src/images.json), captured from the real games. */
-const thumbs = new Set(["bloom", "bop", "bricks", "catch", "flap", "gobble", "gulp", "hop", "invaders", "jewels", "lights", "memory", "merge", "mines", "paddle", "pop", "rocks", "runner", "simon", "slide", "stack", "strike", "tictac", "vegland"]);
+const thumbs = new Set(["blocks", "bloom", "bop", "bricks", "catch", "cross", "flap", "gobble", "gulp", "hop", "invaders", "jewels", "legion", "lights", "memory", "merge", "mines", "paddle", "pop", "rocks", "runner", "simon", "slice", "slide", "stack", "strike", "tictac", "vegland"]);
 
 export function thumbUrl(slug: string) {
   return thumbs.has(slug) ? img(`/thumbs/${slug}.jpg`) : null;
@@ -72,5 +74,5 @@ export async function loadGame(slug: string): Promise<{ start: StartGame; meta: 
   const load = modules[`./g/${slug}.ts`];
   if (!load) return null;
   const mod = await load();
-  return { start: mod.default, meta: mod.meta ?? fallbackMeta };
+  return { start: mod.default, meta: mod.meta };
 }

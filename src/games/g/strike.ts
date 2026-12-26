@@ -7,7 +7,7 @@ export const meta: GameMeta = {
     { id: "bossrush", name: "Boss Rush", desc: "Straight to the bosses. Each one hits harder than the last." },
     { id: "survival", name: "Survival", desc: "Endless waves, one life. Last as long as you can." },
   ],
-  howTo: ["Drag to fly, your ship fires automatically.", "Double-tap, press B or tap the button to bomb."],
+  howTo: ["Drag to fly, your ship fires automatically.", "Double-tap, press B or tap the button to bomb.", "Skim past enemy shots: 12 near misses earn a bomb."],
   keys: ["Arrows fly, B bombs", "Drag mouse, double-click bombs"],
 };
 
@@ -26,7 +26,7 @@ type Enemy = Point & {
   kind: Kind; origin: number; side: number; age: number; hp: number; max: number;
   radius: number; fire: number; volley: number; angle: number; flash: number; weak: number;
 };
-type Shot = Point & { vx: number; vy: number; kind: "bolt" | "laser" | "missile" | "orb"; radius: number };
+type Shot = Point & { vx: number; vy: number; kind: "bolt" | "laser" | "missile" | "orb"; radius: number; near: boolean };
 
 const tau = Math.PI * 2;
 const { sin, cos, hypot } = Math;
@@ -67,6 +67,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   const maxLives = style === "survival" ? 1 : cfg.lives;
   const scale = Math.min(w / 360, h / 540);
   const W = 360, H = h / scale, left = (w - W * scale) / 2;
+  // the canvas is wider than the flying area on short screens; space fills all of it
+  const sx = -left / scale, sw = w / scale;
   const bombR = clamp(26 / scale, 30, 45), bombX = W - bombR - 12, bombY = H - bombR - 12;
   const input = new AbortController();
   const keys = new Set<string>();
@@ -89,7 +91,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   const enemies: Enemy[] = [];
   const drops: (Point & { kind: Drop })[] = [];
   const shots: Shot[] = [];
-  const ammo = Array.from({ length: 480 }, (): Shot => ({ x: 0, y: 0, vx: 0, vy: 0, kind: "bolt", radius: 0 }));
+  const ammo = Array.from({ length: 480 }, (): Shot => ({ x: 0, y: 0, vx: 0, vy: 0, kind: "bolt", radius: 0, near: false }));
+  /** Near misses toward the next bomb. */
+  let grazes = 0;
+  const GRAZES = 12;
 
   function recycle<T>(active: T[], pool: T[], i: number) {
     pool.push(active[i]);
@@ -108,6 +113,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     s.kind = kind; s.x = x; s.y = y;
     s.vx = cos(angle) * v; s.vy = sin(angle) * v;
     s.radius = kind === "orb" ? 4 : 3;
+    s.near = false;
     shots.push(s);
   }
 
@@ -330,7 +336,20 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
           return true;
         }
       }
-      if (hypot(s.x - px, s.y - py) >= s.radius + 3) return false;
+      const gap = hypot(s.x - px, s.y - py);
+      if (gap >= s.radius + 3) {
+        if (gap < 21 && !s.near && invincible <= 0) {
+          s.near = true;
+          award(px, py, 30, true);
+          fx.burst((s.x + px) / 2, (s.y + py) / 2, "#ffffff", 4, 130);
+          if (++grazes === GRAZES) {
+            grazes = 0; bombs++;
+            fx.pickup(px, py, "NERVES! +1 BOMB", gold);
+            buzz("hit");
+          }
+        }
+        return false;
+      }
       hit(s.x, s.y);
       return true;
     }
@@ -481,7 +500,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   const planet = document.createElement("canvas");
   planet.width = planet.height = 320;
   const stars = Array.from({ length: 155 }, (_, i) => ({
-    x: Math.random() * W, y: Math.random() * H, layer: i % 3, phase: Math.random() * tau,
+    x: sx + Math.random() * sw, y: Math.random() * H, layer: i % 3, phase: Math.random() * tau,
   }));
   function makeSky() {
     const g = sky.getContext("2d")!;
@@ -546,11 +565,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   function space() {
     const palette = palettes[(stage - 1) % palettes.length];
     for (let y = time * 14 % sky.height - sky.height; y < H; y += sky.height) {
-      c.drawImage(sky, 0, Math.floor(y));
+      c.globalAlpha = 0.6;
+      c.drawImage(sky, sx, Math.floor(y), sw, sky.height);
+      c.globalAlpha = 1;
     }
     if (combo.fever > 0 || active["Time Warp"] || (combo.timer > 1.56 && !reducedMotion())) {
       c.fillStyle = combo.fever > 0 ? "#ff563625" : active["Time Warp"] ? "#744cff25" : palette[2] + "12";
-      c.fillRect(0, 0, W, H);
+      c.fillRect(sx, 0, sw, H);
     }
     for (const s of stars) {
       const y = (s.y + time * (22 + s.layer * s.layer * 31)) % H;
@@ -707,16 +728,17 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     c.globalAlpha = bombs ? 1 : .45;
     actionButton(c, bombX, bombY, bombR, "✹", C.gold, bombs);
     c.globalAlpha = 1;
+    if (grazes) ring(bombX, bombY, bombR + 4, mint, 3, -Math.PI / 2, -Math.PI / 2 + tau * grazes / GRAZES);
   }
 
   function draw() {
     c.save();
     backdrop(c, w, h, time, theme, { level: stage, stars: false });
     c.translate(left, 0); c.scale(scale, scale);
-    c.beginPath(); c.rect(0, 0, W, H); c.clip();
     c.textAlign = "center"; c.textBaseline = "middle"; c.lineJoin = "round";
     space();
     c.save();
+    c.beginPath(); c.rect(0, 0, W, H); c.clip();
     fx.camera(c, W / 2, H / 2);
     if (lives) formationEffects();
     for (const e of enemies) enemy(e);
@@ -734,7 +756,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     c.globalAlpha = 1;
     fx.danger = lives === 1 && maxLives > 1 && !reducedMotion() ? 1 : 0;
     drawHud();
-    fx.drawOverlay(c, W, H);
+    c.translate(sx, 0);
+    fx.drawOverlay(c, sw, H);
     c.restore();
   }
 
@@ -745,8 +768,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
 
   function down(e: PointerEvent) {
     if (isPaused() || e.button !== 0 || mode === "dead") return;
-    const rect = canvas.getBoundingClientRect();
-    const x = (e.clientX - rect.left - left) / scale, y = (e.clientY - rect.top) / scale;
+    const x = (e.offsetX - left) / scale, y = e.offsetY / scale;
     if (hypot(x - bombX, y - bombY) <= bombR + 7) {
       bomb(); tapped = -Infinity; return;
     }
@@ -754,16 +776,16 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     if (e.timeStamp - tapped < 310 && hypot(x - tapX, y - tapY) < 42) bomb();
     tapped = -Infinity;
     pointer = e.pointerId; press = e.timeStamp; travel = 0;
-    lastX = e.clientX; lastY = e.clientY; tapX = x; tapY = y;
+    lastX = e.offsetX; lastY = e.offsetY; tapX = x; tapY = y;
     canvas.setPointerCapture(pointer);
   }
   function drag(e: PointerEvent) {
     if (e.pointerId !== pointer) return;
-    if (isPaused()) { lastX = e.clientX; lastY = e.clientY; return; }
-    const dx = (e.clientX - lastX) / scale, dy = (e.clientY - lastY) / scale;
+    if (isPaused()) { lastX = e.offsetX; lastY = e.offsetY; return; }
+    const dx = (e.offsetX - lastX) / scale, dy = (e.offsetY - lastY) / scale;
     travel += hypot(dx, dy);
     position(px + dx, py + dy);
-    lastX = e.clientX; lastY = e.clientY;
+    lastX = e.offsetX; lastY = e.offsetY;
   }
   function up(e: PointerEvent) {
     if (e.pointerId !== pointer) return;
@@ -772,7 +794,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   }
   function keyboard(e: KeyboardEvent) {
     if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Space", "KeyB"].includes(e.code) || mode === "dead") return;
-    e.preventDefault();
+    if (!isPaused()) e.preventDefault();
     if (e.type === "keyup") { keys.delete(e.code); return; }
     if (e.repeat || isPaused()) return;
     if (e.code === "KeyB") bomb();

@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Fx, backdrop, hud, powerOrb, powerRow, rrect, text, type ActivePower } from "../kit";
+import { C, Fx, backdrop, ball, block, coin, hud, powerOrb, powerRow, rrect, text, type ActivePower } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -7,7 +7,7 @@ export const meta: GameMeta = {
     { id: "storm", name: "Storm", desc: "Gates sway and gusts shove you up or down." },
     { id: "coins", name: "Coin Hunt", desc: "Only coins score. Grab as many as you can before time runs out." },
   ],
-  howTo: ["Tap or press Space to flap.", "Weave through the gates and grab power-ups."],
+  howTo: ["Tap or press Space to flap.", "Weave through the gates and grab power-ups.", "Skim the edge of a gate for a close call bonus."],
   keys: ["Space, ↑ or click to flap"],
 };
 
@@ -25,6 +25,8 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   const cfg = CFG[difficulty];
   const fx = new Fx();
   const scale = Math.min(w / 390, h / 620);
+  // Sky and hills above and below the 390 × 620 field, up to the screen edges.
+  const spare = (h / scale - 620) / 2;
   const birdX = 88, width = 58;
   const powers = [
     { name: "Ghost", icon: "♙", color: "#dbb0ff", duration: 1 },
@@ -58,13 +60,13 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   const wingDeep = skin === 1 ? "#7e94b0" : skin === 2 ? "#8a5e12" : "#d56a42";
   const beak = skin === 1 ? "#c5d4e4" : skin === 2 ? "#e09a28" : "#ff7d4b";
   const wingHi = skin === 1 ? "#eef4fb" : skin === 2 ? "#ffe7a8" : "#ffc469";
-  const shade = skin === 1 ? "#b7c8dc" : skin === 2 ? "#d4921a" : "#e68345";
+
   let passed = 0, level = 1, streak = 0;
   let ready = 1.1, goShown = false;
   let timeLeft: number = cfg.time;
   let gustPhase = 0, gustT = 4, gustDir = 1;
   const storm = mode === "storm", coins = mode === "coins";
-  type Gate = { x: number; base: number; center: number; gap: number; swing: number; phase: number; off: number; passed: boolean; taken: boolean; power: number; broken: boolean; phased: boolean; coinY: number; pull: number };
+  type Gate = { x: number; base: number; center: number; gap: number; swing: number; phase: number; off: number; passed: boolean; taken: boolean; power: number; broken: boolean; phased: boolean; coinY: number; pull: number; room: number };
   const gates: Gate[] = [];
   const pillar = ctx.createLinearGradient(0, 0, width, 0);
   pillar.addColorStop(0, C.panelHi);
@@ -84,7 +86,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       swing: storm ? 22 + random() * 18 : level >= 2 && random() < 0.45 ? 25 : 0,
       phase: storm ? random() * 6.28 : 0,
       off: coins && !special ? (random() - 0.5) * gap * 0.5 : 0,
-      passed: false, taken: false, power: special ? power : -1, broken: false, phased: false, coinY: base, pull: 0,
+      passed: false, taken: false, power: special ? power : -1, broken: false, phased: false, coinY: base, pull: 0, room: 99,
     });
   }
 
@@ -164,6 +166,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
         } else hit = true;
       }
       if (hit) break;
+      if (!dx && !active[3]) gate.room = Math.min(gate.room, dy - radius);
       if (!gate.taken) {
         const distanceX = gate.x + width / 2 - birdX;
         const cy = gate.center + gate.off;
@@ -185,6 +188,14 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
         if (active[3] && --active[3] === 0) velocity = -95;
         if (!gate.taken && gate.power < 0) streak = 0;
         if (!coins) scoreUp(1, "#ffffff");
+        if (gate.room < 13 && !gate.broken && !gate.phased) {
+          // A close call pays points, or time where only coins score.
+          fx.hitStop(0.04);
+          fx.ring(birdX, y, C.gold, 60);
+          if (coins) timeLeft += 1;
+          else setScore((score += active[5] ? 4 : 2));
+          fx.popup(birdX + 60, y - 44, `CLOSE CALL! +${coins ? "1s" : active[5] ? 4 : 2}`, C.gold, true);
+        }
         if (++passed % 5 === 0) {
           level++;
           fx.banner(`LEVEL ${level}`, C.ink);
@@ -240,13 +251,13 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       const offset = (distance * (0.18 + layer * 0.14) + time * 3 + layer * 65) % 230;
       ctx.fillStyle = layer === 0 ? "#2a2656" : layer === 1 ? "#1d1b40" : "#14152e";
       ctx.beginPath();
-      ctx.moveTo(-offset, 620);
+      ctx.moveTo(-offset, 620 + spare);
       for (let i = 0; i < 4; i++) {
         const s = i * 230 - offset, base = 534 + layer * 35;
         ctx.lineTo(s, base);
         ctx.quadraticCurveTo(s + 115, base - 150 + layer * 20, s + 230, base);
       }
-      ctx.lineTo(390, 620);
+      ctx.lineTo(390, 620 + spare);
       ctx.fill();
     }
     ctx.fillStyle = "#ffffff";
@@ -277,9 +288,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     slab(4, bottom + 8, width - 8, 1000, 6, pillar);
     for (let j = 0; j < 2; j++) {
       const cy = j ? bottom : edge - 17;
-      slab(0, cy, width, 17, 6, C.bgDeep);
-      slab(0, cy + 2, width, 12, 5, cap);
-      slab(7, cy + 4, width - 14, 3, 2, "#ffffffaa");
+      block(ctx, 0, cy, width, 17, cap, { r: 6 });
     }
     ctx.globalAlpha = 1;
     if (!gate.taken) {
@@ -287,17 +296,13 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       const cx = 29 - (gate.x + 29 - birdX) * gate.pull;
       if (p) powerOrb(ctx, cx, gate.coinY, 17, p.icon, p.color, time);
       else {
-        const rx = 9 + Math.sin(time * 6) * 3;
         ctx.globalCompositeOperation = "lighter";
-        oval(cx, gate.coinY, 19, 19, C.gold + "44");
         for (let i = 0; i < 4; i++) {
           const t = (time * 2 + i / 4) % 1;
           oval(cx + 36 * t, gate.coinY + Math.sin(i + t * 5) * 10, 2 - t, 2 - t, "#ffe77cbb");
         }
         ctx.globalCompositeOperation = "source-over";
-        oval(cx, gate.coinY, rx, 13, C.gold);
-        oval(cx, gate.coinY, rx * 0.76, 10, "#ed912f");
-        text(ctx, "✦", cx, gate.coinY + 1, 13, "#fffde3");
+        coin(ctx, cx, gate.coinY, 12, time);
       }
     }
     ctx.restore();
@@ -327,9 +332,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     }
     ctx.scale(1 + squash, 1 - squash);
     oval(14, 2, 9, 5, beak);
-    oval(0, 0, 16, 15, shade);
-    oval(0, -2, 16, 14, coat);
-    if (skin) oval(-4, -6, 5, 3, "#ffffff88");
+    ball(ctx, 0, 0, 16, coat, 15);
     oval(0, 5, 11, 8, belly);
     oval(7, -5, 5, 6, "#fff");
     oval(8, -5, 2.6, 3.6, "#231b48");
@@ -347,12 +350,12 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     ctx.translate((w - 390 * scale) / 2, (h - 620 * scale) / 2);
     ctx.scale(scale, scale);
     ctx.beginPath();
-    ctx.rect(0, 0, 390, 620);
+    ctx.rect(0, -spare, 390, 620 + spare * 2);
     ctx.clip();
     scenery();
     if (active[5]) {
       ctx.fillStyle = "#ff915420";
-      ctx.fillRect(0, 0, 390, 620);
+      ctx.fillRect(0, -spare, 390, 620 + spare * 2);
     }
     ctx.save();
     fx.camera(ctx, 195, 310);
@@ -379,11 +382,14 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       left: `Level ${level}`,
       center: coins ? `${Math.ceil(timeLeft)}s` : String(score),
       right: `Coin ×${Math.max(1, Math.min(streak, 5))}`,
-    });
+    }, 8 - spare);
     const items: ActivePower[] = [];
     for (let i = 0; i < powers.length; i++) if (active[i]) items.push({ icon: powers[i].icon, color: powers[i].color, frac: active[i] / powers[i].duration });
     if (items.length) powerRow(ctx, 195, below + 15, items);
-    fx.drawOverlay(ctx, 390, 620);
+    ctx.restore();
+    ctx.save();
+    ctx.scale(scale, scale);
+    fx.drawOverlay(ctx, w / scale, h / scale);
     ctx.restore();
   }
 
@@ -422,8 +428,9 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   }
 
   function flap(e: Event) {
+    if (isPaused()) return;
     e.preventDefault();
-    if (isPaused() || death || active[3] || !playing) return;
+    if (death || active[3] || !playing) return;
     velocity = -335;
     squash = 0.25;
     fx.burst(birdX - 10, y + 10, "#fff2be", 6, 75);

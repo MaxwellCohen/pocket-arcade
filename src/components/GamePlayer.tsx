@@ -1,5 +1,8 @@
 import { looks, progress, recordRun, trophies } from "./trophies";
-import { dailyBest, dailyKey, dailyRandom, localDate, streak } from "./daily";
+import { dailyBest, dailyRandom, localDate, streak } from "./daily";
+import { mountBoard } from "./board";
+import { chase, cheer, runGoals, type Goal } from "./goals";
+import { openRecord, readBest, type Settings } from "./record";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { getGame, loadGame, thumbUrl } from "../games/registry";
 import type { Difficulty, GameMeta, StartGame } from "../games/types";
@@ -10,24 +13,7 @@ const DIFFICULTIES: { id: Difficulty; name: string }[] = [
   { id: "hard", name: "Hard" },
 ];
 
-interface Settings {
-  mode: string;
-  difficulty: Difficulty;
-  date?: string;
-}
-
-const LARGE = "(min-width: 768px) and (min-height: 600px)";
 const FINE = "(hover: hover) and (pointer: fine)";
-
-const bestKey = (slug: string, s: Settings) => s.date ? dailyKey(s.date, slug) : `arcade:best:${slug}:${s.mode}:${s.difficulty}`;
-
-export function readBest(slug: string, s: Settings): number {
-  try {
-    return Number(localStorage.getItem(bestKey(slug, s))) || 0;
-  } catch {
-    return 0;
-  }
-}
 
 function haptic(kind: "tap" | "hit" | "big") {
   try {
@@ -50,6 +36,18 @@ function share(name: string, score: number, date?: string) {
   else navigator.clipboard?.writeText(`${text} ${url}`).catch(() => {});
 }
 
+/** Drawn, not typed: arrow characters change size and baseline with each device's font. */
+const ICONS = {
+  back: "M20 12H4m7-7-7 7 7 7",
+  play: "M8 5v14l11-7Z",
+  pause: "M8 5v14M16 5v14",
+  restart: "M20 12a8 8 0 1 1-2.34-5.66L20 8.7M20 3.5v5.2h-5.2",
+};
+
+const Icon = ({ name }: { name: keyof typeof ICONS }) => (
+  <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d={ICONS[name]} /></svg>
+);
+
 export function GamePlayer({
   slug,
   name,
@@ -70,6 +68,7 @@ export function GamePlayer({
   const scoreRef = useRef(0);
   const [best, setBest] = useState(0);
   const [newBest, setNewBest] = useState(false);
+  const [goals, setGoals] = useState<Goal[]>([]);
   const [over, setOver] = useState<string | null>(null);
   const [run, setRun] = useState(0);
   const info = getGame(slug)!;
@@ -81,6 +80,7 @@ export function GamePlayer({
   useEffect(() => setFine(matchMedia(FINE).matches), []);
   const skinKey = `arcade:skin:${slug}`;
   const awards = (p: ReturnType<typeof progress>) => [...p.global, ...trophies(info, p)];
+  const unlocked = () => info.unlock.filter(n => progress().best[slug] >= n).length;
   const previous = useRef<boolean[]>([]);
   useEffect(() => {
     if (!toast) return;
@@ -116,13 +116,12 @@ export function GamePlayer({
       if (!g) return setMissing(true);
       const date = new URLSearchParams(location.search).get("daily") === "1" ? localDate() : undefined;
       const saved = date ? {} : savedSettings(slug);
-      const data = progress();
-      previous.current = awards(data).map(t => t.earned);
-      const unlocked = info.unlock.filter(n => data.best[slug] >= n).length;
-      setLevel(unlocked);
+      previous.current = awards(progress()).map(t => t.earned);
+      const level = unlocked();
+      setLevel(level);
       try {
         const selected = Number(localStorage.getItem(skinKey));
-        if (looks[selected] && selected <= unlocked) setSkin(selected);
+        if (looks[selected] && selected <= level) setSkin(selected);
       } catch {}
       setGame(g);
       setSettings({
@@ -138,7 +137,6 @@ export function GamePlayer({
 
   useEffect(() => {
     if (!playing || !game || !settings) return;
-    const el = wrap.current!;
     setScore(0);
     scoreRef.current = 0;
     setOver(null);
@@ -153,40 +151,24 @@ export function GamePlayer({
     } catch {}
     setRuns(count + 1);
     if (!count && info?.tip && info.gesture) setPause("tutorial");
-    if (settings.date) {
-      streak(settings.date, true);
-      try {
-        const key = bestKey(slug, settings);
-        if (localStorage.getItem(key) === null) localStorage.setItem(key, "0");
-      } catch {}
-    }
+    if (settings.date) streak(settings.date, true);
+    const record = openRecord(slug, settings);
     recordRun(slug, settings.mode, game.meta.modes.map(m => m.id), progress().days);
-    setBest(readBest(slug, settings));
-    const canvas = document.createElement("canvas");
-    canvas.setAttribute("role", "img");
-    canvas.setAttribute("aria-label", name);
-    let w = el.clientWidth;
-    let h = el.clientHeight;
-    el.style.width = el.style.height = "";
-    if (matchMedia(LARGE).matches) {
-      const stage = el.parentElement!;
-      const cs = getComputedStyle(stage);
-      const sw = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-      h = Math.min(stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom), 1000);
-      w = Math.min(sw, Math.round(h * (info.aspect ?? 0.66)));
-      el.style.width = `${w}px`;
-      el.style.height = `${h}px`;
-      setSide((sw - w) / 2 >= 250);
-    } else setSide(false);
-    const dpr = Math.min(window.devicePixelRatio || 1, 3);
-    canvas.width = Math.round(w * dpr);
-    canvas.height = Math.round(h * dpr);
-    canvas.style.width = `${w}px`;
-    canvas.style.height = `${h}px`;
-    el.replaceChildren(canvas);
-    const ctx = canvas.getContext("2d")!;
-    ctx.scale(dpr, dpr);
-    let ended = false;
+    setBest(record.before);
+    const aims = runGoals(info.unlock, progress().best[slug] ?? 0, record.before);
+    setGoals(aims);
+    let ended = false, reached = 0;
+    const { ctx, canvas, w, h, remove } = mountBoard(wrap.current!, name, info.aspect, (roomBeside, moved) => {
+      setSide(roomBeside);
+      if (moved && !ended && !pausedRef.current) setPause("paused");
+    });
+    /** Keeps the score of a run that stops here, for the start sheet too. */
+    const keep = () => {
+      record.keep(scoreRef.current);
+      setBest(readBest(slug, settings));
+      setLevel(unlocked());
+    };
+    document.addEventListener("visibilitychange", keep);
     const cleanup = game.start({
       ctx,
       canvas,
@@ -204,56 +186,36 @@ export function GamePlayer({
         if (ended) return;
         scoreRef.current = s;
         setScore(s);
+        // Games may jump past several goals at once: cheer for the last one.
+        const cheered = reached;
+        while (reached < aims.length && s >= aims[reached].at) reached++;
+        if (reached > cheered) setToast(cheer(aims[reached - 1]));
       },
       gameOver: (msg) => {
         if (ended) return;
         ended = true;
         setPause(false);
         setSeconds(Math.floor((performance.now() - started.current) / 1000));
-        const prev = readBest(slug, settings);
-        if (scoreRef.current > prev) {
-          try { localStorage.setItem(bestKey(slug, settings), String(scoreRef.current)); } catch {}
+        if (record.finish(scoreRef.current, msg)) {
           setBest(scoreRef.current);
-          setNewBest(prev > 0 || scoreRef.current > 0);
+          setNewBest(true);
           haptic("big");
         }
-        if (settings.difficulty === "hard" && /^(Match won!|You win!|All 33 pairs!|(?:All fields|Field) cleared!|All levels clear!|Solved in |Cleared in |Board filled!|2000 m in )/.test(msg ?? "")) {
-          try { localStorage.setItem("arcade:hardWin", "1"); } catch {}
-        }
-        const data = progress();
-        const current = awards(data);
+        const current = awards(progress());
         const earned = current.filter((t, i) => t.earned && !previous.current[i]);
         previous.current = current.map(t => t.earned);
-        setLevel(info.unlock.filter(n => data.best[slug] >= n).length);
+        setLevel(unlocked());
         setToast(earned.map(t => t.name).join(" · "));
         setOver(msg ?? "Game over");
       },
     });
     return () => {
+      document.removeEventListener("visibilitychange", keep);
       cleanup?.();
-      el.replaceChildren();
+      remove();
+      keep();
     };
   }, [playing, run, game]);
-
-  useEffect(() => {
-    let t: ReturnType<typeof setTimeout>;
-    const onResize = () => {
-      clearTimeout(t);
-      t = setTimeout(() => setRun((r) => r + 1), 300);
-    };
-    const desktop = matchMedia(FINE).matches;
-    let size = `${innerWidth}x${innerHeight}`;
-    const onWindowResize = () => {
-      if (size === (size = `${innerWidth}x${innerHeight}`)) return;
-      onResize();
-    };
-    window.addEventListener("orientationchange", onResize);
-    if (desktop) window.addEventListener("resize", onWindowResize);
-    return () => {
-      window.removeEventListener("orientationchange", onResize);
-      window.removeEventListener("resize", onWindowResize);
-    };
-  }, []);
 
   const play = () => {
     try {
@@ -307,24 +269,27 @@ export function GamePlayer({
     </ul>
   ) : null;
   const date = settings?.date;
+  const goal = playing ? chase(goals, score) : null;
   const mode = game?.meta.modes.find((m) => m.id === settings?.mode);
   const modeLabel = settings && game && game.meta.modes.length > 1 ? `${mode?.name} · ` : "";
   const diffLabel = DIFFICULTIES.find((d) => d.id === settings?.difficulty)?.name ?? "";
 
   return (
-    <div class="player" style={{ "--a": colors[0], "--b": colors[1] }}>
-      {toast && <div class="award-toast" role="status">🏆 {toast}</div>}
+    <div class="player" style={{ "--a": colors[0], "--b": colors[1], "--goal": goal?.done ?? 1 }}>
       <div class="bar">
-        <a href="/" class="btn" aria-label="Back to all games">←</a>
-        <h1 class="title">{name}</h1>
+        <a href="/" class="btn" aria-label="Back to all games"><Icon name="back" /></a>
+        <div class="title">
+          <h1>{name}</h1>
+          {goal?.label && <p class="goal">{goal.label}</p>}
+        </div>
         <span class="score" key={score}>{score}</span>
         {playing && !over && (
           <>
             <button class="btn" aria-label="How to play" onClick={() => setPause("help")}>?</button>
-            <button class="btn" onClick={() => setPause(paused ? false : "paused")} aria-label={paused ? "Resume" : "Pause"}>{paused ? "▶" : "❚❚"}</button>
+            <button class="btn" onClick={() => setPause(paused ? false : "paused")} aria-label={paused ? "Resume" : "Pause"}><Icon name={paused ? "play" : "pause"} /></button>
           </>
         )}
-        <button class="btn" onClick={() => (playing ? setRun((r) => r + 1) : play())} aria-label="Restart" disabled={!settings}>↻</button>
+        <button class="btn" onClick={() => (playing ? setRun((r) => r + 1) : play())} aria-label="Restart" disabled={!settings}><Icon name="restart" /></button>
       </div>
       <div class="stage">
         <div class="canvas-wrap" ref={wrap} />
@@ -448,6 +413,8 @@ export function GamePlayer({
           </div>
         )}
       </div>
+      {/* Last, so that showing it never rebuilds the stage and its canvas. */}
+      {toast && <div class="award-toast" role="status">🏆 {toast}</div>}
     </div>
   );
 }

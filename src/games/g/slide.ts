@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Fx, backdrop, bar, hit, hud, panel, powerRow, text, tray, type Rect } from "../kit";
+import { C, Fx, backdrop, bar, block, board as boardFrame, hit, hsl, hud, panel, powerRow, star, text, tray, well, type Rect } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -7,7 +7,7 @@ export const meta: GameMeta = {
     { id: "timed", name: "Timed", desc: "Solve 4x4 boards against a shared clock. Each solve adds time." },
     { id: "expert", name: "Expert", desc: "Three 5x5 boards. No easy warm-up." },
   ],
-  howTo: ["Tap a tile in the gap's row or column to slide it.", "Put the numbers in order, 1 first.", "Swap, Auto, Freeze and Ghost are one-shot helpers."],
+  howTo: ["Tap a tile in the gap's row or column to slide it.", "Put the numbers in order, 1 first.", "Bring the star tile home before its moves run out for a bonus."],
   keys: ["Arrows slide tiles to the gap", "Click a tile in the gap's line"],
 };
 
@@ -25,16 +25,13 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   const scale = Math.min(w / 360, h / 520);
   const height = Math.min(780, h / scale);
   const left = (w - 360 * scale) / 2, top = (h - height * scale) / 2;
+  // the whole canvas in game units: the sky fills it, past the 360-wide stage
+  const sx = -left / scale, sy = -top / scale, sw = w / scale, sh = h / scale;
   const mid = height / 2;
   canvas.style.touchAction = "none";
-  ctx.fillStyle = C.bg;
-  ctx.fillRect(0, 0, w, h);
   ctx.save();
   ctx.translate(left, top);
   ctx.scale(scale, scale);
-  ctx.beginPath();
-  ctx.rect(0, 0, 360, height);
-  ctx.clip();
 
   const fx = new Fx();
   let lastHaptic = 0;
@@ -76,12 +73,23 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   let tiles: number[] = [];
   let freeze = 0, ghost = 0, first = -1, odd = false;
   const marked = new Set<number>();
+  // The star tile is the lowest one not home yet; `rush` is its moves left.
+  let bounty = 0, rush = 0;
+  const asked = new Set<number>();
+  function nextBounty() {
+    bounty = 0;
+    for (let v = 1; v < n * n && !bounty; v++) if (!marked.has(v) && !asked.has(v)) bounty = v;
+    if (!bounty) return;
+    asked.add(bounty);
+    const at = tiles.indexOf(bounty), home = bounty - 1;
+    rush = 8 + 5 * (Math.abs(at % n - home % n) + Math.abs(Math.floor(at / n) - Math.floor(home / n)));
+  }
   const positions = Array.from({ length: 25 }, () => ({ x: 0, y: 0, glow: 0 }));
-  const colors: CanvasGradient[] = [];
+  const colors: string[] = [];
 
   const boardY = 104 + Math.max(0, (height - 104 - 404) / 2);
   const tools = ["Swap", "Auto", "Freeze", "Ghost"];
-  const icons = ["⇄", "✦", "❄", "◌"];
+  const icons = ["⇄", "✦", "❄", "◎"];
   const hues = [C.pink, C.gold, C.info, C.violet];
   const charges = D.charges.slice();
   let armed = -1;
@@ -164,28 +172,34 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
         if (tiles[i]) fx.burst(cx(i), cy(i), "#fff4c2", 2, 24);
       }
     }
-    backdrop(ctx, 360, height, time, theme, { level, pulse });
+    ctx.translate(sx, sy);
+    backdrop(ctx, sw, sh, time, theme, { level, pulse });
+    ctx.translate(-sx, -sy);
     if (fever > 0) {
       ctx.fillStyle = "#ff568e24";
-      ctx.fillRect(0, 0, 360, height);
+      ctx.fillRect(sx, sy, sw, sh);
     }
     ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, sy, 360, sh);
+    ctx.clip();
     fx.camera(ctx, 180, mid);
     ctx.save();
     ctx.translate(0, 15 * entrance ** 2);
-    panel(ctx, 15, boardY - 5, 330, 330, { r: 21, fill: "#090f20", alpha: .85 });
+    boardFrame(ctx, 15, boardY - 5, 330, 330, theme);
+    for (let i = 0; i < n * n; i++) well(ctx, cx(i) - size / 2 + 4, cy(i) - size / 2 + 4, size - 8, size - 8, 13);
     draw(ending ? 0 : dt);
     ctx.restore();
     if (won > 0) {
       const lift = 40 * Math.max(0, (won - 1.35) / .3) ** 3;
       if (level < rounds) text(ctx, stars === 3 ? "+1 of each power" : stars === 2 ?
         "+1 Auto, Freeze & Ghost" : "+1 Freeze & Ghost", 180, mid + 83, 15, accent);
-      panel(ctx, 50, mid - 45 + lift, 260, 100, { r: 22, fill: "#0b1026", alpha: .96 });
+      panel(ctx, 50, mid - 45 + lift, 260, 100, { r: 22, alpha: .97 });
       text(ctx, "Level " + level + " clear" + (streak > 1 ? "  ×" + streak : ""), 180, mid - 15 + lift, 21);
       for (let i = 0; i < 3; i++) {
         const bounce = Math.max(0, 1 - Math.abs(won - 1.28 + i * .13) * 7);
         const lit = i < stars && won < 1.43 - i * .13;
-        text(ctx, "★", 133 + i * 47, mid + 25 + lift, 32 + bounce * 9, lit ? C.gold : "#394364");
+        text(ctx, "★", 133 + i * 47, mid + 25 + lift, 32 + bounce * 9, lit ? C.gold : C.slate);
       }
     }
     fx.drawWorld(ctx);
@@ -198,10 +212,12 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     });
     const badges = [];
     if (freeze > 0) badges.push({ icon: "❄", color: hues[2], frac: freeze / D.freeze });
-    if (ghost > 0) badges.push({ icon: "◌", color: hues[3], frac: ghost / D.ghost });
+    if (ghost > 0) badges.push({ icon: "◎", color: hues[3], frac: ghost / D.ghost });
     if (fever > 0) badges.push({ icon: "×2", color: C.gold, frac: fever / 5 });
     if (badges.length) powerRow(ctx, 180, 71, badges);
-    fx.drawOverlay(ctx, 360, height);
+    ctx.translate(sx, sy);
+    fx.drawOverlay(ctx, sw, sh);
+    ctx.translate(-sx, -sy);
     if (ending > 0 && (ending -= real) <= 0) return finish("Time's up!  ★ " + totalStars);
     if (won > 0 && (won -= dt) <= 0) {
       if (level === rounds) {
@@ -236,6 +252,7 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
     odd = false;
     entrance = 1;
     marked.clear();
+    asked.clear();
     let previous = -1;
     do {
       for (let i = 0; i < Math.round([0, 12, 28, 36][shape()] * D.scramble); i++) {
@@ -251,23 +268,9 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       positions[v] = { x: cx(i), y: cy(i), glow: 0 };
       if (v === i + 1) marked.add(v);
       const hue = 173 + ((v - 1) % n + 2 * Math.floor((v - 1) / n)) * 48 / (n - 1);
-      const g = ctx.createLinearGradient(-size / 2, -size / 2, size / 2, size / 2);
-      if (skin === 1) {
-        const h = 200 + (v * 17) % 36;
-        g.addColorStop(0, "#f5f9ff");
-        g.addColorStop(.4, "hsl(" + h + " 35% 78%)");
-        g.addColorStop(1, "hsl(" + h + " 28% 52%)");
-      } else if (skin === 2) {
-        const h = 38 + (v * 11) % 18;
-        g.addColorStop(0, "#fff8e4");
-        g.addColorStop(.35, "hsl(" + h + " 92% 64%)");
-        g.addColorStop(1, "hsl(" + h + " 78% 40%)");
-      } else {
-        g.addColorStop(0, "hsl(" + hue + " 95% 81%)");
-        g.addColorStop(1, "hsl(" + (hue + 18) + " 88% 65%)");
-      }
-      colors[v] = g;
+      colors[v] = skin === 1 ? hsl(200 + (v * 17) % 36, 38, 76) : skin === 2 ? hsl(38 + (v * 11) % 18, 88, 62) : hsl(hue + 9, 88, 68);
     });
+    nextBounty();
   }
 
   function draw(dt: number) {
@@ -303,21 +306,19 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       ctx.save();
       ctx.translate(p.x, p.y);
       const r = size / 2 - 4;
-      if (correct || first === i) box(-r - 3, -r - 3, r * 2 + 6, r * 2 + 7, 14, first === i ? hues[0] : "#56fdd74f");
-      box(-r, -r + 3, r * 2, r * 2, 11, correct ? "#27bfae" : "#43487c");
-      box(-r, -r, r * 2, r * 2, 11, colors[v]);
-      ctx.strokeStyle = correct ? "#bcfff1" : "#ffffff52";
-      ctx.lineWidth = correct ? 3 : 1;
-      ctx.stroke();
+      if (correct || first === i) box(-r - 3, -r - 3, r * 2 + 6, r * 2 + 6, 16, first === i ? hues[0] : C.good + "90");
+      block(ctx, -r, -r, r * 2, r * 2, colors[v], { r: 13, lip: 6 });
+      ctx.beginPath();
+      ctx.roundRect(-r, -r, r * 2, r * 2 - 6, 13);
       ctx.clip();
-      ctx.strokeStyle = "#ffffff36";
+      ctx.strokeStyle = "#ffffff30";
       ctx.lineWidth = 6;
       ctx.beginPath();
       ctx.arc(180 - cx(v - 1), mid - cy(v - 1), 117, 0, tau);
       ctx.stroke();
       if (correct) {
-        dot(r - 10, -r + 10, 5, "#114f64");
-        dot(r - 10, -r + 10, 3, accent);
+        dot(r - 11, -r + 11, 5, C.night);
+        dot(r - 11, -r + 11, 3, C.good);
       }
       const wave = won ? Math.max(0, 1 - Math.abs(1.55 - won - (i % n + Math.floor(i / n)) * .09) * 6) : 0;
       if (p.glow || wave || first === i) {
@@ -329,7 +330,21 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
         ctx.globalCompositeOperation = "source-over";
         if (correct) text(ctx, "✦", r - 14, -r + 16, 14 + 16 * Math.max(wave, p.glow), "#fff");
       }
-      text(ctx, String(v), 0, 1, Math.round(size * .39), "#141933");
+      text(ctx, String(v), 0, -2, Math.round(size * .39), C.night);
+      if (v === bounty && !won) {
+        ctx.beginPath();
+        ctx.roundRect(-r + 2, -r + 2, r * 2 - 4, r * 2 - 10, 11);
+        ctx.lineWidth = 4 + Math.sin(time * 6);
+        ctx.strokeStyle = "#fff";
+        ctx.stroke();
+        star(ctx, -r + 15, -r + 15, 14);
+        ctx.fillStyle = "#fff";
+        ctx.fill();
+        star(ctx, -r + 15, -r + 15, 11);
+        ctx.fillStyle = "#f0a01c";
+        ctx.fill();
+        text(ctx, String(rush), r - 14, r - 17, 13, rush < 6 ? "#a3123a" : C.night);
+      }
       if (first === i) text(ctx, "⇄", 0, r - 9, 15, "#69194b");
       ctx.restore();
     }
@@ -408,6 +423,14 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
       fx.burst(cx(j), cy(j), accent, 12);
       fx.popup(cx(j), cy(j), "+" + points, accent);
     });
+    if (bounty && tiles[bounty - 1] === bounty) {
+      const prize = 20 + 2 * rush, j = bounty - 1;
+      gained += prize;
+      fx.popup(Math.max(85, Math.min(275, cx(j))), cy(j) - size * .4, "STAR! +" + prize, C.gold, true);
+      fx.ring(cx(j), cy(j), C.gold, size);
+      fx.burst(cx(j), cy(j), C.gold, 24, 220);
+      nextBounty();
+    } else if (bounty && --rush <= 0) nextBounty();
     if (gained) { setScore(score += gained); buzz("tap"); }
     else combo = 0;
     if (solved) celebrate(1 + Number(moves <= goalMoves()) + Number(elapsed <= goalTime()));
@@ -416,9 +439,8 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, setScore
   function tap(e: PointerEvent) {
     e.preventDefault();
     if (!e.isPrimary || isPaused()) return;
-    const rect = canvas.getBoundingClientRect();
-    const ax = (e.clientX - rect.left - left) / scale;
-    const ay = (e.clientY - rect.top - top) / scale;
+    const ax = (e.offsetX - left) / scale;
+    const ay = (e.offsetY - top) / scale;
     const px = ax - 20;
     const py = ay - boardY;
     const ti = trayRects.findIndex((r) => hit(r, ax, ay));

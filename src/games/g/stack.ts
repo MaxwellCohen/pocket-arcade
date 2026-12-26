@@ -7,7 +7,7 @@ export const meta: GameMeta = {
     { id: "narrow", name: "Narrow", desc: "You start with a thin block. Every point counts double." },
     { id: "speed", name: "Speed", desc: "The block slides faster with every floor." },
   ],
-  howTo: ["Tap to drop the sliding block.", "Overhang gets cut off, so line up the edges.", "Chain perfect snaps for power-ups and fever."],
+  howTo: ["Tap to drop the sliding block.", "Overhang gets cut off, so line up the edges.", "Every sixth block is gold: snap it perfectly to win your width back."],
   keys: ["Space or click to drop"],
 };
 
@@ -26,9 +26,16 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const step = 22, floor = height - 82, limit = Math.floor((floor - 255) / step);
   const fx = new Fx();
   const combo = new Combo(99, 1e9, 5);
+  const golden = (level: number) => level > 0 && level % 6 === 0;
   function slab(x: number, width: number, level: number) {
     const hue = (170 + level * 13) % 360;
     const face = c.createLinearGradient(0, 0, width, width * .23);
+    if (golden(level)) {
+      face.addColorStop(0, "#fff3b0");
+      face.addColorStop(.4, "#ffc93d");
+      face.addColorStop(1, "#d98a12");
+      return { x, width, level, face, top: "#ffe98a", side: "#a8640c" };
+    }
     if (skin === 1) {
       const h = 198 + (level * 7) % 28;
       face.addColorStop(0, "#f4f8ff");
@@ -102,6 +109,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     c.strokeStyle = effect >= 0 ? colors[effect] : "#ffffff69";
     c.lineWidth = effect >= 0 ? 3 : 1.2;
     c.stroke();
+    if (golden(b.level) && a > 26) text(c, "★", a / 2, a * .115 + step / 2, 15, "#7a4304");
     if (skin) {
       c.strokeStyle = skin === 1 ? "#ffffffaa" : "#fff6c0aa";
       c.lineWidth = 1.5;
@@ -169,11 +177,18 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       fx.shake(2);
       buzz("hit");
     }
-    const width = wide ? maxW : perfect ? Math.min(maxW, base.width + Math.min(combo.count * D.grow, D.growCap)) : overlap;
+    const rich = perfect && golden(count + 1);
+    let width = wide ? maxW : perfect ? Math.min(maxW, base.width + Math.min(combo.count * D.grow, D.growCap)) : overlap;
+    if (rich) {
+      width = Math.max(width, startW);
+      fx.impact(wx, wy, C.gold, 1.2);
+      fx.banner("GOLDEN!", C.gold, "Full width again");
+      buzz("big");
+    }
     const x = perfect ? Math.max(0, Math.min(300 - width, base.x - (width - base.width) / 2)) : wide ? moving.x : Math.max(base.x, moving.x);
     blocks.push(slab(x, width, ++count));
     if (blocks.length > limit + 10) blocks.shift();
-    const bonus = (combo.count ? 20 * combo.count : 10) * (combo.fever > 0 ? 2 : 1) * mult;
+    const bonus = ((combo.count ? 20 * combo.count : 10) + (rich ? 100 : 0)) * (combo.fever > 0 ? 2 : 1) * mult;
     score += bonus;
     setScore(score);
     fx.popup(wx, wy - 14, (combo.count ? "PERFECT x" + combo.count + " " : "") + "+" + bonus, combo.fever > 0 ? C.gold : combo.count ? C.warn : C.ink, !!combo.count);
@@ -250,10 +265,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       left: "Level " + wave(),
       center: String(count),
       right: combo.fever > 0 ? "FEVER x2" : mult > 1 ? "SCORE x" + mult : combo.count > 1 ? "PERFECT x" + combo.count : "",
-    });
+    }, 8 - (h / scale - height) / 2);
     if (pr.length) powerRow(c, 180, below + 12, pr);
     if (!count && !lost && ready <= 0) text(c, "TAP TO DROP", 180, height * .43, 22, theme.a, { glow: theme.a, alpha: .6 + Math.sin(time * 5) * .3 });
-    fx.drawOverlay(c, 360, height);
+    c.restore();
+    c.save();
+    c.scale(scale, scale);
+    fx.drawOverlay(c, w / scale, h / scale);
     c.restore();
   }
 
@@ -310,7 +328,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     drop();
   }
   function key(e: KeyboardEvent) {
-    if (e.key !== " ") return;
+    if (e.key !== " " || isPaused()) return;
     e.preventDefault();
     if (!e.repeat) drop();
   }

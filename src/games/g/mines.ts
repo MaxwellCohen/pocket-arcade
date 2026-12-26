@@ -1,5 +1,5 @@
 import type { GameMeta, StartGame } from "../types";
-import { C, Fx, accent, backdrop, hit, hud, panel, pill, powerRow, reducedMotion, rrect, text, tray, type ActivePower, type Rect } from "../kit";
+import { C, Fx, accent, backdrop, block, board as boardFrame, hit, hud, panel, pill, powerRow, reducedMotion, rrect, text, tray, type ActivePower, type Rect } from "../kit";
 
 export const meta: GameMeta = {
   modes: [
@@ -7,7 +7,7 @@ export const meta: GameMeta = {
     { id: "big", name: "Big Board", desc: "One huge 16x16 minefield." },
     { id: "speed", name: "Speed", desc: "Clear a 9x9 field fast. Faster means a bigger score." },
   ],
-  howTo: ["Tap to reveal, hold to flag.", "Numbers count the mines next to a tile."],
+  howTo: ["Tap to reveal, hold to flag. Numbers count the mines around them.", "Tap a number with all its mines flagged to open the rest.", "Keep opening tiles quickly for up to ×4 points."],
   keys: ["Click reveal, right-click flag", "Arrows/WASD + Space reveal", "F flags, 1-4 power-ups"],
 };
 
@@ -45,6 +45,9 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   const mines = new Set<number>(), flags = new Set<number>(), open = new Set<number>();
   const neighbors: number[][] = [], counts: number[] = [], revealAt: number[] = [];
   let radar = false, detector = 0, shield = false, earned = 0, fever = 0;
+  // Tiles opened within HURRY seconds of each other raise the multiplier.
+  let quick = 0, quickT = 0;
+  const HURRY = 3;
   const planted = new Float32Array(256);
   const powers = [
     { name: "Radar", title: "Radar", icon: "◎", color: "#64ffdb", count: cfg.start[0] },
@@ -72,30 +75,32 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
   let time = 0, frame = 0, last = performance.now();
   let state: "playing" | "lost" | "clear" = "playing", endAt = 0;
   let chain: number[] = [], blast = 0, nextBlast = 0;
-  const cover = ctx.createLinearGradient(0, 0, 0, BOARD);
-  if (skin === 1) {
-    cover.addColorStop(0, "#e7f1fb");
-    cover.addColorStop(1, "#6a849c");
-  } else if (skin === 2) {
-    cover.addColorStop(0, "#ffe9a8");
-    cover.addColorStop(1, "#c48a20");
-  } else {
-    cover.addColorStop(0, C.violet + "70");
-    cover.addColorStop(1, C.violet + "38");
-  }
+  const cover = skin === 1 ? "#a9c4dd" : skin === 2 ? "#eebb48" : "#7b68ec";
   let glitter = 0;
+
+  /** One covered tile at screen resolution; a big board draws up to 256 of them every frame. */
+  function paintCover() {
+    const size = cell - 2, image = document.createElement("canvas");
+    image.width = image.height = Math.ceil(size * scale * (canvas.width / w || 2));
+    const g = image.getContext("2d")!;
+    g.scale(image.width / size, image.height / size);
+    block(g, 0, 0, size, size, cover, { r: Math.min(7, cell / 4) });
+    return image;
+  }
+  let coverTile: HTMLCanvasElement;
 
   function deal() {
     level++;
     side = big ? 16 : speed ? 9 : 8 + level;
     total = Math.round((big ? 40 : speed ? 10 : [10, 16, 23][level - 1]) * cfg.mines);
     cell = BOARD / side;
+    coverTile = paintCover();
     bonus = (big ? 200 : speed ? 90 : 60 + level * 30) * cfg.time;
     mines.clear();
     flags.clear();
     open.clear();
     neighbors.length = counts.length = revealAt.length = 0;
-    earned = fever = detector = 0;
+    earned = fever = detector = quick = quickT = 0;
     radar = false;
     state = "playing";
     flagMode = false;
@@ -162,7 +167,18 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     announce(id);
   }
 
-  function reveal(i: number) {
+  /** Taps on an open number: once its mines are all flagged, open the other neighbors. */
+  function chord(i: number) {
+    const closed = neighbors[i].filter(n => !open.has(n) && !flags.has(n));
+    if (!counts[i] || !closed.length) return;
+    if (neighbors[i].filter(n => flags.has(n)).length === counts[i]) reveal(i, closed);
+    else {
+      buzz("tap");
+      for (const n of closed) fx.ring(xs(n), ys(n), C.muted, cell * .5);
+    }
+  }
+
+  function reveal(i: number, tiles = [i]) {
     const scan = radar;
     if (flags.has(i) && !scan) return;
     if (!mines.size) plant(i);
@@ -171,7 +187,8 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       powers[0].count--;
       announce(0);
       fx.ring(xs(i), ys(i), powers[0].color, cell * 2.3);
-    } else if (mines.has(i)) {
+    } else if (tiles.some(j => mines.has(j))) {
+      i = tiles.find(j => mines.has(j))!;
       if (shield) {
         shield = false;
         flag(i);
@@ -194,7 +211,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       return;
     }
     const queue: number[] = [];
-    for (const j of scan ? [i, ...neighbors[i]] : [i]) {
+    for (const j of scan ? [i, ...neighbors[i]] : tiles) {
       if (open.has(j)) continue;
       if (mines.has(j)) {
         if (!flags.has(j)) flag(j);
@@ -226,15 +243,16 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
         fever = 4;
       }
     }
-    let names = "", lastColor: string = C.warn;
+    let gained = 0, newest = 0;
     while (open.size >= cfg.first + earned * cfg.step) {
-      const id = earned++ % 4;
-      announce(id, true);
-      lastColor = powers[id].color;
-      names += (names ? " + " : "") + powers[id].name;
+      newest = earned++ % 4;
+      announce(newest, true);
+      gained++;
     }
-    if (names) fx.banner(names.toUpperCase() + "!", lastColor);
-    const reward = queue.length * multiplier * (fever ? 2 : 1);
+    if (gained > 1) fx.banner(`+${gained} POWER-UPS!`, powers[newest].color);
+    quick = quickT > 0 ? Math.min(4, quick + 1) : 1;
+    quickT = HURRY;
+    const reward = queue.length * multiplier * (fever ? 2 : 1) * quick;
     score += reward;
     buzz(queue.length >= 8 ? "hit" : "tap");
     fx.burst(xs(i), ys(i), "#72f6d5", 5 * multiplier);
@@ -269,24 +287,19 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       left: big ? "Big" : speed ? "Speed" : `Level ${level}`,
       center: `${Math.ceil(bonus)}s`,
       right: `⚑ ${flags.size} / ${total}`,
-    });
+    }, 8 - oy / scale);
     const items: ActivePower[] = [];
     if (radar) items.push({ icon: powers[0].icon, color: powers[0].color, frac: 1 });
     if (detector) items.push({ icon: powers[1].icon, color: powers[1].color, frac: detector / .6 });
     if (shield) items.push({ icon: powers[2].icon, color: powers[2].color, frac: 1 });
     if (fever > 0) items.push({ icon: "★", color: C.warn, frac: fever / 4 });
+    if (quick > 1 && quickT > 0) items.push({ icon: `×${quick}`, color: C.info, frac: quickT / HURRY });
     if (items.length) powerRow(ctx, DW / 2, below + 15, items);
     ctx.save();
     ctx.translate(BX, BY);
     fx.camera(ctx, BOARD / 2, BOARD / 2);
-    panel(ctx, -6, -6, BOARD + 12, BOARD + 12, { r: 13, fill: C.bgDeep, border: shield ? powers[2].color : radar ? powers[0].color : C.line, alpha: 1 });
-    if (shield || radar) {
-      rrect(ctx, -6, -6, BOARD + 12, BOARD + 12, 13);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = shield ? powers[2].color : powers[0].color;
-      ctx.stroke();
-    }
-    const size = cell - 2, rad = Math.min(5, cell / 4);
+    boardFrame(ctx, -6, -6, BOARD + 12, BOARD + 12, theme, { r: 14, border: shield ? powers[2].color : radar ? powers[0].color : undefined });
+    const size = cell - 2, rad = Math.min(7, cell / 4);
     const cellBox = (cx: number, cy: number, fill: string | CanvasGradient, s = size) => {
       rrect(ctx, cx - s / 2, cy - s / 2, s, s, rad);
       ctx.fillStyle = fill;
@@ -295,14 +308,11 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     for (let i = 0; i < side * side; i++) {
       const cx = xs(i), cy = ys(i), age = time - revealAt[i];
       if (age < 0) {
-        cellBox(cx, cy, pressed === i ? C.violet + "a0" : cover);
-        if (flags.has(i)) cellBox(cx, cy, skin === 2 ? "#6a3c0844" : C.gold + "33");
-        rrect(ctx, cx - size / 2 + 3, cy - size / 2 + 1, size - 6, 1.5, 1);
-        ctx.fillStyle = skin === 1 ? "#ffffff99" : skin === 2 ? "#fff6c888" : "#ffffff30";
-        ctx.fill();
+        if (pressed === i) block(ctx, cx - size / 2, cy - size / 2, size, size, C.pink, { r: rad });
+        else ctx.drawImage(coverTile, cx - size / 2, cy - size / 2, size, size);
         if (detector && mines.has(i)) {
-          cellBox(cx, cy, C.bad + "bb");
-          text(ctx, "✹", cx, cy, cell * .71, powers[1].color);
+          block(ctx, cx - size / 2, cy - size / 2, size, size, C.bad, { r: rad });
+          text(ctx, "✹", cx, cy, cell * .71, C.night);
         } else if (flags.has(i)) {
           const t = Math.min(1, (time - planted[i]) / .34);
           const bounce = reduced ? 0 : Math.sin(t * Math.PI * 2) * (1 - t);
@@ -315,7 +325,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
         }
       } else {
         const t = Math.min(1, age / .22), mine = mines.has(i);
-        cellBox(cx, cy, mine ? C.bad : counts[i] ? C.panel : "#10152a");
+        cellBox(cx, cy, mine ? C.bad : counts[i] ? "#202654" : "#151a3c");
         if (t < 1) {
           ctx.globalAlpha = 1 - t;
           cellBox(cx, cy, mine ? "#ffcc77" : "#7cffe4");
@@ -342,15 +352,18 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     else panel(ctx, toggles[0].x, toggles[0].y, toggles[0].w, toggles[0].h, { r: 20 });
     if (flagOn) pill(ctx, toggles[1].x, toggles[1].y, toggles[1].w, toggles[1].h, C.gold);
     else panel(ctx, toggles[1].x, toggles[1].y, toggles[1].w, toggles[1].h, { r: 20 });
-    text(ctx, "Reveal", toggles[0].x + toggles[0].w / 2, TOGGLE_Y + 21, 17, revealOn ? C.bg : C.muted);
-    text(ctx, "⚑  Flag", toggles[1].x + toggles[1].w / 2, TOGGLE_Y + 21, 17, flagOn ? C.bg : C.muted);
+    text(ctx, "Reveal", toggles[0].x + toggles[0].w / 2, TOGGLE_Y + 21, 17, revealOn ? C.night : C.muted);
+    text(ctx, "⚑  Flag", toggles[1].x + toggles[1].w / 2, TOGGLE_Y + 21, 17, flagOn ? C.night : C.muted);
     rects = tray(ctx, DW, TRAY_Y, theme, powers.map((p, i) => {
       const on = (i === 0 && radar) || (i === 1 && detector > 0) || (i === 2 && shield);
       return { icon: p.icon, label: p.name, count: p.count, color: p.color, active: on, disabled: !p.count && !on };
     }));
     const hint = radar ? "Tap to scan a 3×3 area" : fever > 0 ? "FEVER ×2" : "Hold to flag  ·  Clear 8+ at once for ×2";
     text(ctx, hint, DW / 2, TRAY_Y + 50 + 22, Math.min(15, 510 / hint.length), fever > 0 ? C.warn : C.muted, { weight: 700 });
-    fx.drawOverlay(ctx, DW, DH);
+    ctx.restore();
+    ctx.save();
+    ctx.scale(scale, scale);
+    fx.drawOverlay(ctx, w / scale, h / scale);
     ctx.restore();
   }
 
@@ -380,6 +393,7 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     fever = Math.max(0, fever - dt);
     time += dt;
     detector = Math.max(0, detector - dt);
+    if (state === "playing" && (quickT = Math.max(0, quickT - dt)) === 0) quick = 0;
     if (state === "playing" && mines.size) bonus = Math.max(0, bonus - dt);
     if (state === "lost") {
       while (blast < chain.length && time >= nextBlast) {
@@ -423,7 +437,9 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     else if (p >= 0) usePower(p);
     else if (cursor < 0) cursor = 0;
     else if (radar) reveal(cursor);
-    else if (open.has(cursor)) return;
+    else if (open.has(cursor)) {
+      if (e.code !== "KeyF") chord(cursor);
+    }
     else if (e.code === "KeyF" || flagMode) flag(cursor);
     else reveal(cursor);
   }
@@ -454,11 +470,11 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
       return;
     }
     const i = index(e);
-    if (i < 0 || (!radar && open.has(i))) return;
+    if (i < 0) return;
     canvas.setPointerCapture(e.pointerId);
     pressed = i;
     hold = time;
-    if (radar) return;
+    if (radar || open.has(i)) return;
     timer = window.setTimeout(() => {
       if (isPaused()) return;
       pressed = -1;
@@ -479,7 +495,8 @@ const start: StartGame = ({ canvas, ctx, w, h, theme, mode, difficulty, setScore
     const i = pressed;
     cancel();
     if (i < 0 || i !== index(e)) return;
-    if (!radar && (flagMode || e.button === 2)) flag(i);
+    if (!radar && open.has(i)) chord(i);
+    else if (!radar && (flagMode || e.button === 2)) flag(i);
     else reveal(i);
   }, { signal });
   window.addEventListener("keydown", key, { signal });

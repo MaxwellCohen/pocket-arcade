@@ -1,5 +1,6 @@
 import type { Difficulty, GameMeta, StartGame } from "../types";
 import { C, Combo, Fx, actionButton, backdrop, hit, hud, panel, powerOrb, powerRow, reducedMotion, text, type Rect } from "../kit";
+import { tilt } from "../tilt";
 
 export const meta: GameMeta = {
   modes: [
@@ -7,7 +8,7 @@ export const meta: GameMeta = {
     { id: "hunted", name: "Hunted", desc: "Bigger hunters, about twice your mass, stalk you from the start." },
     { id: "timed", name: "Timed", desc: "Biggest mass in 3 minutes. Getting eaten costs half your mass." },
   ],
-  howTo: ["Drag or use arrow keys to move. Eat smaller, flee bigger.", "Double-tap, Space or the button to dash."],
+  howTo: ["Drag, tilt your phone or use arrow keys to move. Eat smaller, flee bigger.", "Double-tap, Space or the button to dash.", "Hunt the crowned blob, gold on the map, for a feast."],
   keys: ["Arrow keys to move", "Space/double-click to dash"],
 };
 
@@ -103,6 +104,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   const clone = { ...mid };
   let immune = 0, nextBonus = cfg.bonus[0] * 0.55, bonusIndex = Math.floor(random(0, kinds.length));
   let danger = false;
+  // One smaller blob wears the crown; it sees the player coming from further away.
+  let royal: Orb | undefined, nextRoyal = 6;
   let dash = 0, cooldown = 0, aimX = 1, aimY = 0;
   const recharge = cfg.recharge;
   fx.banner("READY", C.ink);
@@ -135,14 +138,23 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   }
 
   const keys = new Set<string>();
-  let stick: (Point & { id: number; dx: number; dy: number }) | undefined;
+  // A stick steers by its offset from x,y: a free one starts where the finger
+  // lands, the corner pad's is fixed at the pad's centre. ox,oy is where the
+  // finger landed, to tell a tap from a drag.
+  let stick: (Point & { id: number; dx: number; dy: number; ox: number; oy: number; pad: boolean }) | undefined;
   let lastTap = -Infinity, downAt = 0;
+  // The corner pad: its knob shows the steering in use (tilt, keys or a drag),
+  // dragging it steers, and a tap on it makes the current tilt level.
+  const PAD = 46, REACH = 34, padX = 16 + PAD, padY = h - 16 - PAD;
+  let levelFlash = 0;
   function steer() {
     let x = Number(keys.has("ArrowRight")) - Number(keys.has("ArrowLeft"));
     let y = Number(keys.has("ArrowDown")) - Number(keys.has("ArrowUp"));
     if (!x && !y && stick) {
-      x = stick.dx / 34;
-      y = stick.dy / 34;
+      x = stick.dx / REACH;
+      y = stick.dy / REACH;
+    } else if (!x && !y) {
+      ({ x, y } = motion.read() ?? { x, y });
     }
     const d = Math.hypot(x, y);
     if (d > 0.08 && dash <= 0) {
@@ -164,10 +176,12 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     const x = e.offsetX, y = e.offsetY;
     if (dashRect && hit(dashRect, x, y)) { burst(); return; }
     if (stick) return;
-    stick = { id: e.pointerId, x, y, dx: 0, dy: 0 };
+    const pad = Math.hypot(x - padX, y - padY) <= PAD + 8;
+    stick = pad ? { id: e.pointerId, x: padX, y: padY, dx: x - padX, dy: y - padY, ox: x, oy: y, pad }
+      : { id: e.pointerId, x, y, dx: 0, dy: 0, ox: x, oy: y, pad };
     canvas.setPointerCapture(e.pointerId);
     downAt = performance.now();
-    if (downAt - lastTap < 310) {
+    if (!pad && downAt - lastTap < 310) {
       const dx = x - w / 2 - (me.x - camera.x) * zoom;
       const dy = y - h / 2 - (me.y - camera.y) * zoom;
       const d = Math.hypot(dx, dy);
@@ -183,8 +197,12 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
   }
   function up(e: PointerEvent) {
     if (stick?.id !== e.pointerId) return;
-    if (e.type === "pointerup" && performance.now() - downAt < 230 && Math.hypot(stick.dx, stick.dy) < 14)
-      lastTap = performance.now();
+    const tap = e.type === "pointerup" && performance.now() - downAt < 230 &&
+      Math.hypot(stick.x + stick.dx - stick.ox, stick.y + stick.dy - stick.oy) < 14;
+    if (tap && stick.pad) {
+      motion.recenter();
+      levelFlash = 1;
+    } else if (tap) lastTap = performance.now();
     stick = undefined;
   }
   function keydown(e: KeyboardEvent) {
@@ -199,9 +217,11 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     keys.clear();
     stick = undefined;
     lastTap = -Infinity;
+    motion.recenter();
   }
   const controls = new AbortController();
   const opts = { signal: controls.signal };
+  const motion = tilt(controls.signal);
   canvas.addEventListener("pointerdown", down, opts);
   canvas.addEventListener("pointermove", move, opts);
   canvas.addEventListener("pointerup", up, opts);
@@ -276,7 +296,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     for (const other of blobs) {
       if (other === b) continue;
       const sep = Math.sqrt(dist2(b, other)) - b.r - other.r;
-      if (bigger(other, b) && sep < 135 && sep < threat) {
+      if (bigger(other, b) && sep < (b === royal && other === me ? 230 : 135) && sep < threat) {
         danger = other;
         threat = sep;
       } else if (bigger(b, other)) {
@@ -345,7 +365,16 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
       }
       return;
     }
-    const amount = Math.ceil(food.mass * (eater === me ? 0.7 : 0.38));
+    let amount = Math.ceil(food.mass * (eater === me ? 0.7 : 0.38));
+    if (food === royal) {
+      royal = undefined;
+      nextRoyal = 9;
+      if (eater === me) {
+        amount += 15 + Math.ceil(me.mass * 0.15);
+        fx.banner("ROYAL FEAST!", C.gold);
+        fx.burst(food.x, food.y, C.gold, 34, 260);
+      }
+    }
     spray(food, food.color, 16);
     if (eater === me) {
       wave(food, food.color, food.r, true);
@@ -456,6 +485,20 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
           if (small === a) break;
         }
       }
+    }
+    if (royal && !bigger(me, royal)) {
+      royal = undefined;
+      nextRoyal = 4;
+    }
+    if (!royal && (nextRoyal -= dt) <= 0) {
+      let best = Infinity;
+      for (const b of blobs) {
+        // Near, but not already in the player's mouth.
+        const d = Math.sqrt(dist2(b, me)) - me.r;
+        if (b !== me && bigger(me, b) && d > 160 && d - b.mass * 4 < best) { best = d - b.mass * 4; royal = b; }
+      }
+      nextRoyal = 3;
+      if (royal) wave(royal, C.gold, royal.r + 70);
     }
     if (time >= nextWave) {
       nextWave = time + 1;
@@ -623,6 +666,29 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     }
     c.restore();
   }
+  function crown(b: Orb) {
+    const s = Math.max(9, b.r * 0.55);
+    c.save();
+    c.translate(b.x, b.y - b.r * (1 + b.pulse * 0.09) - s * 0.1 + Math.sin(time * 5) * 1.5);
+    halo(0, -s * 0.3, s * 2.4, "#ffd84d66");
+    c.beginPath();
+    c.moveTo(-s, 0);
+    c.lineTo(-s * 1.1, -s * 0.95);
+    c.lineTo(-s * 0.5, -s * 0.45);
+    c.lineTo(0, -s * 1.2);
+    c.lineTo(s * 0.5, -s * 0.45);
+    c.lineTo(s * 1.1, -s * 0.95);
+    c.lineTo(s, 0);
+    c.closePath();
+    c.fillStyle = C.gold;
+    c.fill();
+    c.lineWidth = s * 0.12;
+    c.lineJoin = "round";
+    c.strokeStyle = "#8a5a00";
+    c.stroke();
+    disc(0, -s * 0.3, s * 0.17, "#ff4d6d");
+    c.restore();
+  }
   function aura() {
     c.save();
     c.globalCompositeOperation = "lighter";
@@ -681,6 +747,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
       for (const b of blobs) {
         if (b === me || !visible(b, b.r * 2)) continue;
         body(b, b.x, b.y, b.r * (1 + b.pulse * 0.09));
+        if (b === royal) crown(b);
         if (b.r * zoom >= 15) text(c, b.name, b.x, b.y, clamp(b.r * 0.47, 10 / zoom, 22), "#10102e");
       }
       if (!death || ended) {
@@ -737,20 +804,43 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
     for (const b of blobs) {
       if (b !== me) disc(mx + b.x * ratio, my + b.y * ratio, 1.5, bigger(b, me) ? red : bigger(me, b) ? green : violet);
     }
+    if (royal) disc(mx + royal.x * ratio, my + royal.y * ratio, 3 + Math.sin(time * 6) * 0.7, C.gold);
     disc(mx + me.x * ratio, my + me.y * ratio, 4, skin === 1 ? "#d7e6f6" : skin === 2 ? "#ffd56a" : cyan);
     disc(mx + me.x * ratio, my + me.y * ratio, 2.2, "#fff");
     c.globalAlpha = 1;
-    const can = cooldown <= 0;
+    const can = cooldown <= 0, bx = w - 16 - 28, by = my - 6 - 14 - 28;
     c.globalAlpha = can ? 1 : 0.5;
-    dashRect = actionButton(c, 16 + 28, h - 16 - 28, 28, "»", theme.a);
+    dashRect = actionButton(c, bx, by, 28, "»", theme.a);
     c.globalAlpha = 1;
-    if (!can) ring(44, h - 44, 28, theme.b, 3, 1 - Math.max(0, cooldown) / recharge);
-    if (stick) {
+    if (!can) ring(bx, by, 28, theme.b, 3, 1 - Math.max(0, cooldown) / recharge);
+    drawPad(sx, sy);
+    if (stick && !stick.pad) {
       const size = Math.max(1, Math.hypot(stick.dx, stick.dy) / 35);
       disc(stick.x, stick.y, 42, "#bbdfff13");
       ring(stick.x, stick.y, 42, "#bdffff65", 1.5);
       disc(stick.x + stick.dx / size, stick.y + stick.dy / size, 16, "#daffff93");
     }
+  }
+  function drawPad(sx: number, sy: number) {
+    const tilting = !keys.size && !stick && motion.read() !== undefined;
+    const kx = padX + me.dx * REACH, ky = padY + me.dy * REACH, accent = tilting ? theme.b : theme.a;
+    c.globalAlpha = Math.hypot(sx - padX, sy - padY) < PAD + 40 ? 0.3 : 1;
+    disc(padX, padY, PAD, C.panel + "d9");
+    ring(padX, padY, PAD, accent + (stick?.pad ? "ff" : "99"), 2);
+    ring(padX, padY, REACH, "#ffffff1f", 1);
+    if (levelFlash > 0) ring(padX, padY, PAD + 6 * (1 - levelFlash), accent, 3 * levelFlash);
+    c.strokeStyle = accent + "aa";
+    c.lineWidth = 4;
+    c.lineCap = "round";
+    c.beginPath();
+    c.moveTo(padX, padY);
+    c.lineTo(kx, ky);
+    c.stroke();
+    c.lineCap = "butt";
+    disc(kx, ky, 14, accent);
+    disc(kx, ky, 6, "#ffffffcc");
+    if (tilting) text(c, time < 8 ? "TILT · tap pad to level" : "TILT", padX + PAD + 10, padY + PAD - 6, 10, accent, { align: "left" });
+    c.globalAlpha = 1;
   }
   let frame = 0, last = performance.now();
   function tick(now: number) {
@@ -776,6 +866,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode: modeId, difficult
       }
     } else if (ready <= 0 && dt) update(dt);
     for (const t of trail) t.life -= dt;
+    levelFlash = Math.max(0, levelFlash - real * 2.5);
     for (const s of waves) if (s.t < 1) s.t += dt * 3.5;
     fx.danger = danger && !reducedMotion() ? 1 : 0;
     backdrop(c, w, h, time, theme, { level: Math.floor(me.mass / 90), pulse: combo.fever > 0 ? 1 : 0 });

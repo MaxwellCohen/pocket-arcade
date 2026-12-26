@@ -1,4 +1,4 @@
-import { C, Combo, Fx, backdrop, hud, powerOrb, powerRow, reducedMotion, text } from "../kit";
+import { C, Combo, Fx, backdrop, hud, powerOrb, powerRow, reducedMotion, ship, text } from "../kit";
 import type { ActivePower } from "../kit";
 import type { GameMeta, StartGame } from "../types";
 
@@ -8,7 +8,7 @@ export const meta: GameMeta = {
     { id: "onehit", name: "One Hit", desc: "No shields, one life, double score." },
     { id: "stars", name: "Star Hunt", desc: "Grab as many stars as you can in the time limit." },
   ],
-  howTo: ["Drag to steer your ship.", "Skim close to rocks for bonus points.", "Grab orbs for power-ups."],
+  howTo: ["Drag to steer your ship. Grab orbs for power-ups.", "Skim close to rocks for bonus points.", "Fly through all 4 rings of a course for a jackpot."],
   keys: ["Arrow keys to fly", "Drag mouse to steer"],
 };
 
@@ -57,21 +57,14 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let timeLeft = cfg.time;
   let starsGot = 0;
 
-  function gradient(y: number, height: number, a: string, b: string) {
-    const fill = c.createLinearGradient(0, y, 0, y + height);
-    fill.addColorStop(0, a);
-    fill.addColorStop(1, b);
-    return fill;
-  }
-
-  function disc(x: number, y: number, r: number, color: string | CanvasGradient) {
+  function disc(x: number, y: number, r: number, color: string) {
     c.fillStyle = color;
     c.beginPath();
     c.arc(x, y, r, 0, Math.PI * 2);
     c.fill();
   }
 
-  function box(x: number, y: number, width: number, height: number, r: number, fill: string | CanvasGradient) {
+  function box(x: number, y: number, width: number, height: number, r: number, fill: string) {
     c.fillStyle = fill;
     c.beginPath();
     c.roundRect(x, y, width, height, r);
@@ -121,7 +114,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   let x = 180;
   const keys = new Set<string>();
-  let drag: PointerEvent | undefined;
+  let drag: { x: number; y: number } | undefined;
 
   function pointer(e: PointerEvent) {
     e.preventDefault();
@@ -132,13 +125,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (!e.isPrimary) return;
     if (e.type === "pointerdown") {
       canvas.setPointerCapture(e.pointerId);
-      drag = e;
+      drag = { x: e.offsetX, y: e.offsetY };
     }
     if (drag && e.type !== "pointercancel") {
-      targetX += (e.clientX - drag.clientX) / scale;
-      targetY += (e.clientY - drag.clientY) / scale;
+      targetX += (e.offsetX - drag.x) / scale;
+      targetY += (e.offsetY - drag.y) / scale;
       clamp();
-      drag = e;
+      drag = { x: e.offsetX, y: e.offsetY };
     }
     if (e.type === "pointerup" || e.type === "pointercancel") drag = undefined;
   }
@@ -146,7 +139,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   function key(e: KeyboardEvent) {
     if (isPaused() && e.type === "keydown") return;
     if (!e.code.startsWith("Arrow") && e.code !== "Space") return;
-    e.preventDefault();
+    if (!isPaused()) e.preventDefault();
     if (e.type === "keydown") keys.add(e.code);
     else keys.delete(e.code);
   }
@@ -164,7 +157,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const slow = power("Slow", "Ⅱ", "#cc94ff", 5);
   const laser = power("Laser", "↯", "#ff638a", 6);
   const mini = power("Mini-ship", "▾", "#adff81", 6);
-  const phase = power("Phase", "◌", "#839fff", 3);
+  const phase = power("Phase", "◎", "#839fff", 3);
   const nova = power("Nova Bomb", "✹", "#ff974a");
   const twice = power("Score ×2", "×2", "#ff84e0", 8);
   const star = power("Star", "★", "#ffe070");
@@ -182,15 +175,16 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const stars = Array.from({ length: 95 }, () => ({ x: Math.random(), y: Math.random(), z: Math.random() }));
   const rocks: { x: number; y: number; vx: number; vy: number; r: number; angle: number; spin: number; near: boolean; passed: boolean }[] = [];
   const fragments: { x: number; y: number; vx: number; r: number; life: number }[] = [];
+  const craters = [[-0.28, -0.26, 0.28], [0.4, 0.22, 0.2], [-0.3, 0.46, 0.13]];
+  // Ring courses: four gates on a winding path. `hits` counts the gates made in this course.
+  const RINGS = 4;
+  const rings: { x: number; y: number; n: number; state: number }[] = [];
+  let nextRings = 7, hits = 0;
   const pickups: { x: number; y: number; kind: number }[] = [];
-  const stone = gradient(-1, 2, "#fad7b8", "#875476");
-  const shipFill = skin === 1 ? gradient(-19, 33, "#f7fbff", "#9aafc4") : skin === 2 ? gradient(-19, 33, "#fff1c0", "#d4921a") : gradient(-19, 33, "#ffffff", "#32deff");
-  const shape = new Path2D();
-  for (let i = 0; i < 12; i++) {
-    const radius = i % 2 ? 1.06 : 0.91;
-    shape.lineTo(radius * Math.cos(i * Math.PI / 6), radius * Math.sin(i * Math.PI / 6));
-  }
-  shape.closePath();
+  const stone = c.createRadialGradient(-0.35, -0.45, 0.05, 0, 0, 1.1);
+  stone.addColorStop(0, "#e2dcff");
+  stone.addColorStop(0.45, "#9186cf");
+  stone.addColorStop(1, "#40376f");
 
   function clamp() {
     targetX = Math.max(16, Math.min(344, targetX));
@@ -278,6 +272,16 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       pickups.push({ x: 25 + random() * 310, y: -15, kind });
       pickup += (hunt ? 0.95 : 2.35) * (special || !hunt ? cfg.pickup : 1);
     }
+    if (!rings.length && (nextRings -= world) <= 0) {
+      let px = 70 + random() * 220;
+      hits = 0;
+      for (let n = 0; n < RINGS; n++) {
+        rings.push({ x: px, y: -30 - n * 105, n, state: 0 });
+        const step = (45 + random() * 45) * (random() < 0.5 ? -1 : 1);
+        px += px + step < 40 || px + step > 320 ? -step : step;
+      }
+      nextRings = 9 + random() * 5;
+    }
     const steps = Math.max(1, Math.ceil(dt * 120));
     for (let step = 0; step < steps; step++) {
       const f = world / steps;
@@ -286,6 +290,24 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       const ease = Math.min(1 - Math.exp(-28 * dt / steps), dt * 1190 / (steps * Math.max(1, Math.hypot(dx, dy))));
       x += dx * ease;
       y += dy * ease;
+      for (let i = rings.length - 1; i >= 0; i--) {
+        const p = rings[i];
+        p.y += f * 148;
+        if (!p.state && p.y >= y) {
+          p.state = Math.abs(p.x - x) < 30 && p.y < y + 60 ? 1 : 2;
+          if (p.state === 1) {
+            hits++;
+            fx.ring(p.x, p.y, C.info, 48);
+            bonus(x, y - 24, 10, hits + "/" + RINGS, C.info);
+            if (hits === RINGS) {
+              award(x, y - 60, 120, C.gold, "PERFECT COURSE!");
+              fx.burst(x, y, C.gold, 34, 230);
+              impact(6, C.gold);
+            }
+          }
+        }
+        if (p.y > 625) rings.splice(i, 1);
+      }
       for (let i = pickups.length - 1; i >= 0; i--) {
         const p = pickups[i];
         p.y += f * 148;
@@ -344,21 +366,46 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   function asteroid(px: number, py: number, radius: number, angle: number) {
     c.save();
     c.translate(px, py);
-    c.rotate(angle);
     c.scale(radius, radius);
+    c.rotate(angle);
+    c.beginPath();
+    for (let i = 0; i < 12; i++) {
+      const reach = i % 2 ? 1.06 : 0.91;
+      c.lineTo(reach * Math.cos(i * Math.PI / 6), reach * Math.sin(i * Math.PI / 6));
+    }
+    c.closePath();
+    // The outline turns with the rock; the light stays where it is.
+    c.rotate(-angle);
     c.fillStyle = stone;
-    c.fill(shape);
-    c.strokeStyle = "#ffd29d";
-    c.lineWidth = 0.065;
-    c.stroke(shape);
-    disc(-0.25, -0.24, 0.32, "#ffdfb8");
-    disc(-0.25, -0.31, 0.3, "#955f74");
-    disc(0.37, 0.23, 0.22, "#764a69");
-    disc(-0.34, 0.46, 0.13, "#794b68");
+    c.fill();
+    c.strokeStyle = "#c4bbff";
+    c.lineWidth = 0.05;
+    c.lineJoin = "round";
+    c.stroke();
+    c.rotate(angle);
+    for (const [px, py, r] of craters) {
+      disc(px, py, r, "#c4bbff66");
+      disc(px, py - 0.04, r * 0.92, "#5a4f96");
+    }
+    c.restore();
+  }
+
+  function gate(p: typeof rings[number]) {
+    c.save();
+    c.globalAlpha = p.state === 2 ? 0.25 : 1;
+    const color = p.state === 1 ? C.gold : hits < p.n && !p.state && rings.some(r => r.state === 2) ? C.muted : C.info;
+    for (const [grow, wide, tint] of [[3, 9, color + "40"], [0, 5, color], [-1, 1.5, "#ffffffb0"]] as const) {
+      c.beginPath();
+      c.ellipse(p.x, p.y, 32 + grow, 13 + grow, 0, 0, Math.PI * 2);
+      c.lineWidth = wide;
+      c.strokeStyle = tint;
+      c.stroke();
+    }
     c.restore();
   }
 
   function draw() {
+    for (const p of rings) gate(p);
     for (const f of fragments) asteroid(f.x, f.y, f.r * f.life * 2, f.vx * f.life * 0.1);
     for (const a of rocks) asteroid(a.x, a.y, a.r, a.angle);
     for (const p of pickups) {
@@ -405,28 +452,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       if (mini.left) c.scale(0.58, 0.58);
       if (laser.left) disc(0, -17, 5, laser.color);
       if (twice.left) text(c, "×2", 22, -8, 12, twice.color);
-      const flame = 26 + 6 * Math.sin(time * 36);
-      const jet = skin === 1 ? "#cfe4ff" : skin === 2 ? "#ffd98a" : "#3b84ff";
-      const core = skin === 1 ? "#f4f8ff" : skin === 2 ? "#fff6d0" : "#bfffff";
-      const canopy = phase.left ? phase.color : mini.left ? mini.color : skin === 1 ? "#4a627c" : skin === 2 ? "#7a5010" : "#164a88";
-      const fin = skin === 1 ? "#9eb4cc" : skin === 2 ? "#a86e14" : "#ff688d";
-      box(-4, 8, 8, flame, 4, jet);
-      box(-2, 8, 4, flame * 0.7, 2, core);
-      c.fillStyle = shipFill;
-      c.beginPath();
-      c.moveTo(0, -20);
-      c.lineTo(16, 13);
-      c.lineTo(0, 8);
-      c.lineTo(-16, 13);
-      c.fill();
-      if (skin) {
-        c.globalAlpha = 0.5;
-        box(-6, -16, 4, 14, 2, "#fff");
-        c.globalAlpha = 1;
-      }
-      box(-3, -9, 6, 15, 3, canopy);
-      box(-13, 5, 4, 10, 2, fin);
-      box(9, 5, 4, 10, 2, fin);
+      ship(c, skin, 20 + 6 * Math.sin(time * 36), phase.left ? phase.color : mini.left ? mini.color : undefined);
       if (skin === 2) {
         const mark = time * 8 | 0;
         if (mark !== spark) { spark = mark; fx.burst(x, y + 16, "#fff6c8", 3, 42); }

@@ -50,6 +50,7 @@ export const games: GameInfo[] = [
   { slug: "gulp", name: "Glutton Glow", emoji: "🟣", blurb: "Absorb smaller energy blobs, flee bigger ones.", colors: ["#c471f5", "#12c2e9"], category: "action", isNew: true, unlock: [300, 900], gesture: "drag", tip: "Drag to eat smaller blobs", aspect: 1.2 },
   { slug: "strike", name: "Starblaze Squadron", emoji: "🚀", blurb: "Fly up through enemy squadrons and bosses.", colors: ["#ff512f", "#6a5cff"], category: "action", isNew: true, unlock: [30000, 150000], gesture: "drag", tip: "Drag to fly" },
   { slug: "bloom", name: "Bloom Plots", emoji: "🌸", blurb: "One flower per garden plot. No two may touch.", colors: ["#ffb88c", "#de6fa1"], category: "puzzle", isNew: true, unlock: [900, 2200], gesture: "tap", tip: "Double-tap to plant" },
+  { slug: "vegland", name: "Vegland", emoji: "🥕", blurb: "Draw veggie cards and race to the Harvest Castle.", colors: ["#7be36a", "#ff9d2e"], category: "quick", isNew: true, unlock: [800, 1100], gesture: "tap", tip: "Tap a card to play it" },
 ];
 
 const modules = import.meta.glob<{ default: StartGame; meta?: GameMeta }>("./g/*.ts");
@@ -57,7 +58,7 @@ const modules = import.meta.glob<{ default: StartGame; meta?: GameMeta }>("./g/*
 const fallbackMeta: GameMeta = { modes: [{ id: "classic", name: "Classic", desc: "" }], howTo: [] };
 
 /** Gameplay screenshots hosted on UploadThing (src/images.json), captured from the real games. */
-const thumbs = new Set(["bloom", "bop", "bricks", "catch", "flap", "gobble", "gulp", "hop", "invaders", "jewels", "lights", "memory", "merge", "mines", "paddle", "pop", "rocks", "runner", "simon", "slide", "stack", "strike", "tictac"]);
+const thumbs = new Set(["bloom", "bop", "bricks", "catch", "flap", "gobble", "gulp", "hop", "invaders", "jewels", "lights", "memory", "merge", "mines", "paddle", "pop", "rocks", "runner", "simon", "slide", "stack", "strike", "tictac", "vegland"]);
 
 export function thumbUrl(slug: string) {
   return thumbs.has(slug) ? img(`/thumbs/${slug}.jpg`) : null;

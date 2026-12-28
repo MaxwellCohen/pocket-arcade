@@ -27,7 +27,7 @@ export interface GameInfo {
 }
 
 export const games: GameInfo[] = [
-  { slug: "jewels", name: "Gemquake", emoji: "💎", blurb: "Swap gems to match 3 or more.", colors: ["#ff4fd8", "#7b5cff"], category: "puzzle", unlock: [6000, 20000], gesture: "drag", tip: "Drag to swap adjacent gems" },
+  { slug: "jewels", name: "Gemquake", emoji: "💎", blurb: "Match gems, meet the goals, quake into a new board.", colors: ["#ff4fd8", "#7b5cff"], category: "puzzle", unlock: [6000, 20000], gesture: "drag", tip: "Drag to swap adjacent gems" },
   { slug: "invaders", name: "Saucer Siege", emoji: "👾", blurb: "Blast the descending alien fleet.", colors: ["#39ff88", "#00b3ff"], category: "action", unlock: [4000, 15000], gesture: "drag", tip: "Drag to steer your ship" },
   { slug: "gobble", name: "Noodle Noms", emoji: "🐛", blurb: "Eat food, grow longer, don't bite yourself.", colors: ["#b6ff3b", "#21c97a"], category: "action", unlock: [600, 2000], gesture: "swipe", tip: "Swipe to turn" },
   { slug: "rocks", name: "Meteor Mambo", emoji: "☄️", blurb: "Steer through the asteroid field.", colors: ["#ff9a3c", "#ff3c6e"], category: "action", unlock: [400, 1300], gesture: "drag", tip: "Drag to dodge rocks" },

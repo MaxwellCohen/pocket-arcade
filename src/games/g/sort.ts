@@ -173,7 +173,7 @@ const COLORS = [
 /** Marks tell the colors apart without color. Dark marbles carry light ones. */
 const LIGHT_MARKS = new Set([0, 1, 3, 4, 9]);
 
-function drawMark(ctx: CanvasRenderingContext2D, color: number, x: number, y: number, r: number) {
+function drawMark(ctx: CanvasRenderingContext2D, color: number, x: number, y: number, r: number, ink = shade(COLORS[color], LIGHT_MARKS.has(color) ? 0.72 : -0.55)) {
   const dot = (dx: number, dy: number, size: number) => {
     ctx.moveTo(x + (dx + size) * r, y + dy * r);
     ctx.arc(x + dx * r, y + dy * r, size * r, 0, TAU);
@@ -184,7 +184,7 @@ function drawMark(ctx: CanvasRenderingContext2D, color: number, x: number, y: nu
       else ctx.moveTo(x + points[0] * r, y + points[1] * r);
     }
   };
-  ctx.fillStyle = ctx.strokeStyle = shade(COLORS[color], LIGHT_MARKS.has(color) ? 0.72 : -0.55);
+  ctx.fillStyle = ctx.strokeStyle = ink;
   ctx.lineWidth = r * 0.28;
   ctx.lineCap = ctx.lineJoin = "round";
   ctx.beginPath();
@@ -235,7 +235,8 @@ function drawKey(ctx: CanvasRenderingContext2D, x: number, y: number, r: number)
   ctx.restore();
 }
 
-function drawLock(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
+/** The marble's mark takes the place of the keyhole. */
+function drawLock(ctx: CanvasRenderingContext2D, color: number, x: number, y: number, r: number) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(r, r);
@@ -264,12 +265,8 @@ function drawLock(ctx: CanvasRenderingContext2D, x: number, y: number, r: number
   ctx.lineWidth = 0.08;
   ctx.strokeStyle = "#7a4a00";
   ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(0, 0.12, 0.1, 0, TAU);
-  ctx.rect(-0.045, 0.12, 0.09, 0.24);
-  ctx.fillStyle = "#4a2b00";
-  ctx.fill();
   ctx.restore();
+  drawMark(ctx, color, x, y + r * 0.19, r * 0.3, "#2b1700");
 }
 
 const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, daily, random, setScore, gameOver, isPaused, haptic, skin }) => {
@@ -525,9 +522,12 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, daily, r
         const paint = () => {
           if (i >= lifted) glow(ctx, at.x, y, size * 0.85, COLORS[m & COLOR], 0.5);
           ball(ctx, at.x, y, size * 0.47, COLORS[m & COLOR]);
-          if (!(m & (KEY | LOCK))) drawMark(ctx, m & COLOR, at.x, y, size * 0.2);
-          if (m & KEY) drawKey(ctx, at.x, y, size * 0.4 * (1 + 0.06 * Math.sin(time * 4 + i)));
-          if (m & LOCK) drawLock(ctx, at.x, y, size * 0.5);
+          const color = m & COLOR;
+          if (m & LOCK) drawLock(ctx, color, at.x, y, size * 0.5);
+          else if (m & KEY) {
+            drawMark(ctx, color, at.x - size * 0.2, y + size * 0.2, size * 0.13);
+            drawKey(ctx, at.x + size * 0.06, y - size * 0.06, size * 0.36 * (1 + 0.06 * Math.sin(time * 4 + i)));
+          } else drawMark(ctx, color, at.x, y, size * 0.2);
         };
         if (s.trip && s.trip.t < 1) flying.push(paint);
         else paint();
@@ -542,7 +542,10 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, daily, r
   }
 
   function tip() {
-    if (stuck) return "No moves left. Undo, add a tube or restart";
+    if (stuck) {
+      const ways = [undos && past.length ? "undo" : "", extras ? "add a tube" : "", "restart the level"].filter(Boolean);
+      return `No moves left: ${ways.join(" or ")}`;
+    }
     if (held) return "Chained until a key opens its lock";
     if (picked >= 0) return "Tap an empty tube or a matching top";
     if (shape.locks && tubes.some((tube) => tube.some((m) => m & LOCK))) return "Move a key, or finish its tube, to open a lock";
@@ -566,7 +569,9 @@ const start: StartGame = ({ ctx, canvas, w, h, theme, mode, difficulty, daily, r
     for (const l of due) l.run();
     if (cleared > 0 && (cleared -= dt) <= 0) {
       if (daily && level === DAILY.length) {
+        // This frame is the last: the results cover the board.
         over = true;
+        cancelAnimationFrame(frame);
         gameOver("All levels clear!");
       } else {
         level++;

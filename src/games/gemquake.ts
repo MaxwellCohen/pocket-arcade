@@ -43,10 +43,10 @@ type Pick = (n: number) => number;
 export const LAYOUTS: readonly Layout[] = [
   { name: "Cut Gem", moves: 14, collect: [26, 26], rows: ["..####..", ".######.", "########", "########", "########", "########", ".######.", "..####.."] },
   { name: "Cross", moves: 14, collect: [20], rows: ["..####..", "..####..", "##iiii##", "##iiii##", "##iiii##", "##iiii##", "..####..", "..####.."] },
-  { name: "Heart", moves: 17, collect: [26], rows: [".##..##.", "########", "########", "########", "########", ".xxxxxx.", "..xxxx..", "...xx..."] },
-  { name: "Hourglass", moves: 18, collect: [26], rows: ["#w####w#", "########", ".######.", "..####..", "..####..", ".######.", "########", "########"] },
+  { name: "Heart", moves: 20, collect: [26], rows: [".##..##.", "########", "########", "########", "########", ".xxxxxx.", "..xxxx..", "...xx..."] },
+  { name: "Hourglass", moves: 21, collect: [20], rows: ["#w####w#", "########", ".######.", "..####..", "..####..", ".######.", "########", "########"] },
   { name: "Ring", moves: 16, collect: [24], rows: [".######.", "########", "##iiii##", "##i..i##", "##i..i##", "##iiii##", "########", ".######."] },
-  { name: "Bridge", moves: 24, collect: [30], rows: ["###..###", "###..###", "########", "##cxxc##", "##cxxc##", "########", "###..###", "###..###"] },
+  { name: "Bridge", moves: 27, collect: [30], rows: ["###..###", "###..###", "########", "##cxxc##", "##cxxc##", "########", "###..###", "###..###"] },
   { name: "Stairs", moves: 20, collect: [24], rows: ["w#w#....", "#####...", "######..", "###xxx##", "##xxx###", "..######", "...#####", "....####"] },
   { name: "Islands", moves: 20, collect: [], rows: ["####.###", "#ii#.#i#", "#ii#.#i#", "####.###", "###.####", "#i#.#ii#", "#i#.#ii#", "###.####"] },
   { name: "Vault", moves: 20, collect: [24], rows: ["##.##.##", "########", "##x##x##", "##xiix##", "##xiix##", "##x##x##", "########", "##.##.##"] },
@@ -144,6 +144,9 @@ function paint(f: Field, i: number, colors: number, pick: Pick) {
   return free[pick(free.length)];
 }
 
+/** The most that later laps add to a collect goal. */
+const EXTRA = 16;
+
 const layoutOf = (level: number) => LAYOUTS[(level - 1) % LAYOUTS.length];
 export const levelName = (level: number) => layoutOf(level).name;
 export const levelMoves = (level: number) => layoutOf(level).moves;
@@ -178,7 +181,7 @@ export function deal(level: number, colors: number, pick: Pick): Field & { colle
   }
   if (!findMove(f)) shuffle(f, colors, pick);
   const first = pick(colors);
-  const collect = layoutOf(level).collect.map((left, k) => ({ color: (first + k) % colors, left: left + 4 * Math.min(4, lap) }));
+  const collect = layoutOf(level).collect.map((left, k) => ({ color: (first + k) % colors, left: left + Math.min(EXTRA, 4 * lap) }));
   return { ...f, collect };
 }
 
@@ -288,29 +291,37 @@ export interface Save {
 const list = (value: unknown, length: number, test: (v: never) => boolean) =>
   Array.isArray(value) && value.length === length && (value as never[]).every(test);
 const POWERS: readonly unknown[] = ["row", "column", "bomb", "prism", "lightning", "seeker", "time"];
-const count = (v: number) => Number.isInteger(v) && v >= 0;
+/** No real run comes near this. Past 2^53 a counter could no longer grow by 1. */
+const MOST = 1e9;
+const count = (v: number) => Number.isInteger(v) && v >= 0 && v <= MOST;
 
 /** A field that a run on this level could have left behind. */
-function sound(f: Field, level: number) {
+function sound(f: Field, level: number, colors: number) {
   const { open, crates, ice } = shapeOf(level);
   return list(f.open, CELLS, () => true) && f.open.every((on, i) => on === open[i]) &&
     list(f.ice, CELLS, count) && f.ice.every((n, i) => n <= ice[i]) &&
     list(f.crates, CELLS, count) && f.crates.every((n, i) => n <= crates[i]) &&
     list(f.gems, CELLS, () => true) && f.gems.every((gem, i) => open[i] && !f.crates[i]
-      ? !!gem && count(gem.color - CROWN) && gem.color < 7 && (gem.color !== PRISM || gem.power === "prism") &&
+      ? !!gem && count(gem.color - CROWN) && gem.color < colors && (gem.color !== PRISM || gem.power === "prism") &&
         (gem.power === undefined || POWERS.includes(gem.power))
       : !gem);
 }
 
-/** Reads a save back. A damaged run is dropped; its level and boosters stay. */
-export function parseSave(json: string | null): Save | undefined {
+/**
+ * Reads a save back. A damaged run is dropped; its level and boosters stay.
+ * `palette` tells how many colors a level has: a goal in any other color could never be met.
+ */
+export function parseSave(json: string | null, palette: (level: number) => number): Save | undefined {
   try {
     const save = JSON.parse(json ?? "null") as Save | null;
     if (!save || !count(save.level) || !save.level || !list(save.boosters, 4, count)) return;
     const { level, boosters, run } = save;
+    const colors = palette(level);
+    const asked = layoutOf(level).collect;
     const intact = run && [run.score, run.streak, run.moves, run.movesLeft, run.cascade].every(count) &&
-      [run.timeLeft, run.fever].every((v) => Number.isFinite(v) && v >= 0) && sound(run.field, level) &&
-      list(run.collect, layoutOf(level).collect.length, (c: Collect) => count(c.color) && c.color < 7 && count(c.left));
+      [run.timeLeft, run.fever].every((v) => Number.isFinite(v) && v >= 0 && v <= MOST) && sound(run.field, level, colors) &&
+      list(run.collect, asked.length, (c: Collect) => count(c.color) && c.color < colors && count(c.left)) &&
+      run.collect.every((c, i) => c.left <= asked[i] + EXTRA);
     // JSON writes an empty cell as null.
     return intact
       ? { level, boosters, run: { ...run, field: { ...run.field, gems: run.field.gems.map((gem) => gem ?? undefined) } } }

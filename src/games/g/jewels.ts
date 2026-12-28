@@ -1,4 +1,4 @@
-import { C, Combo, Fx, TAU, accent, backdrop, bar, block, font, hit as inRect, hud, panel, rrect, text, tray, well } from "../kit";
+import { C, Combo, Fx, TAU, accent, backdrop, bar, block, font, hit as inRect, hud, panel, reducedMotion, rrect, text, tray, well } from "../kit";
 import type { Rect, TrayButton } from "../kit";
 import {
   CELLS, CROWN, LAYOUTS, N, PRISM, around, chores, deal, findMove, hasMatch, isSpecial, landed, levelMoves, levelName, loose,
@@ -64,8 +64,8 @@ const SHUFFLE = 3;
 const LESSONS: Record<number, string> = {
   2: "Match gems on the ice to break it",
   3: "Match beside a crate to break it",
-  4: "Clear the gems under a crown to bring it down",
-  6: "Match a chained gem where it is to free it",
+  4: "Clear below a crown to bring it down",
+  6: "Match a chained gem in place to free it",
 };
 /** Seconds a seeker flies. */
 const FLIGHT = 0.38;
@@ -163,6 +163,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const timed = mode === "classic";
   const counted = mode === "moves";
   const saveKey = `arcade:save:jewels:${mode}:${difficulty}`;
+  /** Reduced motion: nothing spins, and the next board appears without the tiles shrinking away. */
+  const calm = reducedMotion();
   const fx = new Fx();
   const fever = new Combo(1e9, 3, 5);
   const controls = new AbortController();
@@ -211,14 +213,16 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   } else {
     left = (w - size * scale) / 2;
     const room = h - 66 - TOP - GOALS_H - size * scale;
-    top = TOP + GOALS_H + room / 2;
+    // On a short screen the slack goes under the board, where it holds one line of tips.
+    const snug = room >= 24 && room < 56;
+    top = TOP + GOALS_H + (snug ? (room - 24) / 2 : room / 2);
     trW = Math.min(w, 400);
     trX = (w - trW) / 2;
     trY = h - 58;
     goalX = w / 2;
-    goalY = TOP + GOALS_H / 2 + Math.max(0, room / 2 - 10) / 2;
-    // Tips get their own line where there is room, and cover the goals where there is not.
-    noteY = room >= 56 ? top + size * scale + room / 4 + 4 : goalY;
+    goalY = TOP + GOALS_H / 2 + (snug ? 0 : Math.max(0, room / 2 - 10) / 2);
+    // Without any slack, tips have to cover the goals.
+    noteY = room >= 56 ? top + size * scale + room / 4 + 4 : snug ? top + size * scale + 17 : goalY;
     noteW = w - 24;
   }
   let trayRects: Rect[] = [];
@@ -241,7 +245,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let finishMsg = "";
   /** Rounds of fireworks since the goals were met; 0 while playing. */
   let finale = 0;
-  /** A tap during the fireworks plays the rest of them fast. */
+  /** A tap during the fireworks skips the rest of them. */
   let hurry = false;
   let bump = 0;
   let frame = 0;
@@ -271,7 +275,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   let noticeUntil = 0;
   // A Daily starts on a shape of its own, the same for everyone.
   const shift = daily ? pick(LAYOUTS.length) : 0;
-  const ncol = () => cfg.colors + (level >= SIXTH_COLOR ? 1 : 0);
+  const palette = (of: number) => cfg.colors + (of >= SIXTH_COLOR ? 1 : 0);
+  const ncol = () => palette(level);
 
   // ---------- Boards and progress ----------
 
@@ -326,7 +331,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   function load() {
     let saved: Save | undefined;
-    if (!daily) try { saved = parseSave(localStorage.getItem(saveKey)); } catch {}
+    if (!daily) try { saved = parseSave(localStorage.getItem(saveKey), palette); } catch {}
     if (saved) ({ level, boosters } = saved);
     const run = restarting ? undefined : saved?.run;
     if (!run) return openBoard();
@@ -368,7 +373,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   }
 
   function announce(name: string, tint: string, i: number) {
-    if (name) fx.popup(Math.max(50, Math.min(size - 50, x(i))), y(i) - 16, name, tint);
+    const half = name.length * 5.5;
+    if (name) fx.popup(Math.max(half, Math.min(size - half, x(i))), y(i) - 16, name, tint);
     fx.ring(x(i), y(i), tint, 44);
     fx.burst(x(i), y(i), tint, 10);
   }
@@ -765,14 +771,17 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       combo = 0;
       finale = 1;
       enter("party", 0.5);
-    } else if (loaded && finale < 2) {
+    } else if (loaded && finale < 2 && !hurry) {
       finale++;
       resolve(() => shuffled(field.gems.flatMap((gem, i) => isSpecial(gem) ? [i] : [])).forEach((i, k) => add(i, k * 0.06)), true);
     } else {
+      // Skipping costs nothing: what did not fire still pays.
+      if (hurry) addScore(40 * field.gems.filter(isSpecial).length, 27);
+      hurry = false;
       fx.banner("QUAKE!", theme.a, levelName(level + shift + 1));
       fx.shake(14);
       buzz("big");
-      enter("quake", 1);
+      enter("quake", calm ? 0.4 : 0.8);
     }
   }
 
@@ -830,14 +839,14 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       resolve(() => add(i));
     } else if (!loose(gem)) {
       selected = -1;
-      say(gem ? "Match this gem where it is to break its chain" : "Match beside a crate to break it", 2);
+      say(gem ? "Match a chained gem in place to free it" : "Match beside a crate to break it", 2);
     } else if (selected >= 0 && around(selected).includes(i)) {
       from = selected;
       to = i;
       selected = -1;
       combo = 0;
       notice = "";
-      enter("swap", 0.14);
+      enter("swap", 0.12);
     } else selected = selected === i ? -1 : i;
   }
 
@@ -847,7 +856,12 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       if (e.type === "pointercancel" || e.type === "pointerup") anchor = undefined;
       return;
     }
-    if (finale && e.type === "pointerdown") hurry = true;
+    if (finale && phase !== "quake" && e.type === "pointerdown") hurry = true;
+    // A new touch does not wait for a refused swap to slide back.
+    if (phase === "return" && e.isPrimary && e.type === "pointerdown" && !(timed && timeLeft <= 0)) {
+      swap(field, from, to);
+      phase = "idle";
+    }
     if (!e.isPrimary || phase !== "idle") return;
     if (e.type === "pointercancel") {
       anchor = undefined;
@@ -891,6 +905,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   function key(e: KeyboardEvent) {
     if (isPaused() || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (finale && phase !== "quake" && e.code === "Space") hurry = true;
     const booster = BOOSTERS.findIndex((b) => b.key === e.code);
     if (phase !== "idle" || !(e.code in dirs || e.code === "Space" || e.code === "Enter" || booster >= 0)) return;
     e.preventDefault();
@@ -918,7 +933,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       return;
     }
     const before = progress;
-    progress = clamp(progress + dt * (hurry ? 4 : finale && phase !== "quake" ? 1.6 : 1) / duration);
+    progress = clamp(progress + dt * (hurry ? 8 : finale && phase !== "quake" ? 1.6 : 1) / duration);
     if (phase === "finish") {
       for (let i = 0; i < CELLS; i++) {
         const late = Math.hypot(x(i) - size / 2, y(i) - size / 2) / 370;
@@ -938,7 +953,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (phase === "party") return celebrate();
     if (phase === "swap" || phase === "return") swap(field, from, to);
     if (phase === "swap") {
-      if (!resolve()) enter("return", 0.16);
+      if (!resolve()) enter("return", 0.12);
       return;
     }
     if (phase === "drop" || phase === "shuffle") {
@@ -1003,7 +1018,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       c.fillStyle = "#fffda5";
       c.fillRect(7, -11, 4, 4);
     } else if (power === "prism") {
-      c.rotate(last * 0.002);
+      c.rotate(calm ? 0 : last * 0.002);
       for (let k = 0; k < 8; k++) {
         const r = k % 2 ? 3.5 : 10;
         c.lineTo(0, -r);
@@ -1049,7 +1064,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   /** Four spinning blades around a hub. */
   function drawSeeker(turn: number) {
     c.save();
-    c.rotate(turn);
+    c.rotate(calm ? 0 : turn);
     c.beginPath();
     for (let k = 0; k < 4; k++) {
       c.moveTo(0, 0);
@@ -1141,7 +1156,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   /** How big the tiles are at cell i while the board quakes: down to 0 and back, from the center out. */
   function tremor(i: number) {
-    if (phase !== "quake") return 1;
+    if (phase !== "quake" || calm) return 1;
     const late = Math.hypot(x(i) - size / 2, y(i) - size / 2) / 700;
     return progress < 0.5 ? 1 - ease(clamp((progress - late * 0.5) * 4)) : ease(clamp((progress - 0.5 - late * 0.5) * 4));
   }
@@ -1322,7 +1337,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   function drawBoard(pulse: number) {
     c.save();
-    c.globalAlpha = phase === "quake" ? Math.abs(Math.cos(progress * Math.PI)) : 1;
+    c.globalAlpha = phase === "quake" && !calm ? Math.abs(Math.cos(progress * Math.PI)) : 1;
     c.translate(0, 5);
     c.fillStyle = "#05061866";
     c.fill(rim);
@@ -1370,8 +1385,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       c.translate(gx + 18, goalY);
       c.scale(zoom, zoom);
       if (goal.kind === "gem") c.drawImage(images[goal.color], -22, -22, 44, 44);
-      else if (goal.kind === "ice") drawIce(0, 0, 1);
-      else if (goal.kind === "crate") drawCrate(0, 0, 1);
+      else if (goal.kind === "ice") drawIce(0, 0, Math.max(1, ...field.ice));
+      else if (goal.kind === "crate") drawCrate(0, 0, Math.max(1, ...field.crates));
       else drawCrown(0, 0);
       c.restore();
       text(c, goal.left > 0 ? String(goal.left) : "✓", gx + 46, goalY + 1, 16, goal.left > 0 ? C.ink : C.good);

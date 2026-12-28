@@ -1,6 +1,6 @@
 import type { Difficulty, GameMeta, StartGame } from "../types";
 import { dailyRandom } from "../../components/daily";
-import { C, Fx, TAU, accent, backdrop, ball, bar, bomb, glow, hit, hud, panel, pill, rrect, shade, star, text, tray, type Rect, type Theme } from "../kit";
+import { C, Fx, TAU, accent, backdrop, ball, bar, bomb, glow, hit, hud, panel, pill, reducedMotion, rrect, shade, star, text, tray, type Rect, type Theme } from "../kit";
 
 /** Levels in the adventure: 20 worlds of 50. */
 export const LEVELS = 1000;
@@ -12,7 +12,7 @@ export const meta: GameMeta = {
     { id: "endless", name: "Endless", desc: "A new row every few shots, faster and faster. Stay above the line." },
   ],
   howTo: [
-    "Drag to aim and let go to shoot. Match 3 or more of a color to pop them; whatever hangs below falls.",
+    "Drag to aim and let go to shoot. Match 3 or more to pop them; whatever hangs below falls. Clear the level before your bubbles run out.",
     "Two-tone bubbles match either color. Stones never match, so drop them. Ice melts when something pops beside it.",
     "Tap the small bubble to swap. Pops charge your boosters: bomb, lightning, rainbow and rocket.",
   ],
@@ -370,8 +370,8 @@ function weakest(b: Board, rescue: boolean) {
 
 const ANGLES = Array.from({ length: 65 }, (_, i) => (i - 32) * 0.04);
 
-/** Plays a level without boosters, always taking the best shot in sight. Returns the shots it took, or null after `most`. */
-export function rehearse({ board, colors, rescue }: Omit<Level, "par">, rng: () => number, most = 90) {
+/** Plays a level without boosters, always taking the best shot in sight. Returns the shots it took, or null after `most`. Pauses after each shot. */
+export function* rehearse({ board, colors, rescue }: Omit<Level, "par">, rng: () => number, most = 90): Generator<void, number | null> {
   let b = board, hand = [pickColor(b, rng, colors), pickColor(b, rng, colors)];
   for (let shot = 1; shot <= most; shot++) {
     const y = Math.max(b.cells.length / COLS, ROWS_SEEN) * ROW + 100, tried = new Set<number>();
@@ -393,6 +393,7 @@ export function rehearse({ board, colors, rescue }: Omit<Level, "par">, rng: () 
     b = next;
     if (cleared(b, rescue)) return shot;
     hand = [hand[1 - used], pickColor(b, rng, colors)].map((color) => (onBoard(b, color) ? color : pickColor(b, rng, colors)));
+    yield;
   }
   return null;
 }
@@ -400,17 +401,19 @@ export function rehearse({ board, colors, rescue }: Omit<Level, "par">, rng: () 
 /**
  * Builds level `level`: the draft whose length is nearest to what the level
  * should take, among those that one lucky shot does not end. The same level and
- * random stream always give the same board.
+ * random stream always give the same board. It is a lot of work for one frame, so
+ * it pauses often: take it a few steps at a time.
  */
-export function build(level: number, rng: () => number): Level {
+export function* construct(level: number, rng: () => number): Generator<void, Level> {
   const aim = level < 4 ? 5 + level : (10 + 16 * (1 - Math.exp(-level / 120))) * (level % 10 === 0 ? 1.3 : 0.85 + rng() * 0.3);
   let best: Level | undefined, miss = Infinity;
   for (let tries = 0, played = 0; !best || (tries < 60 && played < 5 && miss > 0.2); tries++) {
     if (tries > 200) return { ...draft(level, rng), par: 60 };
     const made = draft(level, rng);
+    yield;
     if (tries < 50 && weakest(made.board, made.rescue) > 0.34) continue;
     played++;
-    const par = rehearse(made, rng);
+    const par = yield* rehearse(made, rng);
     if (par && Math.abs(par / aim - 1) < miss) [best, miss] = [{ ...made, par }, Math.abs(par / aim - 1)];
   }
   return best;
@@ -440,23 +443,29 @@ export function endlessRow(wide: number, colors: number, rows: number, rng: () =
 
 // ---------- Progress ----------
 
-const SAVE = "arcade:bubbles:stars";
-/** The level open on this page, so Restart and Play again return to it. A new visit starts at the first unfinished one. */
-let lastLevel = 0;
+/** Every difficulty is its own climb. */
+const saveKey = (difficulty: Difficulty) => `arcade:bubbles:stars:${difficulty}`;
+
+/**
+ * The level last open per difficulty, for as long as the player stays on the
+ * game's page (the element that holds its canvases), so that Restart and Play
+ * again return to it. A new visit starts at the first unfinished level.
+ */
+const places = new WeakMap<Element, Partial<Record<Difficulty, number>>>();
 
 /** Stars won per level, as digits: its length is how many levels are done. */
-function readStars() {
+function readStars(difficulty: Difficulty) {
   try {
-    const saved = localStorage.getItem(SAVE) ?? "";
+    const saved = localStorage.getItem(saveKey(difficulty)) ?? "";
     return /^[1-3]*$/.test(saved) ? saved.slice(0, LEVELS) : "";
   } catch {
     return "";
   }
 }
 
-function saveStars(stars: string) {
+function saveStars(difficulty: Difficulty, stars: string) {
   try {
-    localStorage.setItem(SAVE, stars);
+    localStorage.setItem(saveKey(difficulty), stars);
   } catch {}
 }
 
@@ -477,6 +486,12 @@ const WORLDS: [string, Theme][] = [
   ["Fizz Falls", { a: "#6ae0ff", b: "#2fc08a" }], ["Marble Mesa", { a: "#e0a878", b: "#8a5ae0" }],
   ["Midnight Lather", { a: "#7a8aff", b: "#3a2aa8" }], ["The Big Rinse", { a: "#ffd84d", b: "#ff4f8a" }],
 ];
+
+/** A button's tap area: about 44 pixels tall even on the smallest phones. */
+const touchable = ({ x, y, w, h }: Rect): Rect => {
+  const more = Math.max(0, 50 - h) / 2;
+  return { x: x - 4, y: y - more, w: w + 8, h: h + more * 2 };
+};
 
 const PRAISE = ["", "", "Nice!", "Sweet!", "Awesome!", "Bubbletastic!"];
 
@@ -521,6 +536,25 @@ function chick(c: CanvasRenderingContext2D, r: number) {
   c.stroke();
 }
 
+/** Each color's own sign, so that no pair is told apart by hue alone. */
+function mark(c: CanvasRenderingContext2D, color: number, x: number, y: number, r: number, ink = shade(COLORS[color], [0, 2, 4].includes(color) ? 0.75 : -0.6)) {
+  c.save();
+  c.translate(x, y);
+  c.scale(r, r);
+  c.beginPath();
+  if (color === 0) c.moveTo(0, -0.95), c.lineTo(0.95, 0.75), c.lineTo(-0.95, 0.75), c.closePath();
+  else if (color === 1) c.arc(0, 0, 0.8, 0, TAU);
+  else if (color === 2) c.rect(-0.75, -0.75, 1.5, 1.5);
+  else if (color === 3) c.moveTo(-1, 0), c.lineTo(1, 0), c.moveTo(0, -1), c.lineTo(0, 1);
+  else if (color === 4) c.moveTo(-0.8, -0.8), c.lineTo(0.8, 0.8), c.moveTo(0.8, -0.8), c.lineTo(-0.8, 0.8);
+  else c.moveTo(-0.9, -0.45), c.lineTo(0.9, -0.45), c.moveTo(-0.9, 0.45), c.lineTo(0.9, 0.45);
+  c.lineWidth = 0.42;
+  c.lineCap = c.lineJoin = "round";
+  c.strokeStyle = ink;
+  c.stroke();
+  c.restore();
+}
+
 /** Paints a bubble around 0, 0. */
 function paintBubble(c: CanvasRenderingContext2D, cell: number, r: number) {
   const kind = cell & KIND, a = COLORS[cell & 7], b = COLORS[(cell >> 3) & 7];
@@ -544,11 +578,8 @@ function paintBubble(c: CanvasRenderingContext2D, cell: number, r: number) {
     c.restore();
   }
   if (kind === BLAST) {
-    star(c, 0, 0, r * 0.66);
+    star(c, 0, 0, r * 0.85);
     c.fillStyle = "#fff6d8";
-    c.fill();
-    star(c, 0, 0, r * 0.36);
-    c.fillStyle = shade(a, -0.3);
     c.fill();
   }
   if (cell & ICE) {
@@ -565,18 +596,27 @@ function paintBubble(c: CanvasRenderingContext2D, cell: number, r: number) {
     c.beginPath();
     for (let i = 0; i < 6; i++) {
       const x = Math.cos((i * TAU) / 6), y = Math.sin((i * TAU) / 6);
-      c.moveTo(0, 0);
-      c.lineTo(x * r * 0.66, y * r * 0.66);
-      c.moveTo(x * r * 0.4 - y * r * 0.18, y * r * 0.4 + x * r * 0.18);
-      c.lineTo(x * r * 0.4 + y * r * 0.18, y * r * 0.4 - x * r * 0.18);
+      c.moveTo(x * r * 0.56, y * r * 0.56);
+      c.lineTo(x * r * 0.85, y * r * 0.85);
+      c.moveTo(x * r * 0.7 - y * r * 0.16, y * r * 0.7 + x * r * 0.16);
+      c.lineTo(x * r * 0.7 + y * r * 0.16, y * r * 0.7 - x * r * 0.16);
     }
     c.stroke();
+  }
+  const ink = kind === BLAST || cell & ICE ? "#2a1d3a" : undefined;
+  if (a === b) mark(c, cell & 7, 0, r * 0.06, r * (kind === BLAST ? 0.24 : 0.3), ink);
+  else {
+    mark(c, cell & 7, -r * 0.46, r * 0.14, r * 0.2, ink);
+    mark(c, (cell >> 3) & 7, r * 0.44, r * 0.06, r * 0.2, ink);
   }
 }
 
 /** Paints a ball that can be shot around 0, 0: a color, or a booster. */
 function paintShot(c: CanvasRenderingContext2D, shot: number, r: number, t: number, angle: number) {
-  if (shot < RAINBOW) return ball(c, 0, 0, r, COLORS[shot]);
+  if (shot < RAINBOW) {
+    ball(c, 0, 0, r, COLORS[shot]);
+    return mark(c, shot, 0, r * 0.06, r * 0.3);
+  }
   if (shot === BOMB) return bomb(c, 0, 0, r * 0.9, t);
   if (shot === RAINBOW) {
     COLORS.forEach((color, i) => {
@@ -633,7 +673,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const scale = Math.min(w / WIDTH, h / 560), H = h / scale, left = (w - WIDTH * scale) / 2;
   const TOP = 56, TRAY = H - 60, LX = WIDTH / 2, LY = TRAY - 42, NEXT = { x: LX + 56, y: LY + 6 };
   const LINE = TOP + 2 * R + (LAST_ROW - 1) * ROW + 4;
-  const fx = new Fx();
+  const fx = new Fx(), still = reducedMotion();
 
   // Bubbles are painted once each, then stamped.
   const stamps = new Map<number, HTMLCanvasElement>();
@@ -651,17 +691,23 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     c.drawImage(stamp, x - (SIDE / 2) * size, y - (SIDE / 2) * size, SIDE * size, SIDE * size);
   }
 
-  let stars = daily ? "" : readStars();
-  let level = daily ? 1 : lastLevel || Math.min(stars.length + 1, LEVELS);
+  let stars = daily ? "" : readStars(difficulty);
+  const page = canvas.parentElement;
+  const remember = (n: number) => {
+    if (page && !daily) places.set(page, { ...places.get(page), [difficulty]: n });
+  };
+  let level = (!daily && page && places.get(page)?.[difficulty]) || Math.min(stars.length + 1, LEVELS);
   let board: Board = { cells: [], odd: 0 };
   let colors = 4, rescue = false, all = 0, shots = 0, rows = 0, waited = 0;
   let hand = [0, 0], loaded = -1;
-  let phase: "aim" | "fly" | "bonus" | "card" | "lost" = "aim";
+  let phase: "load" | "aim" | "fly" | "bonus" | "card" | "lost" = "aim";
   let map = -1; // the open page of the level map
   let score = 0, streak = 0, charge = 0, earned = 0, levelScore = 0;
   let stock = [1, 0, 1, 0];
-  /** Where the run stood when the level began: walking out of a level keeps nothing from it. */
+  /** What the run has for sure: a level adds to it when it is won and left behind, not when it is replayed or walked out of. */
   let kept = { score, charge, stock };
+  /** Levels this run was paid for. Each pays once, so going back to an easy one earns nothing. */
+  const paid = new Set<number>();
   let angle = 0, aiming = false, keyTurn = 0, swapT = 0;
   let flying: Flying | null = null, leaving: Leaving[] = [];
   const nudges = new Map<number, { x: number; y: number; t: number }>();
@@ -678,7 +724,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
   const nextColor = () => pickColor(board, random, colors);
   const add = (points: number) => {
     levelScore += points;
-    setScore(score += points);
+    if (!paid.has(level)) setScore(score += points);
   };
   const outOfShots = () => !endless && shots === 0 && loaded < 0;
   /** Shots between two new rows of an endless run. Boosters are free. */
@@ -695,13 +741,27 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     rows++;
   }
 
-  /** The level after this one, built while its win card is up so that Next opens at once. */
-  let upcoming: { n: number; made: Level } | null = null;
-  const adventure = (n: number) => (upcoming?.n === n ? upcoming.made : build(n, dailyRandom(`bubbles:${n}`)));
+  /** The level being built, or the last one that was. The next one is built while the win is celebrated. */
+  let making: { n: number; steps: Generator<void, Level>; made?: Level } | null = null;
+
+  /** Builds level `n` a little further, and returns it once it is done. */
+  function construction(n: number) {
+    // A Daily climbs its own ladder of levels, dealt from the day's stream.
+    if (making?.n !== n) making = { n, steps: daily ? construct(6 + n * 4, random) : construct(n, dailyRandom(`bubbles:${n}`)) };
+    // A fixed number of steps, not a time limit, so that a run plays out the same on every device.
+    for (let i = 0; i < 4 && !making.made; i++) {
+      const step = making.steps.next();
+      if (step.done) making.made = step.value;
+    }
+    return making.made;
+  }
 
   function open(n: number) {
-    if (phase !== "card" && score > kept.score) setScore(kept.score);
-    if (phase === "card") kept = { score, charge, stock };
+    if (phase === "card" && n !== level && !paid.has(level)) {
+      paid.add(level);
+      kept = { score, charge, stock };
+    }
+    if (score !== kept.score) setScore(kept.score);
     ({ score, charge } = kept);
     stock = kept.stock.slice();
     level = n;
@@ -715,20 +775,31 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     if (endless) {
       for (let i = 0; i < 6; i++) deal();
       fx.banner("ENDLESS", C.good, "New rows come down as you shoot");
-    } else {
-      // A Daily climbs its own ladder of levels, dealt from the day's stream.
-      const made = daily ? build(6 + level * 4, random) : adventure(level);
-      ({ board, colors, rescue } = made);
-      all = shots = budget(made.par, difficulty);
-      const news = daily ? undefined : NEW[level];
-      fx.banner(news ? news[0] : `${daily ? "STAGE" : "LEVEL"} ${level}`, rescue ? C.warn : C.ink, news ? news[1] : rescue ? "Free every chick" : "Pop every bubble");
-      if (!daily) lastLevel = level;
+      return begin();
     }
+    remember(level);
+    board = { cells: [], odd: 0 };
+    rescue = false;
+    setPhase("load");
+    load();
+  }
+
+  function load() {
+    const made = construction(level);
+    if (!made) return;
+    ({ board, colors, rescue } = made);
+    all = shots = budget(made.par, difficulty);
+    const news = daily ? undefined : NEW[level];
+    fx.banner(news ? news[0] : `${daily ? "STAGE" : "LEVEL"} ${level}`, rescue ? C.warn : C.ink, news ? news[1] : rescue ? "Free every chick" : "Pop every bubble");
+    begin();
+  }
+
+  function begin() {
     hand = [nextColor(), nextColor()];
     aimScroll();
     // A tall board shows its top first, then pans down to where the play is.
-    scroll = 0;
-    hold = goal ? 0.7 : 0;
+    scroll = still ? goal : 0;
+    hold = goal && !still ? 0.7 : 0;
     setPhase("aim");
   }
 
@@ -886,10 +957,10 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     earned = starsFor(shots, all);
     if (!daily) {
       // Another tab may have saved more since this run began.
-      const saved = readStars(), won = stars.slice(0, level - 1) + Math.max(earned, Number(stars[level - 1] ?? 0)) + stars.slice(level);
+      const saved = readStars(difficulty), won = stars.slice(0, level - 1) + Math.max(earned, Number(stars[level - 1] ?? 0)) + stars.slice(level);
       stars = Array.from({ length: Math.max(saved.length, won.length) }, (_, i) => Math.max(Number(saved[i] ?? 0), Number(won[i] ?? 0))).join("");
-      saveStars(stars);
-      lastLevel = Math.min(level + 1, LEVELS);
+      saveStars(difficulty, stars);
+      remember(Math.min(level + 1, LEVELS));
     }
     fx.banner(rescue ? "ALL FREE!" : "CLEARED!", C.good);
     haptic("big");
@@ -994,7 +1065,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     c.restore();
     if (outOfShots()) {
       if (phase === "aim") {
-        pill(c, LX - 52, LY - 15, 104, 30, C.bad);
+        pill(c, LX - 54, LY - 19, 108, 38, C.bad);
         text(c, "Give up", LX, LY + 1, 14, "#fff");
         text(c, "Last chance: use a booster!", LX, LY - 50, 14, C.warn, { outline: true });
       }
@@ -1030,13 +1101,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     }
   }
 
-  const mapButton = { x: 14, y: LY - 18, w: 76, h: 36 };
+  const mapButton = { x: 14, y: LY - 20, w: 76, h: 40 };
 
   function drawHud() {
     const left = endless ? rows : rescue ? count(board, isChick) : count(board, () => true);
     hud(c, WIDTH, look(), {
       left: endless ? `Row ${rows}` : daily ? `Stage ${level}` : `Level ${level}`,
-      center: endless ? "Endless" : rescue ? `🐥 ${left} to free` : `${left} to pop`,
+      center: endless ? "Endless" : phase === "load" ? "Shuffling…" : rescue ? `🐥 ${left} to free` : `${left} to pop`,
       right: endless ? (streak > 1 ? `x${mult()}` : "") : "      ",
     });
     if (!endless) {
@@ -1048,7 +1119,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       }
     }
     if (!endless && !daily) {
-      rrect(c, mapButton.x, mapButton.y, mapButton.w, mapButton.h, 18);
+      rrect(c, mapButton.x, mapButton.y, mapButton.w, mapButton.h, 20);
       c.fillStyle = "#0c0f29b0";
       c.fill();
       c.lineWidth = 2;
@@ -1069,7 +1140,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       c.fill();
     }
     text(c, label, rect.x + rect.w / 2, rect.y + rect.h / 2 + 1, main ? 18 : 14, main ? C.night : C.ink);
-    cardRects.push({ rect, act });
+    cardRects.push({ rect: touchable(rect), act });
   }
 
   function dim(alpha: number) {
@@ -1079,7 +1150,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
 
   function drawCard() {
     dim(Math.min(0.6, age * 3));
-    const y = H / 2 - 130, pop = Math.min(1, age * 5);
+    const y = H / 2 - 130, pop = still ? 1 : Math.min(1, age * 5);
     c.save();
     c.translate(LX, y + 120);
     c.scale(0.8 + 0.2 * pop, 0.8 + 0.2 * pop);
@@ -1087,7 +1158,7 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     panel(c, 40, y, 280, 240, { r: 24, alpha: 0.98 });
     text(c, daily ? `Stage ${level} clear!` : `Level ${level} clear!`, LX, y + 34, 22);
     for (let i = 0; i < 3; i++) {
-      const t = Math.max(0, Math.min(1, (age - 0.25 - i * 0.22) * 4)), lit = i < earned && t > 0;
+      const t = still ? 1 : Math.max(0, Math.min(1, (age - 0.25 - i * 0.22) * 4)), lit = i < earned && t > 0;
       const x = LX + (i - 1) * 66, sy = y + 88 - (i === 1 ? 8 : 0);
       star(c, x, sy, 27);
       c.fillStyle = "#ffffff1f";
@@ -1098,12 +1169,13 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
       c.fillStyle = C.gold;
       c.fill();
     }
-    text(c, `+${levelScore.toLocaleString("en-US")}`, LX, y + 142, 20, C.warn);
+    if (paid.has(level)) text(c, "Already scored in this run", LX, y + 142, 15, C.muted);
+    else text(c, `+${levelScore.toLocaleString("en-US")}`, LX, y + 142, 20, C.warn);
     button({ x: 75, y: y + 166, w: 210, h: 44 }, "Next", true, onward);
     c.restore();
     if (!daily) {
-      button({ x: 75, y: y + 252, w: 100, h: 38 }, "Replay", false, () => open(level));
-      button({ x: 185, y: y + 252, w: 100, h: 38 }, "Levels", false, () => { map = world(); });
+      button({ x: 75, y: y + 250, w: 100, h: 46 }, "Replay", false, () => open(level));
+      button({ x: 185, y: y + 250, w: 100, h: 46 }, "Levels", false, () => { map = world(); });
     }
   }
 
@@ -1140,12 +1212,12 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         c.fill();
       }
       c.globalAlpha = 1;
-      if (!locked) cardRects.push({ rect: r, act: () => open(n) });
+      if (!locked) cardRects.push({ rect: { x: r.x - 6, y: r.y, w: 60, h: (H - 178) / 10 }, act: () => open(n) });
     }
-    const y = H - 52;
-    if (map > 0) button({ x: 36, y, w: 70, h: 38 }, "Back", false, () => { map--; });
-    if (map < WORLDS.length - 1) button({ x: 254, y, w: 70, h: 38 }, "More", false, () => { map++; });
-    button({ x: 120, y, w: 120, h: 38 }, "Close", true, () => { map = -1; });
+    const y = H - 54;
+    if (map > 0) button({ x: 36, y, w: 70, h: 46 }, "Back", false, () => { map--; });
+    if (map < WORLDS.length - 1) button({ x: 254, y, w: 70, h: 46 }, "More", false, () => { map++; });
+    button({ x: 120, y, w: 120, h: 46 }, "Close", true, () => { map = -1; });
   }
 
   function render() {
@@ -1233,7 +1305,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     age += dt;
     time += dt;
     swapT = Math.max(0, swapT - dt * 7);
-    if (hold > 0) hold -= dt;
+    if (still) scroll = goal;
+    else if (hold > 0) hold -= dt;
     else {
       const gap = goal - scroll;
       // Pans at a steady pace over long ways, and eases into place.
@@ -1242,6 +1315,8 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     for (const [i, n] of nudges) if ((n.t += dt) > 0.25) nudges.delete(i);
     updateLeaving(dt);
     if (keyTurn && ready()) turn(angle + keyTurn * dt * 1.1);
+    if (phase === "load") load();
+    else if ((phase === "bonus" || phase === "card") && (daily || level < LEVELS)) construction(level + 1);
     if (flying) fly(flying, dt);
     else if (phase === "bonus" && age > 0.09 && !leaving.length) {
       if (shots > 0) {
@@ -1250,8 +1325,6 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
         age = 0;
         fx.burst(40 + Math.random() * 280, goal + 40 + Math.random() * 260, COLORS[Math.floor(Math.random() * 6)], 18, 260);
       } else if (age > 0.6) setPhase("card");
-    } else if (phase === "card" && age > 1.2 && !daily && level < LEVELS && upcoming?.n !== level + 1) {
-      upcoming = { n: level + 1, made: adventure(level + 1) };
     } else if (phase === "lost" && age > 1.4) finish(ending);
   }
 
@@ -1305,9 +1378,9 @@ const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setSc
     }
     const booster = trayRects.findIndex((r) => hit(r, x, y));
     if (booster >= 0) pick(booster);
-    else if (!endless && !daily && hit(mapButton, x, y)) openMap();
+    else if (!endless && !daily && hit(touchable(mapButton), x, y)) openMap();
     else if (outOfShots() && phase === "aim") {
-      if (Math.abs(x - LX) < 56 && Math.abs(y - LY) < 22) lose("Out of bubbles");
+      if (Math.abs(x - LX) < 60 && Math.abs(y - LY) < 26) lose("Out of bubbles");
     } else if (x > LX - 30 && x < NEXT.x + 34 && Math.abs(y - LY) < 34) swap();
   }
 

@@ -302,9 +302,25 @@ function sound(f: Field, level: number, colors: number) {
     list(f.ice, CELLS, count) && f.ice.every((n, i) => n <= ice[i]) &&
     list(f.crates, CELLS, count) && f.crates.every((n, i) => n <= crates[i]) &&
     list(f.gems, CELLS, () => true) && f.gems.every((gem, i) => open[i] && !f.crates[i]
-      ? !!gem && count(gem.color - CROWN) && gem.color < colors && (gem.color !== PRISM || gem.power === "prism") &&
+      ? !!gem && Number.isInteger(gem.color) && gem.color >= CROWN && gem.color < colors && (gem.color !== PRISM || gem.power === "prism") &&
         (gem.power === undefined || POWERS.includes(gem.power))
       : !gem);
+}
+
+/** The saved run, or nothing if any part of it is damaged. */
+function parseRun(run: Save["run"], level: number, colors: number): Save["run"] {
+  const asked = layoutOf(level).collect;
+  try {
+    if (!run || ![run.score, run.streak, run.moves, run.movesLeft, run.cascade].every(count) ||
+      ![run.timeLeft, run.fever].every((v) => Number.isFinite(v) && v >= 0 && v <= MOST) || !sound(run.field, level, colors) ||
+      !list(run.collect, asked.length, (c: Collect) => count(c.color) && c.color < colors && count(c.left)) ||
+      !run.collect.every((c, i) => c.left <= asked[i] + EXTRA)) return;
+    // JSON writes an empty cell as null.
+    return { ...run, field: { ...run.field, gems: run.field.gems.map((gem) => gem ?? undefined) } };
+  } catch {
+    // A part that is missing altogether, such as a null field.
+    return;
+  }
 }
 
 /**
@@ -315,17 +331,9 @@ export function parseSave(json: string | null, palette: (level: number) => numbe
   try {
     const save = JSON.parse(json ?? "null") as Save | null;
     if (!save || !count(save.level) || !save.level || !list(save.boosters, 4, count)) return;
-    const { level, boosters, run } = save;
-    const colors = palette(level);
-    const asked = layoutOf(level).collect;
-    const intact = run && [run.score, run.streak, run.moves, run.movesLeft, run.cascade].every(count) &&
-      [run.timeLeft, run.fever].every((v) => Number.isFinite(v) && v >= 0 && v <= MOST) && sound(run.field, level, colors) &&
-      list(run.collect, asked.length, (c: Collect) => count(c.color) && c.color < colors && count(c.left)) &&
-      run.collect.every((c, i) => c.left <= asked[i] + EXTRA);
-    // JSON writes an empty cell as null.
-    return intact
-      ? { level, boosters, run: { ...run, field: { ...run.field, gems: run.field.gems.map((gem) => gem ?? undefined) } } }
-      : { level, boosters };
+    const { level, boosters } = save;
+    const run = parseRun(save.run, level, palette(level));
+    return run ? { level, boosters, run } : { level, boosters };
   } catch {
     return;
   }

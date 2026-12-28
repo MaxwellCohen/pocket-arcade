@@ -27,7 +27,7 @@ export interface GameInfo {
 }
 
 export const games: GameInfo[] = [
-  { slug: "jewels", name: "Gemquake", emoji: "💎", blurb: "Swap gems to match 3 or more.", colors: ["#ff4fd8", "#7b5cff"], category: "puzzle", unlock: [6000, 20000], gesture: "drag", tip: "Drag to swap adjacent gems" },
+  { slug: "jewels", name: "Gemquake", emoji: "💎", blurb: "Match gems, meet the goals, quake into a new board.", colors: ["#ff4fd8", "#7b5cff"], category: "puzzle", unlock: [6000, 20000], gesture: "drag", tip: "Drag to swap adjacent gems" },
   { slug: "invaders", name: "Saucer Siege", emoji: "👾", blurb: "Blast the descending alien fleet.", colors: ["#39ff88", "#00b3ff"], category: "action", unlock: [4000, 15000], gesture: "drag", tip: "Drag to steer your ship" },
   { slug: "gobble", name: "Noodle Noms", emoji: "🐛", blurb: "Eat food, grow longer, don't bite yourself.", colors: ["#b6ff3b", "#21c97a"], category: "action", unlock: [600, 2000], gesture: "swipe", tip: "Swipe to turn" },
   { slug: "rocks", name: "Meteor Mambo", emoji: "☄️", blurb: "Steer through the asteroid field.", colors: ["#ff9a3c", "#ff3c6e"], category: "action", unlock: [400, 1300], gesture: "drag", tip: "Drag to dodge rocks" },
@@ -55,12 +55,14 @@ export const games: GameInfo[] = [
   { slug: "slice", name: "Sushi Slash", emoji: "🍣", blurb: "Slice flying sushi, spare the pufferfish.", colors: ["#ff8a5c", "#e8405f"], category: "quick", isNew: true, unlock: [600, 2000], gesture: "swipe", tip: "Swipe to slice the sushi" },
   { slug: "blocks", name: "Block Party", emoji: "🟨", blurb: "Fit the shapes, fill lines, keep the streak alive.", colors: ["#5a8dff", "#ff7ac8"], category: "puzzle", isNew: true, unlock: [1000, 4000], gesture: "drag", tip: "Drag shapes onto the board" },
   { slug: "vegland", name: "Vegland", emoji: "🥕", blurb: "Draw veggie cards and race to the Harvest Castle.", colors: ["#7be36a", "#ff9d2e"], category: "quick", isNew: true, unlock: [800, 1100], gesture: "tap", tip: "Tap a card to play it" },
+  { slug: "bubbles", name: "Bubble Boogaloo", emoji: "🫧", blurb: "Aim, bounce and pop your way through 1,000 levels.", colors: ["#4cc9ff", "#4f6bff"], category: "puzzle", isNew: true, unlock: [15000, 75000], gesture: "drag", tip: "Drag to aim, let go to shoot" },
+  { slug: "sort", name: "Marble Mixup", emoji: "🧪", blurb: "Sort marbles into tubes, one color each. Endless levels.", colors: ["#2ee6c8", "#7b5cff"], category: "puzzle", isNew: true, unlock: [1500, 5000], gesture: "tap", tip: "Tap a tube, then where it goes" },
 ];
 
 const modules = import.meta.glob<{ default: StartGame; meta: GameMeta }>("./g/*.ts");
 
 /** Gameplay screenshots hosted on UploadThing (src/images.json), captured from the real games. */
-const thumbs = new Set(["blocks", "bloom", "bop", "bricks", "catch", "cross", "flap", "gobble", "gulp", "hop", "invaders", "jewels", "legion", "lights", "memory", "merge", "mines", "paddle", "pop", "rocks", "runner", "simon", "slice", "slide", "stack", "strike", "tictac", "vegland"]);
+const thumbs = new Set(["blocks", "bloom", "bop", "bricks", "bubbles", "catch", "cross", "flap", "gobble", "gulp", "hop", "invaders", "jewels", "legion", "lights", "memory", "merge", "mines", "paddle", "pop", "rocks", "runner", "simon", "slice", "slide", "sort", "stack", "strike", "tictac", "vegland"]);
 
 export function thumbUrl(slug: string) {
   return thumbs.has(slug) ? img(`/thumbs/${slug}.jpg`) : null;

@@ -182,10 +182,11 @@ const KNOWN_SLUGS: ReadonlyArray<string> = [
   "vegland",
   "sort",
   "bubbles",
+  "picnic",
 ];
 
 const WIDE_ASPECT_SLUGS = new Set(["runner", "gulp"]);
-const NEW_BADGE_SLUGS = new Set(["gulp", "strike", "bloom", "legion", "cross", "slice", "blocks", "vegland", "sort", "bubbles"]);
+const NEW_BADGE_SLUGS = new Set(["gulp", "strike", "bloom", "legion", "cross", "slice", "blocks", "vegland", "sort", "bubbles", "picnic"]);
 
 const REGISTRY_CASES: ReadonlyArray<RegistryCase> = [
   ...KNOWN_SLUGS.map((slug) => ({ slug, known: true })),

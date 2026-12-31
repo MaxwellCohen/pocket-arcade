@@ -57,12 +57,13 @@ export const games: GameInfo[] = [
   { slug: "vegland", name: "Vegland", emoji: "🥕", blurb: "Draw veggie cards and race to the Harvest Castle.", colors: ["#7be36a", "#ff9d2e"], category: "quick", isNew: true, unlock: [800, 1100], gesture: "tap", tip: "Tap a card to play it" },
   { slug: "bubbles", name: "Bubble Boogaloo", emoji: "🫧", blurb: "Aim, bounce and pop your way through 1,000 levels.", colors: ["#4cc9ff", "#4f6bff"], category: "puzzle", isNew: true, unlock: [15000, 75000], gesture: "drag", tip: "Drag to aim, let go to shoot" },
   { slug: "sort", name: "Marble Mixup", emoji: "🧪", blurb: "Sort marbles into tubes, one color each. Endless levels.", colors: ["#2ee6c8", "#7b5cff"], category: "puzzle", isNew: true, unlock: [1500, 5000], gesture: "tap", tip: "Tap a tube, then where it goes" },
+  { slug: "picnic", name: "Picnic Panic", emoji: "🧺", blurb: "Build snack towers and guard the basket from bugs.", colors: ["#ffd84d", "#ff6b7a"], category: "action", isNew: true, unlock: [2000, 6000], gesture: "drag", tip: "Drag a tower next to the path" },
 ];
 
 const modules = import.meta.glob<{ default: StartGame; meta: GameMeta }>("./g/*.ts");
 
 /** Gameplay screenshots hosted on UploadThing (src/images.json), captured from the real games. */
-const thumbs = new Set(["blocks", "bloom", "bop", "bricks", "bubbles", "catch", "cross", "flap", "gobble", "gulp", "hop", "invaders", "jewels", "legion", "lights", "memory", "merge", "mines", "paddle", "pop", "rocks", "runner", "simon", "slice", "slide", "sort", "stack", "strike", "tictac", "vegland"]);
+const thumbs = new Set(["blocks", "bloom", "bop", "bricks", "bubbles", "catch", "cross", "flap", "gobble", "gulp", "hop", "invaders", "jewels", "legion", "lights", "memory", "merge", "mines", "paddle", "picnic", "pop", "rocks", "runner", "simon", "slice", "slide", "sort", "stack", "strike", "tictac", "vegland"]);
 
 export function thumbUrl(slug: string) {
   return thumbs.has(slug) ? img(`/thumbs/${slug}.jpg`) : null;

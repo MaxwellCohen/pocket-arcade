@@ -157,7 +157,8 @@ const progressArb: fc.Arbitrary<ProgressHistory> = fc.record({
   longest: fc.option(fc.integer({ min: 0, max: 10 }), { nil: null }),
   hardWin: fc.boolean(),
   variety: fc.boolean(),
-  entries: fc.array(entryArb, { minLength: 0, maxLength: 30 }),
+  // Room for a run of every game, which Full house needs.
+  entries: fc.array(entryArb, { minLength: 0, maxLength: games.length }),
 });
 
 // Independent model computing the exact aggregated progress snapshot from raw entries.

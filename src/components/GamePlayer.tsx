@@ -158,7 +158,7 @@ export function GamePlayer({
     const aims = runGoals(info.unlock, progress().best[slug] ?? 0, record.before);
     setGoals(aims);
     let ended = false, reached = 0;
-    const { ctx, canvas, w, h, remove } = mountBoard(wrap.current!, name, info.aspect, (roomBeside, moved) => {
+    const { ctx, canvas, w, h, relayout, remove } = mountBoard(wrap.current!, name, info.aspect, (roomBeside, moved) => {
       setSide(roomBeside);
       if (moved && !ended && !pausedRef.current) setPause("paused");
     });
@@ -209,9 +209,10 @@ export function GamePlayer({
         setOver(msg ?? "Game over");
       },
     });
+    relayout(cleanup.resize);
     return () => {
       document.removeEventListener("visibilitychange", keep);
-      cleanup?.();
+      cleanup();
       remove();
       keep();
     };

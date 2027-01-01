@@ -5,6 +5,7 @@
  *
  * ```ts
  * resize the window mid-run // → same run and score, picture rescaled, paused
+ * // → a game that returned `resize` gets a new playfield that fills the area
  * turn the phone at game over // → the game-over screen stays
  * press Restart at 900 points // → 900 is stored when the best was lower
  * gameOver("2048!") // → "Hard earned" is awarded when the difficulty is Hard
@@ -13,11 +14,13 @@
  * Why not start the game again at the new size? A game lays itself out once:
  * `w` and `h` are "fixed for the life of one run" (src/games/types.ts). A new
  * layout needs a new run, and dragging a window edge by ten pixels would throw
- * away a ten-minute score.
+ * away a ten-minute score. But a run that starts on a phone held sideways then
+ * plays as a thin strip upright, so a game that can lay itself out again may
+ * return `resize` with its cleanup, and is given the new area instead.
  *
  * Three parts answer for this. The area is the stage inside its padding, whose
- * size the window decides. The board is one run's fixed playfield, shown at
- * whatever scale fits the area. The record is the best score stored for one
+ * size the window decides. The board is one run's playfield, shown at whatever
+ * scale fits the area; it is fixed unless the game offers `resize`. The record is the best score stored for one
  * game, mode and difficulty, or for one Daily date.
  *
  * Laws:
@@ -25,7 +28,10 @@
  *   screen survive, and the game fits its area. The board is as large as its
  *   proportions allow, so turning a phone back restores the exact picture. A
  *   running game pauses, because the picture moved under the player's finger;
- *   an open help sheet stays open. A trophy banner leaves the board alone too. A window that changes without changing the
+ *   an open help sheet stays open. A game that can lay itself out again fills
+ *   the new area instead: it hears the size that a run started there would get,
+ *   once for each change, and its picture is not scaled. While no area is left
+ *   at all, it hears nothing. A trophy banner leaves the board alone too. A window that changes without changing the
  *   area leaves the game running. The board keeps its sharpness and its name
  *   for screen readers, and leaves nothing behind when the player goes back to
  *   the start sheet.
@@ -59,7 +65,7 @@ import type { Difficulty } from "../src/games/types";
 import { localDate } from "../src/components/daily";
 import { progress } from "../src/components/trophies";
 import { area, openPlayer, type Size } from "./support/player";
-import { runs } from "./support/scripted-game";
+import { runs, script } from "./support/scripted-game";
 import { createMemoryStorage, withStorage } from "./support/storage";
 
 vi.mock("../src/games/g/stack", () => import("./support/scripted-game"));
@@ -83,6 +89,8 @@ interface ResizeHistory {
   /** A tall game (default proportions) or a wide one (registry `aspect`). */
   slug: "stack" | "runner";
   touch: boolean;
+  /** The game offers to lay itself out again at a new size. */
+  fluid: boolean;
   view: Size;
   steps: Step[];
 }
@@ -93,12 +101,14 @@ const height = fc.integer({ min: 340, max: 1500 });
 const resizeArb: fc.Arbitrary<ResizeHistory> = fc.record({
   slug: fc.constantFrom<ResizeHistory["slug"]>("stack", "runner"),
   touch: fc.boolean(),
+  fluid: fc.boolean(),
   view: fc.record({ w: width, h: height }),
   steps: fc.array(
     fc.record({
       do: fc.constantFrom<Step["do"]>("resize", "resize", "score", "end", "help", "resume"),
-      w: width,
-      h: height,
+      // A window may be squeezed until no stage is left beside the bar (62 px).
+      w: fc.oneof({ weight: 9, arbitrary: width }, { weight: 1, arbitrary: fc.constant(0) }),
+      h: fc.oneof({ weight: 9, arbitrary: height }, { weight: 1, arbitrary: fc.constant(62) }),
       points: fc.integer({ min: 0, max: 9999 }),
     }),
     { minLength: 1, maxLength: 6 },
@@ -117,10 +127,12 @@ function modelResize(plan: ResizeHistory) {
     return { ...box, h: box.framed ? Math.min(box.h, 1000) : box.h };
   };
   let now = room(plan.view);
-  const run = {
+  const playfield = () => ({
     w: now.framed ? Math.min(now.w, Math.round(now.h * PROPORTIONS[plan.slug])) : now.w,
     h: now.h,
-  };
+  });
+  let run = playfield();
+  const told: string[] = [];
   let score = 0;
   let dialog: string | null = null;
   const screen = () => {
@@ -137,6 +149,11 @@ function modelResize(plan: ResizeHistory) {
       plan = { ...plan, view: s };
       now = next;
       if (moved) dialog ??= "Paused";
+      // A game cannot lay itself out on nothing, so it keeps its last size.
+      if (moved && plan.fluid && now.w > 0 && now.h > 0) {
+        run = playfield();
+        told.push(`${run.w}x${run.h}`);
+      }
     } else if (dialog === "Game over") {
       // Only a new run leaves this screen, and no step here starts one.
     } else if (s.do === "help") dialog = "How to play";
@@ -147,7 +164,7 @@ function modelResize(plan: ResizeHistory) {
     }
     screens.push(screen());
   }
-  return { screens, run: { started: 1, stopped: false, playfield: run }, counted: "2", left: { canvas: 0, size: "", watching: 0 } };
+  return { screens, run: { started: 1, stopped: false, playfield: run, told }, counted: "2", left: { canvas: 0, size: "", watching: 0 } };
 }
 
 type Screen = ReturnType<typeof modelResize>["screens"][number];
@@ -161,8 +178,8 @@ oracleProperty({
   owns: ["src/components/board.ts"],
   law: {
     statement:
-      "For every resize or rotation, the current run, its score and any game-over screen survive, and the game fits its area.",
-    authority: `${DECISION}for every resize or rotation, the current run, its score and any game-over screen survive, and the game fits its area; a resize pauses the run and scales the picture. src/games/registry.ts (\`aspect\`: widest play-area width/height on big screens, default 0.66).`,
+      "For every resize or rotation, the current run, its score and any game-over screen survive, and the picture is scaled to fit its area; a game that can lay itself out again fills the new area instead.",
+    authority: `Decision by MaxwellCohen (GitHub MaxwellCohen), 2026-12-31: a game that can lay itself out again fills the new area instead. ${DECISION}for every resize or rotation, the current run, its score and any game-over screen survive, and the game fits its area; a resize pauses the run and scales the picture. src/games/registry.ts (\`aspect\`: widest play-area width/height on big screens, default 0.66).`,
     limits:
       "Stage sizes come from a restatement of src/styles.css, not from a layout engine; the tutorial of a first run is not covered.",
   },
@@ -170,7 +187,7 @@ oracleProperty({
     arbitrary: resizeArb,
     runs: 60,
     fixedSeeds: [42],
-    states: ["mid-run", "game-over", "help-open", "rotated-back", "layout-change", "same-area", "tall-screen", "beside-panel", "trophy"],
+    states: ["mid-run", "game-over", "help-open", "rotated-back", "layout-change", "same-area", "tall-screen", "beside-panel", "trophy", "laid-out-again", "laid-out-same-area", "no-width", "no-height"],
     constructed: [
       {
         name: "a window edge dragged ten pixels mid-run",
@@ -182,6 +199,44 @@ oracleProperty({
           steps: [step("score", PHONE, 288), step("resize", { w: 1280, h: 790 })],
         }),
       },
+      {
+        name: "a game started sideways and played on upright",
+        enters: ["laid-out-again"],
+        build: (base): ResizeHistory => ({
+          ...base,
+          touch: true,
+          fluid: true,
+          view: { w: 844, h: 390 },
+          steps: [step("score", PHONE, 30), step("resize", PHONE), step("resume"), step("score", PHONE, 60)],
+        }),
+      },
+      {
+        name: "a game that can lay itself out, in a window that changes around it",
+        enters: ["laid-out-same-area"],
+        build: (base): ResizeHistory => ({
+          ...base,
+          touch: false,
+          fluid: true,
+          view: { w: 500, h: 800 },
+          steps: [step("resize", { w: 700, h: 800 }), step("score", PHONE, 7)],
+        }),
+      },
+      ...(
+        [
+          ["no-width", { w: 0, h: 844 }],
+          ["no-height", { w: 390, h: 62 }],
+        ] as const
+      ).map(([state, size]) => ({
+        name: `a window squeezed to ${state} and back`,
+        enters: [state],
+        build: (base: ResizeHistory): ResizeHistory => ({
+          ...base,
+          touch: false,
+          fluid: true,
+          view: PHONE,
+          steps: [step("resize", size), step("resize", PHONE)],
+        }),
+      })),
       {
         name: "a phone turned at game over",
         enters: ["game-over"],
@@ -267,7 +322,7 @@ oracleProperty({
     ],
   },
   model: modelResize,
-  reached: ({ slug, view, steps }) => {
+  reached: ({ slug, fluid, view, steps }) => {
     const entered = new Set<string>();
     let score = 0;
     let [last, dialog] = [view, "none" as "none" | "over" | "help"];
@@ -283,7 +338,11 @@ oracleProperty({
       entered.add(dialog === "none" ? "mid-run" : dialog === "over" ? "game-over" : "help-open");
       const [from, to] = [area(last), area(s)];
       if (from.framed !== to.framed) entered.add("layout-change");
-      if (from.w === to.w && from.h === to.h) entered.add("same-area");
+      const same = from.w === to.w && from.h === to.h;
+      if (same) entered.add("same-area");
+      if (fluid && to.w === 0 && to.h > 0) entered.add("no-width");
+      if (fluid && to.w > 0 && to.h === 0) entered.add("no-height");
+      if (fluid && to.w > 0 && to.h > 0) entered.add(same ? "laid-out-same-area" : "laid-out-again");
       if (to.framed && to.h > 1000) entered.add("tall-screen");
       if (to.framed && to.w === 1160 && to.h === 1000) entered.add("beside-panel");
       if (last !== view && s.w === view.w && s.h === view.h) entered.add("rotated-back");
@@ -294,6 +353,7 @@ oracleProperty({
   driver: async (plan, observe) => {
     const storage = createMemoryStorage({ [`arcade:runs:${plan.slug}`]: "1" });
     const player = await openPlayer({ ...plan, storage });
+    script.fluid = plan.fluid;
     try {
       await player.press("Play") || (await player.press("PlayEnter"));
       const screens = [player.screen()];
@@ -305,12 +365,12 @@ oracleProperty({
         screens.push(player.screen());
       }
       observe("screens", screens);
-      const { api, stopped } = runs.at(-1)!;
-      observe("run", { started: runs.length, stopped, playfield: { w: api.w, h: api.h } });
+      const { api, stopped, size, told } = runs.at(-1)!;
+      observe("run", { started: runs.length, stopped, playfield: size, told });
       observe("pixels", { w: api.canvas.width, h: api.canvas.height });
       // Where the far corner of the playfield lands when the game draws there.
       const { zoom } = api.ctx as unknown as { zoom: Size };
-      observe("drawn", { w: api.w * zoom.w, h: api.h * zoom.h });
+      observe("drawn", { w: size.w * zoom.w, h: size.h * zoom.h });
       observe("counted", storage.getItem(`arcade:runs:${plan.slug}`));
       if (!player.text(".panel")) await player.press("Pause");
       await player.press("Change mode");
@@ -318,6 +378,7 @@ oracleProperty({
     } catch (error) {
       observe("crash", String(error));
     } finally {
+      script.fluid = false;
       await player.close();
     }
   },
@@ -358,6 +419,13 @@ oracleProperty({
       history: { constructed: "a window edge dragged ten pixels mid-run" },
       corrupt: (trace) =>
         trace.map((o) => (o.checkpoint === "run" ? { ...o, value: { ...(o.value as object), started: 2 } } : o)),
+    },
+    {
+      name: "a game that is never told its new size",
+      law: "run-survives-resize",
+      history: { constructed: "a game started sideways and played on upright" },
+      corrupt: (trace) =>
+        trace.map((o) => (o.checkpoint === "run" ? { ...o, value: { ...(o.value as object), told: [] } } : o)),
     },
     {
       name: "a board left at its old size",

@@ -14,8 +14,9 @@ function area(stage: HTMLElement) {
 
 /**
  * Puts the canvas of one run in `wrap`. Its playfield keeps the size it starts
- * with, because games lay themselves out once; when the stage changes, the
- * picture is scaled to fit. `onFit` hears each time whether the how-to panel
+ * with, because most games lay themselves out once; when the stage changes, the
+ * picture is scaled to fit. A game passed to `relayout` gets a new playfield
+ * instead. `onFit` hears each time whether the how-to panel
  * has room beside the board, and whether the board just moved.
  */
 export function mountBoard(
@@ -26,19 +27,25 @@ export function mountBoard(
 ) {
   const stage = wrap.parentElement!;
   let room = area(stage);
-  const h = room.top;
-  const w = room.framed ? Math.min(room.w, Math.round(h * aspect)) : room.w;
+  let w: number, h: number;
+  let resize: ((w: number, h: number) => void) | undefined;
 
   const canvas = document.createElement("canvas");
   canvas.setAttribute("role", "img");
   canvas.setAttribute("aria-label", label);
-  const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  canvas.width = Math.round(w * dpr);
-  canvas.height = Math.round(h * dpr);
-  canvas.style.width = `${w}px`;
-  canvas.style.height = `${h}px`;
   const ctx = canvas.getContext("2d")!;
-  ctx.scale(dpr, dpr);
+
+  /** Gives the playfield the size of the room. Blanks the canvas. */
+  function size() {
+    h = room.top;
+    w = room.framed ? Math.min(room.w, Math.round(h * aspect)) : room.w;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+    ctx.scale(dpr, dpr);
+  }
 
   function fit(moved: boolean) {
     const scale = Math.min(room.w / w, room.top / h);
@@ -47,22 +54,32 @@ export function mountBoard(
     wrap.style.height = `${h * scale}px`;
     onFit(room.framed && (room.w - w * scale) / 2 >= PANEL, moved);
   }
+  size();
   fit(false);
   wrap.replaceChildren(canvas);
 
   const observer = new ResizeObserver(() => {
-    const { w, h } = room;
+    const last = room;
     room = area(stage);
     // The first report only repeats the size the board was made for.
-    if (room.w !== w || room.h !== h) fit(true);
+    if (room.w === last.w && room.h === last.h) return;
+    // Nothing can be laid out in no room: the playfield waits for the next change.
+    const relay = room.w > 0 && room.top > 0 ? resize : undefined;
+    if (relay) size();
+    fit(true);
+    relay?.(w, h);
   });
   observer.observe(stage);
 
   return {
     canvas,
     ctx,
-    w,
-    h,
+    w: w!,
+    h: h!,
+    /** Lets this game lay itself out again whenever the stage changes. */
+    relayout(game: typeof resize) {
+      resize = game;
+    },
     remove() {
       observer.disconnect();
       wrap.replaceChildren();

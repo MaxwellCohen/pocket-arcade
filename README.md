@@ -1,8 +1,8 @@
 # Pocket Arcade
 
-A mobile-first collection of 30 canvas games. Pracht and Preact generate static pages. Each game loads on demand. Scores, recent games and settings stay in local storage. There is no tracking or backend.
+A mobile-first collection of 31 canvas games. Pracht and Preact generate static pages. Each game loads on demand. Scores, recent games and settings stay in local storage. There is no tracking or backend.
 
-- **Action** — Saucer Siege, Noodle Noms, Meteor Mambo, Wall Wrecker, Glutton Glow, Starblaze Squadron, Legion Lanes, Poultry in Motion
+- **Action** — Saucer Siege, Noodle Noms, Meteor Mambo, Wall Wrecker, Glutton Glow, Starblaze Squadron, Legion Lanes, Poultry in Motion, Picnic Panic
 - **Quick Play** — Wing Wobble, Bonk-a-Burrow, Ping Showdown, Skyscraper Snap, Dash Pants, Basket Bonanza, Pop Rocket, Frog to the Moon, Sushi Slash, Vegland
 - **Puzzle** — Gemquake, Number Smoosh, Flip Whiz, Kaboom Field, X Marks the Bot, Copycat Pads, Blackout Bulbs, Shuffle Shift, Bloom Plots, Block Party, Bubble Boogaloo, Marble Mixup
 
@@ -34,6 +34,6 @@ Use HTTPS and let browsers revalidate /sw.js. Hashed assets can be cached indefi
 ## Add a game
 
 1. Create `src/games/g/<slug>.ts` following `src/games/types.ts`. Export a named `meta: GameMeta` with at least one mode (first is default) and short howTo instructions. Default-export a `StartGame` function.
-2. Draw in CSS pixels using the supplied context and dimensions; they stay the same for the whole run, because the page scales the picture when the screen changes. Read touches from offsetX and offsetY, which follow that scale. While paused, leave Space and Enter to the focused button. Honor mode, difficulty and isPaused(), reset timing after pauses, report scores with setScore() and finish with gameOver(). Return cleanup that stops frames and removes listeners. Build the picture from `src/games/kit.ts` so games match: `backdrop` fills the whole canvas, `hud` goes on top, `tray` and `powerRow` show power-ups, and `block`, `ball`, `coin`, `star`, `bomb` and `board` are the shared materials.
+2. Draw in CSS pixels using the supplied context and dimensions; they stay the same for the whole run, because the page scales the picture when the screen changes. A game that can lay itself out again may return `resize(w, h)` with its cleanup to get the new size instead (see `src/games/types.ts`). Read touches from offsetX and offsetY, which follow that scale. While paused, leave Space and Enter to the focused button. Honor mode, difficulty and isPaused(), reset timing after pauses, report scores with setScore() and finish with gameOver(). Return cleanup that stops frames and removes listeners. Build the picture from `src/games/kit.ts` so games match: `backdrop` fills the whole canvas, `hud` goes on top, `tray` and `powerRow` show power-ups, and `block`, `ball`, `coin`, `star`, `bomb` and `board` are the shared materials.
 3. Add a GameInfo entry in `src/games/registry.ts` with the matching slug, name, emoji, blurb, color pair and category. Add the slug to thumbs and save a 4∶5 screenshot as `<dir>/thumbs/<slug>.jpg` (plus `-180/-280/-360.webp` sizes) and run `npm run upload-images -- <dir>` (reads `UPLOADTHING_SECRET` from the gitignored `.env.local`). Images are hosted on UploadThing, not in `public/`.
 4. Run typecheck and build. Check the card, /play/<slug>, pause, restart and score persistence. Routes, sitemap and lazy imports are generated automatically.

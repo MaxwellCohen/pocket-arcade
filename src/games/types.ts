@@ -24,7 +24,7 @@ export interface GameApi {
   /** 2D context, already scaled for devicePixelRatio. Draw in CSS pixels. */
   ctx: CanvasRenderingContext2D;
   canvas: HTMLCanvasElement;
-  /** Playfield size in CSS pixels. Fixed for the life of one run. */
+  /** Playfield size in CSS pixels. Fixed for the life of one run, unless the game returns `resize`. */
   w: number;
   h: number;
   /** The game's accent colors (from the registry). Use with ./kit. */
@@ -58,4 +58,14 @@ export interface GameApi {
  * sheet, so the game begins immediately (show a short "Ready" banner, no
  * title screen). Return a cleanup that stops loops and removes listeners.
  */
-export type StartGame = (api: GameApi) => () => void;
+export type StartGame = (api: GameApi) => StopGame;
+
+export interface StopGame {
+  (): void;
+  /**
+   * For a game that can lay itself out again mid-run: the playfield is now
+   * w x h, and the canvas is blank, so draw at once, even while paused.
+   * Without it, the page scales the picture to fit.
+   */
+  resize?(w: number, h: number): void;
+}

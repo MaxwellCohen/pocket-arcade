@@ -24,19 +24,33 @@ const TOWER_COLOR: Record<TowerKind, string> = { popcorn: "#ff6b7a", honey: "#ff
 
 type Cell = { x: number; y: number };
 
-const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random, skin }) => {
+const start: StartGame = ({ ctx: c, canvas, w, h, theme, mode, difficulty, setScore, gameOver, isPaused, haptic, random, skin }) => {
   const terms = TERMS[difficulty];
   const endless = mode === "endless";
   const fx = new Fx();
 
   // ---------- Layout ----------
 
-  // The yard is tall. On a wide screen it lies on its side.
-  const flip = W > H;
-  const across = flip ? ROWS : COLS, down = flip ? COLS : ROWS;
-  const trayY = H - 58, captionY = trayY - 13, top = 8 + HUD_H + 8;
-  const S = Math.floor(Math.min((W - 8) / across, (captionY - 15 - top) / down));
-  const left = (W - S * across) / 2, high = top + (captionY - 15 - top - S * down) / 2;
+  let W: number, H: number, flip: boolean, across: number, down: number;
+  let trayY: number, captionY: number, left: number, high: number;
+  /** Side of a cell. */
+  let S: number;
+
+  function layout(w: number, h: number) {
+    [W, H] = [w, h];
+    // The yard is tall. On a wide screen it lies on its side.
+    flip = W > H;
+    [across, down] = flip ? [ROWS, COLS] : [COLS, ROWS];
+    trayY = H - 58;
+    captionY = trayY - 13;
+    const top = 8 + HUD_H + 8, free = captionY - 15 - top;
+    // A window squeezed to nothing still needs a cell to draw.
+    S = Math.max(4, Math.floor(Math.min((W - 8) / across, free / down)));
+    left = (W - S * across) / 2;
+    high = top + (free - S * down) / 2;
+  }
+  layout(w, h);
+
   const X = (p: Cell) => left + ((flip ? p.y : p.x) + 0.5) * S;
   const Y = (p: Cell) => high + ((flip ? p.x : p.y) + 0.5) * S;
   const turned = (angle: number) => (flip ? Math.PI / 2 - angle : angle);
@@ -729,7 +743,15 @@ const start: StartGame = ({ ctx: c, canvas, w: W, h: H, theme, mode, difficulty,
   window.addEventListener("keydown", keydown);
   greet();
   frame = requestAnimationFrame(tick);
-  return cleanup;
+  return Object.assign(cleanup, {
+    resize(w: number, h: number) {
+      layout(w, h);
+      // The finger is no longer over what it was dragging.
+      if (pointer !== -1 && dragging) drop();
+      pointer = -1;
+      draw();
+    },
+  });
 };
 
 export default start;

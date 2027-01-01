@@ -101,6 +101,21 @@ export async function openPlayer(options: {
     },
   });
 
+  // Setting a canvas's size, even to the same value, resets its context.
+  for (const side of ["width", "height"] as const) {
+    Object.defineProperty(window.HTMLCanvasElement.prototype, side, {
+      configurable: true,
+      get(this: HTMLElement) {
+        return Number(this.getAttribute(side));
+      },
+      set(this: HTMLElement, value: number) {
+        this.setAttribute(side, String(value));
+        const context = contexts.get(this);
+        if (context) context.zoom = { w: 1, h: 1 };
+      },
+    });
+  }
+
   let hidden = false;
   Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
   Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 2 });

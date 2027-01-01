@@ -15,6 +15,7 @@
  * start(api) // → runs 10 frames with finite draws, freezes on pause, cleans up all RAFs & listeners
  * // → Space and Enter still press the focused button when paused
  * // → a touch lands on the same spot when the board is shown at another size
+ * start(api).resize?.(w, h) // → the picture of a run started at w × h
  * start(api) // → never passes a negative radius to arc, arcTo, ellipse, roundRect, or createRadialGradient
  * ```
  *
@@ -55,6 +56,10 @@
  *   spot of the picture. The player rescales a running board with a CSS
  *   transform, where `offsetX` stays in the board's own pixels and `clientX`
  *   does not.
+ * - For every game that can lay itself out again, `resize(w, h)` gives the
+ *   picture and the touches of a run started at that size, and turning back
+ *   gives the first picture again. It draws at once, even while paused,
+ *   because a canvas is blank after its size changes.
  * - For every game, no shape is drawn with a negative radius. A real canvas
  *   throws there, so a tile that shrinks to `roundRect(x, y, 2, 2, -0.76)` on
  *   its last frames ends the run; a mock that accepts the call hides it. The
@@ -65,6 +70,8 @@
  * URL rules, storage map, and `GameApi` contract in `src/games/types.ts`. The
  * touch law needs no model of any game: it plays one seeded run twice, on a
  * full-size and a rescaled board, and compares every draw call and score.
+ * The resize law plays the same way: one seeded run is turned, another starts
+ * there, and nothing may part them.
  * The radius law reads each call's radius arguments by the HTML Standard's rule.
  *
  * Limits: The lifecycle harness mocks Canvas2D, `Path2D`, `requestAnimationFrame`,
@@ -1280,6 +1287,141 @@ oracleProperty({
     },
   ],
 });
+
+// ============================================================================
+// 7. Games that lay themselves out again
+// ============================================================================
+
+/** Games that return `resize`. The others are scaled by the player. */
+const RELAID_SLUGS = new Set(["picnic"]);
+const UPRIGHT = [390, 788] as const, SIDEWAYS = [480, 334] as const, WIDE = [528, 800] as const;
+
+interface TurnCase {
+  slug: string;
+  name: string;
+  /** Sizes the board takes, the starting one first. */
+  through: ReadonlyArray<readonly [w: number, h: number]>;
+}
+
+const TURN_CASES: ReadonlyArray<TurnCase> = ALL_SLUGS.flatMap((slug) => [
+  { slug, name: "sideways-to-upright", through: [SIDEWAYS, UPRIGHT] },
+  { slug, name: "upright-to-sideways", through: [UPRIGHT, SIDEWAYS] },
+  { slug, name: "turned-and-back", through: [WIDE, SIDEWAYS, WIDE] },
+]);
+
+async function playTurned({ slug }: TurnCase, through: TurnCase["through"]) {
+  const { start, meta } = (await loadGame(slug))!;
+  const [[w, h], ...turns] = through as [readonly [number, number], ...(readonly [number, number])[]];
+  const harness = createGameHarness(w, h);
+  const scores: number[] = [];
+  const { random } = Math;
+  Math.random = dailyRandom("cosmetic");
+  let paused = false;
+  let blank = false;
+  try {
+    const stop = start({
+      ctx: harness.ctx,
+      canvas: harness.canvas,
+      w,
+      h,
+      theme: { a: "#ff8a00", b: "#6a5cff" },
+      mode: meta.modes[0]!.id,
+      difficulty: "easy",
+      haptic() {},
+      isPaused: () => paused,
+      daily: true,
+      random: dailyRandom(`2026-12-31:${slug}`),
+      skin: 0,
+      setScore: (score) => scores.push(score),
+      gameOver: () => scores.push(-1),
+    });
+    const offers = "resize" in stop && typeof stop.resize === "function";
+    if (!offers) {
+      stop();
+      return { offers, blank, drawn: [] as string[] };
+    }
+    const resize = stop.resize as (w: number, h: number) => void;
+    for (let f = 0; f < 80; f++) harness.stepFrame();
+    // The player pauses a run while its board moves.
+    paused = true;
+    for (const [nextW, nextH] of turns) {
+      const before = harness.drawCalls();
+      resize(nextW, nextH);
+      if (harness.drawCalls() === before) blank = true;
+    }
+    paused = false;
+    // Both runs draw the same cosmetic effects from here on.
+    Math.random = dailyRandom("after the turn");
+    const [endW, endH] = through.at(-1)!;
+    const touch = (type: string, x: number, y: number) =>
+      harness.cvsL.dispatch(type, {
+        type, offsetX: x, offsetY: y, clientX: x, clientY: y, pointerId: 1, pointerType: "touch",
+        isPrimary: true, button: 0, buttons: type === "pointerup" ? 0 : 1, preventDefault() {},
+      });
+    harness.recordFrame();
+    // Drags from the tray to the field, then taps over the whole board.
+    const at = (x: number, y: number) => [endW * x, endH * y] as const;
+    for (const [from, to] of [
+      [at(0.1, 1) , at(0.4, 0.4)], [at(0.9, 1), at(0.6, 0.6)],
+      ...[0.2, 0.4, 0.6, 0.8].flatMap((x) => [0.3, 0.45, 0.6, 0.75].map((y) => [at(x, y), at(x, y)] as const)),
+    ] as const) {
+      // Thumb tools sit a fixed distance above the bottom edge.
+      const y0 = Math.min(from[1], endH - 30);
+      touch("pointerdown", from[0], y0);
+      harness.stepFrame();
+      touch("pointermove", to[0], Math.min(to[1], endH - 30));
+      harness.recordFrame();
+      touch("pointerup", to[0], Math.min(to[1], endH - 30));
+      for (let f = 0; f < 20; f++) harness.stepFrame();
+      harness.recordFrame();
+    }
+    stop();
+    return { offers, blank, drawn: [...harness.drawn, `scores ${scores.join(" ")}`] };
+  } finally {
+    Math.random = random;
+    harness.restore();
+  }
+}
+
+oracleProperty({
+  id: "relaid-board-picture",
+  owns: ["src/games/registry.ts#loadGame"],
+  law: {
+    statement:
+      "For every game that can lay itself out again, a run resized to a new area plays and looks like a run started there, and draws at once even while paused.",
+    authority:
+      "Decision by MaxwellCohen (GitHub MaxwellCohen), 2026-12-31: for every resize or rotation, a game that can lay itself out again fills the new area instead of being scaled.",
+    limits:
+      "Turns the first mode of each game in its opening seconds, between three board sizes. Sparks already in the air may keep their old place.",
+  },
+  histories: {
+    enumerated: TURN_CASES,
+    states: ["laid-out-again", "scaled"],
+  },
+  label: ({ slug, name }) => `turn:${slug}:${name}`,
+  model: ({ slug }) => ({ offers: RELAID_SLUGS.has(slug), blank: false, parts: null }),
+  reached: ({ slug }) => [RELAID_SLUGS.has(slug) ? "laid-out-again" : "scaled"],
+  driver: async (plan, observe) => {
+    const turned = await playTurned(plan, plan.through);
+    const fresh = await playTurned(plan, [plan.through.at(-1)!]);
+    observe("turn", { offers: turned.offers, blank: turned.blank, parts: parting(turned.drawn, fresh.drawn) });
+  },
+  check: (_plan, observations, expected) =>
+    differs("turn", "relaid-board-picture", observations.find((o) => o.checkpoint === "turn")?.value, expected) ?? pass,
+  calibrations: [
+    {
+      name: "a game that keeps its sideways layout upright",
+      law: "relaid-board-picture",
+      history: { enumerated: "turn:picnic:sideways-to-upright" },
+      corrupt: (trace) =>
+        trace.map((o) => ({ ...o, value: { offers: true, blank: false, parts: "fillRect 0 0 480 334 / fillRect 0 0 390 788" } })),
+    },
+  ],
+});
+
+// ============================================================================
+// 8. Shapes a canvas accepts
+// ============================================================================
 
 // Seeded play, long enough that clears, bursts, and fades run to their last
 // frame. One gesture spans several frames, as a finger does. Half the drags
